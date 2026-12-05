@@ -297,7 +297,7 @@ async function submitCompose() {
     </div>
 
     <!-- Detail -->
-    <BaseModal
+    <UiBaseModal
       :open="detailOpen"
       :title="selected ? selected.subject || '(no subject)' : 'Message'"
       wide
@@ -341,10 +341,10 @@ async function submitCompose() {
           </button>
         </div>
       </div>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Compose -->
-    <BaseModal
+    <UiBaseModal
       :open="composeOpen"
       title="New message"
       @close="composeOpen = false"
@@ -399,6 +399,6 @@ async function submitCompose() {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

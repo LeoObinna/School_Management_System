@@ -3,8 +3,8 @@
  * SiteFooter. Routes land with Phase 18's public pages; the shell is
  * dormant until a page applies `layout: 'public'`.
  *
- * Pay Fees intentionally routes to the portal login — fee payment is
- * an authenticated portal flow (Phase 18 plan, increment 18B).
+ * Pay Fees deep-links to the parent fees page; the global route guard
+ * sends anonymous visitors through login and back to the fees page.
  */
 
 export interface PublicLink {
@@ -27,7 +27,7 @@ export const publicNavLinks: PublicLink[] = [
 /** Portal entry points surfaced as public actions. */
 export const publicActions: PublicLink[] = [
   { label: 'Apply Now', to: '/admissions' },
-  { label: 'Pay Fees', to: '/auth/login' },
+  { label: 'Pay Fees', to: '/portal/parent/fees' },
   { label: 'Check Results', to: '/results/checker' },
   { label: 'Portal Login', to: '/auth/login' },
 ]

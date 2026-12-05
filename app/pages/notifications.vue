@@ -77,7 +77,7 @@ watch([page, perPage, statusFilter], () => {
 
 <template>
   <div class="mx-auto max-w-5xl px-4 py-8">
-    <div class="mb-6 flex items-center justify-between">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-bold">Notifications</h1>
       <div class="flex gap-2">
         <select
@@ -117,7 +117,7 @@ watch([page, perPage, statusFilter], () => {
     <div v-else-if="items.length === 0" class="py-8 text-center text-gray-500">
       No notifications.
     </div>
-    <div v-else class="overflow-hidden rounded-lg border">
+    <div v-else class="overflow-x-auto rounded-lg border">
       <table class="w-full text-sm">
         <thead class="bg-gray-50">
           <tr>

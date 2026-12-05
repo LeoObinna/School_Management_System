@@ -795,7 +795,7 @@ async function submitEnroll() {
     </div>
 
     <!-- Create / edit application -->
-    <BaseModal
+    <UiBaseModal
       :open="formModalOpen"
       :title="editingId ? 'Edit application' : 'New application'"
       wide
@@ -881,10 +881,10 @@ async function submitEnroll() {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Detail -->
-    <BaseModal
+    <UiBaseModal
       :open="detailOpen"
       :title="selected ? `Application ${selected.applicationNumber}` : 'Application'"
       wide
@@ -1095,10 +1095,10 @@ async function submitEnroll() {
           <p v-else class="text-sm text-gray-400">No assessments scheduled.</p>
         </section>
       </div>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Assessment form -->
-    <BaseModal
+    <UiBaseModal
       :open="assessmentModalOpen"
       :title="editingAssessmentId ? 'Edit assessment' : 'Add assessment / interview'"
       @close="assessmentModalOpen = false"
@@ -1149,10 +1149,10 @@ async function submitEnroll() {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Enroll conversion -->
-    <BaseModal
+    <UiBaseModal
       :open="enrollModalOpen"
       title="Convert to enrolled student"
       @close="enrollModalOpen = false"
@@ -1220,6 +1220,6 @@ async function submitEnroll() {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

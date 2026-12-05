@@ -333,7 +333,7 @@ async function deleteImage(image: GalleryImage) {
     </div>
 
     <!-- Album create / edit -->
-    <BaseModal
+    <UiBaseModal
       :open="albumModalOpen"
       :title="editingAlbumId ? 'Edit album' : 'New album'"
       @close="albumModalOpen = false"
@@ -390,10 +390,10 @@ async function deleteImage(image: GalleryImage) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Album detail -->
-    <BaseModal
+    <UiBaseModal
       :open="detailOpen"
       :title="selected ? selected.title : 'Album'"
       wide
@@ -473,6 +473,6 @@ async function deleteImage(image: GalleryImage) {
           </div>
         </div>
       </div>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

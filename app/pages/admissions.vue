@@ -62,7 +62,7 @@ function scrollToStatus() {
       <div class="mx-auto max-w-content px-5 py-16 md:px-6 xl:px-8">
         <div class="grid gap-6 md:grid-cols-3">
           <VcsCard cream>
-            <p class="font-display text-h3 text-brand-accent">1</p>
+            <p class="font-display text-h3 text-brand-accent-text">1</p>
             <h3 class="mt-2 font-display text-h5 text-brand-primary">Apply online</h3>
             <p class="mt-2 text-body-sm text-text-secondary">
               Complete the form below. You will receive an application number
@@ -70,7 +70,7 @@ function scrollToStatus() {
             </p>
           </VcsCard>
           <VcsCard cream>
-            <p class="font-display text-h3 text-brand-accent">2</p>
+            <p class="font-display text-h3 text-brand-accent-text">2</p>
             <h3 class="mt-2 font-display text-h5 text-brand-primary">Documents &amp; assessment</h3>
             <p class="mt-2 text-body-sm text-text-secondary">
               The school contacts you about the required documents and your
@@ -78,7 +78,7 @@ function scrollToStatus() {
             </p>
           </VcsCard>
           <VcsCard cream>
-            <p class="font-display text-h3 text-brand-accent">3</p>
+            <p class="font-display text-h3 text-brand-accent-text">3</p>
             <h3 class="mt-2 font-display text-h5 text-brand-primary">Decision &amp; enrollment</h3>
             <p class="mt-2 text-body-sm text-text-secondary">
               Track progress any time with your application number, then

@@ -63,7 +63,7 @@ onMounted(load)
     >
       You have no class assignments yet. Contact an administrator if you believe this is an error.
     </div>
-    <div v-else class="bg-white shadow-sm rounded-lg border border-gray-200 overflow-hidden">
+    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
       <table class="min-w-full divide-y divide-gray-200 text-sm">
         <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
           <tr>

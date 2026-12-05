@@ -2084,6 +2084,26 @@ Audit + completion of three partial workflows (no migration):
 
 See `docs/API.md` → "Refinement pass — 2026-12-05".
 
+### Landing-page hardening — 2026-12-05
+
+- **Social/SEO metadata.** `usePublicSeo` now emits an absolute
+  canonical URL, absolute `og:url`, a 1200×630 `og-image.jpg`, image
+  alt/dimensions, `en_NG` locale and matching Twitter image metadata.
+  Site-wide `EducationalOrganization` + `WebSite` JSON-LD ships with
+  every public page; `/contact` adds `FAQPage` JSON-LD from its FAQ
+  content.
+- **Accessible brand colour.** New `brand-accent-text` token
+  (`#806326`) is used for gold text on light surfaces (5.1:1 on cream,
+  5.6:1 on white). `text-muted` was darkened to `#6b655f` for AA
+  contrast on cream. Decorative gold on navy is unchanged.
+- **CTA intent.** Pay Fees now deep-links to `/portal/parent/fees`; the
+  auth guard adds `?redirect=` and login only follows safe internal
+  paths, so parents return to the fees page after sign-in. The header
+  Apply CTA is visible at all mobile widths (compact “Apply” label).
+- **Dev SSR parity.** The local D1 platform-proxy client is shared via a
+  symbol-keyed global, so Nuxt dev's second Vite module graph no longer
+  fails public-page data loading while `nuxt dev` runs.
+
 ## 42. Phase prompt for TRAE
 
 Use this prompt for each phase:

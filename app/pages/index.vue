@@ -79,7 +79,7 @@ const whyItems = [
       >
         <div>
           <p
-            class="text-label font-semibold uppercase tracking-[0.2em] text-brand-accent"
+            class="text-label font-semibold uppercase tracking-[0.2em] text-brand-accent-text"
           >
             Ojodu • Lagos
           </p>
@@ -101,7 +101,7 @@ const whyItems = [
             <VcsButton to="/admissions" size="lg">
               Apply Now
             </VcsButton>
-            <VcsButton to="/auth/login" variant="secondary" size="lg">
+            <VcsButton to="/portal/parent/fees" variant="secondary" size="lg">
               Pay Fees
             </VcsButton>
             <VcsButton to="/results/checker" variant="ghost" size="lg">

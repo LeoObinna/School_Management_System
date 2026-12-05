@@ -572,7 +572,7 @@ async function publishReport() {
             <span class="text-gray-700">Name</span>
             <input v-model="form.name" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
           </label>
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="text-gray-700">Start date</span>
               <input v-model="form.startDate" type="date" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />

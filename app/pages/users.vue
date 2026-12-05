@@ -303,7 +303,7 @@ onMounted(async () => {
       </button>
     </div>
 
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
       <table class="w-full text-sm">
         <thead
           class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500"
@@ -457,7 +457,7 @@ onMounted(async () => {
             class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Phone</label>
             <input

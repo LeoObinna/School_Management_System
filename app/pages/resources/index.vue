@@ -215,7 +215,7 @@ async function removeResource(r: LearningResourceListItem) {
       </li>
     </ul>
 
-    <BaseModal
+    <UiBaseModal
       :open="modalOpen"
       :title="editing ? 'Edit resource' : 'Upload resource'"
       @close="modalOpen = false"
@@ -278,6 +278,6 @@ async function removeResource(r: LearningResourceListItem) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

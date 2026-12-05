@@ -76,12 +76,12 @@ async function changePassword() {
 <template>
   <div class="min-h-screen bg-gray-50">
     <header class="bg-white border-b border-gray-200">
-      <div class="mx-auto max-w-3xl px-4 py-4 flex items-center justify-between">
+      <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4">
         <NuxtLink :to="homePath" class="text-sm text-indigo-600 hover:underline">
           ← Back
         </NuxtLink>
-        <h1 class="text-lg font-semibold text-gray-900">My account</h1>
-        <span class="text-sm text-gray-500">{{ auth.user?.email }}</span>
+        <h1 class="text-base font-semibold text-gray-900 sm:text-lg">My account</h1>
+        <span class="hidden truncate text-sm text-gray-500 sm:inline">{{ auth.user?.email }}</span>
       </div>
     </header>
 

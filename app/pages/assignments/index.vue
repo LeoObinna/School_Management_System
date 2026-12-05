@@ -600,7 +600,7 @@ function formatBytes(bytes: number | null | undefined) {
     </div>
 
     <!-- Staff: create / edit -->
-    <BaseModal
+    <UiBaseModal
       :open="editOpen"
       :title="editing ? 'Edit assignment' : 'New assignment'"
       @close="editOpen = false"
@@ -692,10 +692,10 @@ function formatBytes(bytes: number | null | undefined) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Staff: attachments + grading -->
-    <BaseModal
+    <UiBaseModal
       :open="manageOpen"
       :title="managing ? managing.title : 'Manage assignment'"
       wide
@@ -808,10 +808,10 @@ function formatBytes(bytes: number | null | undefined) {
           </ul>
         </section>
       </template>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Student: workspace -->
-    <BaseModal
+    <UiBaseModal
       :open="workOpen"
       :title="workAssignment ? workAssignment.title : 'Your work'"
       wide
@@ -896,6 +896,6 @@ function formatBytes(bytes: number | null | undefined) {
           </div>
         </template>
       </template>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

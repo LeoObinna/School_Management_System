@@ -80,18 +80,18 @@ onMounted(async () => {
 
     <header class="border-b border-border-default bg-surface">
       <div
-        class="mx-auto flex w-full max-w-content flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3"
+        class="mx-auto flex w-full max-w-content flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 sm:gap-x-6 sm:gap-y-2 sm:px-4 sm:py-3"
       >
-        <NuxtLink :to="homePath" class="flex items-center gap-3">
+        <NuxtLink :to="homePath" class="flex min-w-0 items-center gap-2 sm:gap-3">
           <img
             v-if="logoSrc"
             :src="logoSrc"
             alt=""
-            class="h-9 w-9 rounded-full object-cover"
+            class="h-8 w-8 rounded-full object-cover sm:h-9 sm:w-9"
           >
-          <span>
+          <span class="min-w-0">
             <span
-              class="block font-display text-lg font-semibold uppercase tracking-wide text-brand-primary"
+              class="block truncate font-display text-[0.9375rem] font-semibold uppercase leading-tight tracking-wide text-brand-primary sm:text-lg"
             >
               {{ settings?.name ?? 'Victorious Children School' }}
             </span>
@@ -99,31 +99,34 @@ onMounted(async () => {
           </span>
         </NuxtLink>
 
-        <nav class="flex items-center gap-1 text-sm" aria-label="Portal">
+        <nav
+          class="flex w-full items-center gap-1 overflow-x-auto pb-1 text-sm sm:w-auto sm:overflow-visible sm:pb-0"
+          aria-label="Portal"
+        >
           <NuxtLink
             v-for="item in nav"
             :key="item.to"
             :to="item.to"
-            class="rounded-md px-3 py-1.5 text-text-secondary hover:bg-surface-muted hover:text-brand-primary"
+            class="shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-text-secondary hover:bg-surface-muted hover:text-brand-primary"
             exact-active-class="bg-surface-muted font-medium text-brand-primary"
           >
             {{ item.label }}
           </NuxtLink>
         </nav>
 
-        <div class="ml-auto flex items-center gap-3">
+        <div class="ml-auto flex items-center gap-2 sm:gap-3">
           <span class="hidden text-sm text-text-muted sm:block">
             {{ auth.user?.email }}
           </span>
           <NuxtLink
             to="/account"
-            class="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary"
+            class="rounded-md px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary sm:px-3"
           >
             Account
           </NuxtLink>
           <button
             type="button"
-            class="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+            class="rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
             @click="onLogout"
           >
             Sign out

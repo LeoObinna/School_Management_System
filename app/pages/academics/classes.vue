@@ -275,7 +275,7 @@ onMounted(async () => {
           <button type="button" class="ml-2 underline" @click="loadClasses">Retry</button>
         </div>
 
-        <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table class="w-full text-sm">
             <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
               <tr>
@@ -329,7 +329,7 @@ onMounted(async () => {
         </div>
 
         <template v-else-if="detail">
-          <div class="mb-4 flex items-center justify-between">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-lg font-semibold text-gray-900">{{ detail.name }}</h2>
             <div class="flex gap-3">
               <button
@@ -520,7 +520,7 @@ onMounted(async () => {
             class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Level</label>
             <input

@@ -280,7 +280,7 @@ onMounted(loadSessions)
         <button type="button" class="ml-2 underline" @click="loadSessions">Retry</button>
       </div>
 
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -344,7 +344,7 @@ onMounted(loadSessions)
 
     <!-- Terms tab -->
     <section v-else>
-      <div class="mb-4 flex items-center justify-between gap-4">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
         <select
           v-model="termSessionFilter"
           class="rounded-lg border border-gray-300 px-3 py-2 text-sm"
@@ -373,7 +373,7 @@ onMounted(loadSessions)
         <button type="button" class="ml-2 underline" @click="loadTerms">Retry</button>
       </div>
 
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -450,7 +450,7 @@ onMounted(loadSessions)
             class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Start date</label>
             <input v-model="sessionForm.startDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -503,7 +503,7 @@ onMounted(loadSessions)
             </option>
           </select>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Name</label>
             <input v-model="termForm.name" required maxlength="100" placeholder="First Term" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -513,7 +513,7 @@ onMounted(loadSessions)
             <input v-model.number="termForm.sequence" type="number" min="1" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Start date</label>
             <input v-model="termForm.startDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />

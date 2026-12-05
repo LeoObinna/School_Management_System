@@ -407,7 +407,7 @@ async function deleteAnnouncement(row: AnnouncementListItem) {
     </div>
 
     <!-- Create / edit announcement -->
-    <BaseModal
+    <UiBaseModal
       :open="formModalOpen"
       :title="editingId ? 'Edit announcement' : 'New announcement'"
       wide
@@ -494,6 +494,6 @@ async function deleteAnnouncement(row: AnnouncementListItem) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

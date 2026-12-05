@@ -15,6 +15,18 @@ const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
 
+/**
+ * Only follow internal, non-auth paths. This keeps the login redirect
+ * useful for deep links (for example the fees page) without allowing an
+ * open redirect or a loop back into the auth pages.
+ */
+function safeRedirect(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  if (!value.startsWith('/') || value.startsWith('//')) return null
+  if (value.startsWith('/auth')) return null
+  return value
+}
+
 async function onSubmit() {
   error.value = ''
   pending.value = true
@@ -24,9 +36,7 @@ async function onSubmit() {
     // land on their portal home and staff/admin on the dashboard
     // (Phase 16 owner decision #1). Server-side RBAC stays authoritative.
     const redirect =
-      typeof route.query.redirect === 'string' && route.query.redirect
-        ? route.query.redirect
-        : landingPathForRoles(auth.roles)
+      safeRedirect(route.query.redirect) ?? landingPathForRoles(auth.roles)
     await router.replace(redirect)
   } catch (err) {
     const data = (err as { data?: { message?: string } })?.data

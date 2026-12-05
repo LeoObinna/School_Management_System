@@ -26,7 +26,7 @@ usePublicSeo({
         <template v-if="item">
           <p
             v-if="item.publishedAt"
-            class="text-label font-medium uppercase tracking-wide text-brand-accent"
+            class="text-label font-medium uppercase tracking-wide text-brand-accent-text"
           >
             {{ formatPublicDate(item.publishedAt) }}
           </p>

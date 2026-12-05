@@ -271,7 +271,7 @@ async function openDetail(inv: InvoiceListItem) {
 
       <section
         v-else
-        class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm"
+        class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm"
       >
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead
@@ -355,6 +355,7 @@ async function openDetail(inv: InvoiceListItem) {
           {{ detailError }}
         </p>
 
+        <div class="overflow-x-auto">
         <table class="mt-4 min-w-full divide-y divide-gray-200 text-sm">
           <thead class="text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -377,6 +378,7 @@ async function openDetail(inv: InvoiceListItem) {
             </tr>
           </tbody>
         </table>
+        </div>
 
         <dl class="mt-4 ml-auto max-w-xs space-y-1 text-sm">
           <div class="flex justify-between">

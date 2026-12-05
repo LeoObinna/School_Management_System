@@ -321,6 +321,7 @@ onMounted(loadBaseData)
         >New assignment</button>
       </div>
 
+      <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
           <tr>
@@ -362,6 +363,7 @@ onMounted(loadBaseData)
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <!-- Create modal -->

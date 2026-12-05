@@ -4,8 +4,8 @@
  * itself is NOT published: the page carries payment instructions
  * (placeholder) plus the school's bank transfer block — rendered only
  * when all three bank fields are populated in school settings — and a
- * Pay Fees action that routes to the portal login (fee payment is an
- * authenticated portal flow).
+ * Pay Fees action deep-links to the parent fees page; the global guard
+ * sends anonymous visitors through login and back to that page.
  */
 definePageMeta({ layout: 'public', public: true })
 
@@ -62,7 +62,7 @@ const bank = computed(() => {
               Detailed payment instructions will be published here soon.
             </p>
             <div class="mt-6">
-              <VcsButton to="/auth/login" size="lg">Pay Fees</VcsButton>
+              <VcsButton to="/portal/parent/fees" size="lg">Pay Fees</VcsButton>
             </div>
           </VcsCard>
 

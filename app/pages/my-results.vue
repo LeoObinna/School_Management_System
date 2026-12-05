@@ -309,7 +309,7 @@ const showEmptyState = computed(
         <!-- Subject results -->
         <section
           v-if="summary.subjects.length"
-          class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm"
+          class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm"
         >
           <table class="min-w-full divide-y divide-gray-200 text-sm">
             <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">

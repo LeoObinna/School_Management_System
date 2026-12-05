@@ -22,7 +22,7 @@ const excerpt = computed(() => {
   >
     <p
       v-if="item.publishedAt"
-      class="text-label font-medium uppercase tracking-wide text-brand-accent"
+      class="text-label font-medium uppercase tracking-wide text-brand-accent-text"
     >
       {{ formatPublicDateShort(item.publishedAt) }}
     </p>

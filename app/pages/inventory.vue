@@ -225,7 +225,7 @@ async function removeItem(item: InventoryItemListItem) {
 
 <template>
   <div class="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-    <header class="flex items-center justify-between gap-4">
+    <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold text-gray-900">Inventory</h1>
         <p class="mt-1 text-sm text-gray-500">
@@ -234,7 +234,7 @@ async function removeItem(item: InventoryItemListItem) {
       </div>
       <button
         v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        class="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
         @click="openCreate"
       >
         Add item
@@ -394,7 +394,7 @@ async function removeItem(item: InventoryItemListItem) {
     </div>
 
     <!-- Create / edit modal -->
-    <BaseModal
+    <UiBaseModal
       :open="formOpen"
       :title="editingId ? 'Edit inventory item' : 'Add inventory item'"
       wide
@@ -529,6 +529,6 @@ async function removeItem(item: InventoryItemListItem) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

@@ -422,7 +422,7 @@ onMounted(loadFilterOptions)
         <button type="button" class="ml-2 underline" @click="refreshSessions">Retry</button>
       </div>
 
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -526,7 +526,7 @@ onMounted(loadFilterOptions)
 
       <div v-if="reportError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ reportError }}</div>
 
-      <div v-if="reportLoaded" class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div v-if="reportLoaded" class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -561,7 +561,7 @@ onMounted(loadFilterOptions)
     <UiBaseModal :open="createOpen" title="New attendance register" @close="createOpen = false">
       <form class="space-y-3" @submit.prevent="submitCreate">
         <div v-if="createError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ createError }}</div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Session</label>
             <select v-model="createForm.sessionId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -576,7 +576,7 @@ onMounted(loadFilterOptions)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label class="block text-sm font-medium text-gray-700">Class</label>
             <select v-model="createForm.classId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">

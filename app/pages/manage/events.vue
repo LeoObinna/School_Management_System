@@ -334,7 +334,7 @@ async function deleteEvent(row: SchoolEventListItem) {
     </div>
 
     <!-- Create / edit event -->
-    <BaseModal
+    <UiBaseModal
       :open="formModalOpen"
       :title="editingId ? 'Edit event' : 'New event'"
       wide
@@ -436,6 +436,6 @@ async function deleteEvent(row: SchoolEventListItem) {
           </button>
         </div>
       </form>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

@@ -283,7 +283,7 @@ onMounted(loadBase)
     <UiBaseModal :open="modalOpen" :title="editing ? 'Edit timetable entry' : 'New timetable entry'" @close="modalOpen = false">
       <form class="space-y-3" @submit.prevent="submit">
         <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Session</label>
             <select v-model="form.sessionId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -298,7 +298,7 @@ onMounted(loadBase)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Class</label>
             <select v-model="form.classId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" @change="form.sectionId = ''">
@@ -314,7 +314,7 @@ onMounted(loadBase)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Subject</label>
             <select v-model="form.subjectId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -330,7 +330,7 @@ onMounted(loadBase)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label class="block text-sm font-medium text-gray-700">Weekday</label>
             <select v-model="form.weekday" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">

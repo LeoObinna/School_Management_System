@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
         @keydown="onKeydown"
       >
         <header
-          class="flex items-center justify-between gap-4 border-b border-border-default px-6 py-4"
+          class="flex items-center justify-between gap-4 border-b border-border-default px-4 py-4 sm:px-6"
         >
           <h2
             v-if="title"
@@ -140,13 +140,13 @@ onBeforeUnmount(() => {
           </button>
         </header>
 
-        <div class="px-6 py-5">
+        <div class="px-4 py-5 sm:px-6">
           <slot />
         </div>
 
         <footer
           v-if="$slots.footer"
-          class="flex justify-end gap-3 border-t border-border-default px-6 py-4"
+          class="flex flex-wrap justify-end gap-3 border-t border-border-default px-4 py-4 sm:px-6"
         >
           <slot name="footer" />
         </footer>

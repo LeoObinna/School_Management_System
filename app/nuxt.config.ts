@@ -10,12 +10,6 @@ export default defineNuxtConfig({
   // server/ (at root) are reachable without ~~ prefixes.
   srcDir: '.',
 
-  // Nested components are used by basename (for example
-  // components/ui/BaseModal.vue → <BaseModal>), without directory prefixes.
-  components: {
-    dirs: [{ path: '~/components', pathPrefix: false }],
-  },
-
   // Strict TypeScript across the whole app
   typescript: {
     strict: true,
@@ -93,15 +87,10 @@ export default defineNuxtConfig({
       // Preload the two fonts above the fold (08 §7/§61). Other cuts
       // load on demand via CSS font matching.
       link: [
-        // Favicon: branded SVG mark (torch + open book) with the
-        // legacy .ico fallback for older browsers (18D).
-        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
-        {
-          rel: 'shortcut icon',
-          href: '/favicon.ico',
-          sizes: '32x32',
-          type: 'image/x-icon',
-        },
+        // Favicon: school crest (PNG icons generated from the logo).
+        { rel: 'icon', href: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
+        { rel: 'icon', href: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
         {
           rel: 'preload',
           as: 'font',

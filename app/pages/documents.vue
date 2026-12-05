@@ -197,7 +197,7 @@ async function removeDocument(doc: DocumentListItem) {
 
 <template>
   <div class="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-    <header class="flex items-center justify-between gap-4">
+    <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold text-gray-900">Documents</h1>
         <p class="mt-1 text-sm text-gray-500">
@@ -206,7 +206,7 @@ async function removeDocument(doc: DocumentListItem) {
       </div>
       <button
         v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        class="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
         @click="openUpload"
       >
         Upload document
@@ -330,7 +330,7 @@ async function removeDocument(doc: DocumentListItem) {
     </div>
 
     <!-- Upload modal -->
-    <BaseModal
+    <UiBaseModal
       :open="uploadOpen"
       title="Upload document"
       @close="uploadOpen = false"
@@ -353,7 +353,7 @@ async function removeDocument(doc: DocumentListItem) {
             class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
           />
         </label>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="block">
             <span class="block text-sm font-medium text-gray-700">Category</span>
             <input
@@ -402,10 +402,10 @@ async function removeDocument(doc: DocumentListItem) {
           </button>
         </div>
       </div>
-    </BaseModal>
+    </UiBaseModal>
 
     <!-- Edit metadata modal -->
-    <BaseModal
+    <UiBaseModal
       :open="editOpen"
       title="Edit document"
       @close="editOpen = false"
@@ -428,7 +428,7 @@ async function removeDocument(doc: DocumentListItem) {
             class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
           />
         </label>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="block">
             <span class="block text-sm font-medium text-gray-700">Category</span>
             <input
@@ -468,6 +468,6 @@ async function removeDocument(doc: DocumentListItem) {
           </button>
         </div>
       </div>
-    </BaseModal>
+    </UiBaseModal>
   </div>
 </template>

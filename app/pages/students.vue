@@ -262,7 +262,7 @@ onMounted(async () => {
           <button type="button" class="ml-2 underline" @click="refresh">Retry</button>
         </div>
 
-        <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table class="w-full text-sm">
             <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
               <tr>
@@ -360,7 +360,7 @@ onMounted(async () => {
     <UiBaseModal :open="modalOpen" :title="editing ? 'Edit student' : 'New student'" @close="modalOpen = false">
       <form class="space-y-3" @submit.prevent="submit">
         <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Admission number</label>
             <input v-model="form.admissionNumber" required maxlength="50" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -379,7 +379,7 @@ onMounted(async () => {
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label class="block text-sm font-medium text-gray-700">First name</label>
             <input v-model="form.firstName" required maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
@@ -393,7 +393,7 @@ onMounted(async () => {
             <input v-model="form.otherNames" maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label class="block text-sm font-medium text-gray-700">Gender</label>
             <select v-model="form.gender" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">

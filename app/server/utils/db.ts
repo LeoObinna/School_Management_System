@@ -97,12 +97,30 @@ let nodeProxy: PlatformProxyLike | null = null
 let nodeInit: Promise<SmsD1Database> | null = null
 
 /**
- * Creates (once per process) the Drizzle/D1 client for plain Node dev
+ * Nuxt dev can evaluate `server/utils/db.ts` in two Vite module graphs
+ * (the Nitro graph and the app SSR graph). Without a shared handle the
+ * app graph never sees the platform proxy initialised by the Nitro
+ * plugin. The symbol-keyed global makes both graphs reuse one client.
+ */
+const NODE_DB_GLOBAL = Symbol.for('sms.nodeDatabase')
+type NodeDbGlobal = { [NODE_DB_GLOBAL]?: SmsD1Database | null }
+
+function sharedNodeDatabase(): SmsD1Database | null {
+  return nodeDatabase ?? (globalThis as NodeDbGlobal)[NODE_DB_GLOBAL] ?? null
+}
+
+function setSharedNodeDatabase(client: SmsD1Database | null): void {
+  nodeDatabase = client
+  ;(globalThis as NodeDbGlobal)[NODE_DB_GLOBAL] = client
+}
+
+/** Creates (once per process) the Drizzle/D1 client for plain Node dev
  * by attaching to wrangler's local platform proxy. Called from the
  * Cloudflare Nitro plugin at startup; safe to call repeatedly.
  */
 export function initNodeDatabase(): Promise<SmsD1Database> {
-  if (nodeDatabase) return Promise.resolve(nodeDatabase)
+  const existing = sharedNodeDatabase()
+  if (existing) return Promise.resolve(existing)
   if (!nodeInit) {
     nodeInit = (async () => {
       // Node-only path. The specifier is intentionally assembled at
@@ -131,8 +149,8 @@ export function initNodeDatabase(): Promise<SmsD1Database> {
         )
       }
       nodeProxy = proxy
-      nodeDatabase = drizzle(proxy.env.DB as never, { schema })
-      return nodeDatabase
+      setSharedNodeDatabase(drizzle(proxy.env.DB as never, { schema }))
+      return nodeDatabase as SmsD1Database
     })()
   }
   return nodeInit
@@ -143,7 +161,7 @@ export async function closeNodeDatabase(): Promise<void> {
   if (!nodeProxy) return
   const proxy = nodeProxy
   nodeProxy = null
-  nodeDatabase = null
+  setSharedNodeDatabase(null)
   nodeInit = null
   try {
     await proxy.dispose()
@@ -211,9 +229,11 @@ function resolveDatabase(): SmsD1Database {
     }
   }
 
-  // Plain Node dev: the Nitro startup plugin pre-warms this.
-  if (nodeDatabase) {
-    return nodeDatabase
+  // Plain Node dev: the Nitro startup plugin pre-warms this. The global
+  // fallback covers the second Vite SSR module graph in `nuxt dev`.
+  const nodeClient = sharedNodeDatabase()
+  if (nodeClient) {
+    return nodeClient
   }
 
   throw new Error(

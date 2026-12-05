@@ -80,7 +80,8 @@
 
   /* --- Brand colours (03 §3, 08 §4) --- */
   --color-brand-primary: #1a237e; /* VCS blue */
-  --color-brand-accent: #c9a84c; /* VCS gold */
+  --color-brand-accent: #c9a84c; /* VCS gold — decorative/rules, 5.8:1 on navy */
+  --color-brand-accent-text: #806326; /* gold text on light: 5.1:1 cream / 5.6:1 white */
   --color-brand-emphasis: #b22234; /* VCS red */
 
   /* --- Surfaces --- */
@@ -91,7 +92,7 @@
   /* --- Text --- */
   --color-text-primary: #1a1a2e; /* ink */
   --color-text-secondary: #57534e;
-  --color-text-muted: #78716c;
+  --color-text-muted: #6b655f; /* 5.2:1 on cream, 5.7:1 on white */
   --color-text-inverse: #ffffff;
 
   /* --- Borders --- */

@@ -100,12 +100,14 @@ onMounted(() => {
 <template>
   <div class="min-h-screen bg-gray-50">
     <header class="bg-white border-b border-gray-200">
-      <div class="mx-auto max-w-7xl px-4 py-4 flex items-center justify-between">
-        <h1 class="text-xl font-semibold text-gray-900">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-4">
+        <h1 class="text-lg font-semibold text-gray-900 sm:text-xl">
           Victorious Children SMS
         </h1>
-        <div class="flex items-center gap-4">
-          <span class="text-sm text-gray-500">{{ auth.user?.email }}</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="hidden truncate text-sm text-gray-500 sm:inline">
+            {{ auth.user?.email }}
+          </span>
           <NuxtLink
             to="/account"
             class="text-sm text-indigo-600 hover:underline"
@@ -153,7 +155,7 @@ onMounted(() => {
         v-if="auth.can('dashboard.view') && teacherSelf"
         class="bg-white rounded-lg shadow-sm border border-indigo-200 p-6"
       >
-        <div class="flex items-center justify-between mb-4">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-lg font-medium text-gray-900">
             Your teaching dashboard
           </h3>
@@ -205,7 +207,7 @@ onMounted(() => {
         v-if="auth.can('dashboard.view') && studentSelf"
         class="bg-white rounded-lg shadow-sm border border-emerald-200 p-6"
       >
-        <div class="flex items-center justify-between mb-4">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-lg font-medium text-gray-900">
             Your student dashboard
           </h3>
@@ -257,7 +259,7 @@ onMounted(() => {
         v-if="auth.can('dashboard.view') && parentSelf"
         class="bg-white rounded-lg shadow-sm border border-amber-200 p-6"
       >
-        <div class="flex items-center justify-between mb-4">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-lg font-medium text-gray-900">
             Your parent dashboard
           </h3>
@@ -309,7 +311,7 @@ onMounted(() => {
         v-if="auth.can('reports.view')"
         class="bg-white rounded-lg shadow-sm border border-gray-200 p-6"
       >
-        <div class="flex items-center justify-between mb-4">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-lg font-medium text-gray-900">School overview</h3>
           <button
             type="button"

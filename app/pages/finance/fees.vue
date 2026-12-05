@@ -258,7 +258,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
 
 <template>
   <div class="mx-auto max-w-5xl space-y-6 px-4 py-8">
-    <header class="flex items-center justify-between">
+    <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold text-gray-900">Fee structures</h1>
         <p class="mt-1 text-sm text-gray-500">
@@ -267,7 +267,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
       </div>
       <button
         v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        class="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
         @click="openCreate"
       >
         New structure
@@ -279,7 +279,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
         <span class="text-gray-700">Session</span>
         <select
           v-model="sessionFilter"
-          class="mt-1 w-64 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm sm:w-64"
         >
           <option v-for="s in sessions" :key="s.id" :value="s.id">
             {{ s.name }}
@@ -336,6 +336,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
             Edit
           </button>
         </header>
+        <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-100 text-sm">
           <thead class="text-xs uppercase tracking-wide text-gray-500">
             <tr>
@@ -380,6 +381,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
             </tr>
           </tbody>
         </table>
+        </div>
         <div
           v-if="canManage"
           class="border-t border-gray-100 px-5 py-2"
@@ -413,7 +415,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
               placeholder="e.g. First Term Fees"
             />
           </label>
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label class="block text-sm">
               <span class="text-gray-700">Class (blank = all classes)</span>
               <select

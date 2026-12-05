@@ -123,7 +123,7 @@ onMounted(async () => {
       </p>
       <section
         v-else
-        class="overflow-hidden rounded-xl border border-border-default bg-surface"
+        class="overflow-x-auto rounded-xl border border-border-default bg-surface"
       >
         <table class="w-full text-sm">
           <thead>

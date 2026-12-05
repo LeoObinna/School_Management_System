@@ -200,7 +200,7 @@ onMounted(loadLists)
       <button v-if="canCreate" type="button" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700" @click="openCreate">New enrollment</button>
     </div>
 
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
+    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
       <table class="w-full text-sm">
         <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
           <tr>
@@ -232,7 +232,7 @@ onMounted(loadLists)
     <UiBaseModal :open="modalOpen" title="New enrollment" @close="modalOpen = false">
       <form class="space-y-3" @submit.prevent="submit">
         <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Student</label>
             <select v-model="form.studentId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -248,7 +248,7 @@ onMounted(loadLists)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700">Term</label>
             <select v-model="form.termId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -264,7 +264,7 @@ onMounted(loadLists)
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label class="block text-sm font-medium text-gray-700">Section</label>
             <select v-model="form.sectionId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">

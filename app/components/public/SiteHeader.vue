@@ -4,7 +4,8 @@
  *
  * - Sticky white surface; wordmark block left, nav + portal actions right.
  * - Actions: Apply Now (primary), Pay Fees, Check Results, Portal Login.
- *   Pay Fees routes to the portal login — fee payment is authenticated.
+ *   Pay Fees deep-links to the parent fees page; the global guard sends
+ *   anonymous visitors through login with a redirect back to that page.
  * - Below lg the navigation collapses into a brand-blue drawer
  *   (08 §35: focus management, background blocked, obvious close).
  *
@@ -67,29 +68,22 @@ onBeforeUnmount(() => {
 <template>
   <header class="sticky top-0 z-40 border-b border-border-default bg-surface">
     <div
-      class="mx-auto flex h-20 max-w-content items-center justify-between gap-4 px-5 md:px-6 xl:px-8"
+      class="mx-auto flex h-16 max-w-content items-center justify-between gap-3 px-4 sm:h-20 sm:gap-4 sm:px-5 md:px-6 xl:px-8"
     >
-      <!-- Wordmark (08 §10): VICTORIOUS dominant, location support. -->
+      <!-- Crest logo (top-left brand mark). -->
       <NuxtLink
         to="/"
-        class="flex min-w-0 items-center"
+        class="flex min-w-0 shrink-0 items-center"
         aria-label="Victorious Children School, Ojodu, Lagos — home"
       >
-        <span class="flex flex-col leading-none">
-          <span class="text-xl font-extrabold tracking-[0.04em] text-brand-primary">
-            VICTORIOUS
-          </span>
-          <span
-            class="mt-1 text-[0.6875rem] font-semibold tracking-[0.2em] text-text-secondary"
-          >
-            CHILDREN SCHOOL
-          </span>
-          <span
-            class="mt-1 text-[0.625rem] font-medium tracking-[0.16em] text-text-muted"
-          >
-            OJODU • LAGOS
-          </span>
-        </span>
+        <img
+          src="/logo.png"
+          alt=""
+          width="600"
+          height="531"
+          class="h-12 w-auto sm:h-16"
+          loading="eager"
+        >
       </NuxtLink>
 
       <!-- Desktop navigation -->
@@ -109,7 +103,7 @@ onBeforeUnmount(() => {
       <!-- Portal actions (brief §5). Pay Fees / Check Results join at xl. -->
       <div class="hidden items-center gap-2 lg:flex">
         <NuxtLink
-          to="/auth/login"
+          to="/portal/parent/fees"
           class="hidden rounded-md px-3 py-2 text-button text-text-secondary transition-colors hover:text-brand-primary xl:inline-flex"
         >
           Pay Fees
@@ -138,9 +132,10 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2 lg:hidden">
         <NuxtLink
           to="/admissions"
-          class="hidden h-11 items-center rounded-md bg-brand-primary px-4 text-button text-text-inverse sm:inline-flex"
+          class="inline-flex h-11 shrink-0 items-center rounded-md bg-brand-primary px-3 text-button text-text-inverse sm:px-4"
         >
-          Apply Now
+          <span class="sm:hidden">Apply</span>
+          <span class="hidden sm:inline">Apply Now</span>
         </NuxtLink>
         <button
           ref="menuButton"
@@ -217,7 +212,7 @@ onBeforeUnmount(() => {
             <li v-for="link in publicNavLinks" :key="link.to">
               <NuxtLink
                 :to="link.to"
-                class="block rounded-md px-3 py-3 text-body-sm font-semibold transition-colors"
+                class="block rounded-md px-3 py-2.5 text-[0.9375rem] font-semibold transition-colors"
                 :class="isActive(link.to) ? 'bg-white/10 text-brand-accent' : 'text-text-inverse hover:bg-white/10'"
                 :aria-current="isActive(link.to) ? 'page' : undefined"
               >
@@ -227,7 +222,7 @@ onBeforeUnmount(() => {
           </ul>
         </nav>
 
-        <div class="space-y-3 border-t border-white/15 px-5 py-5">
+        <div class="space-y-2.5 border-t border-white/15 px-5 py-4">
           <NuxtLink
             to="/admissions"
             class="flex h-11 items-center justify-center rounded-md bg-surface px-5 text-button text-brand-primary transition-colors hover:bg-surface-subtle"
@@ -236,7 +231,7 @@ onBeforeUnmount(() => {
           </NuxtLink>
           <div class="grid grid-cols-2 gap-2">
             <NuxtLink
-              to="/auth/login"
+              to="/portal/parent/fees"
               class="flex h-11 items-center justify-center rounded-md border border-white/40 px-3 text-button text-text-inverse hover:bg-white/10"
             >
               Pay Fees

@@ -38,6 +38,27 @@ const faqItems = [
   },
 ]
 
+useHead({
+  script: [
+    {
+      key: 'ld-json-faq',
+      type: 'application/ld+json',
+      innerHTML: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqItems.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
+      }),
+    },
+  ],
+})
+
 const hasContactDetails = computed(
   () =>
     Boolean(
