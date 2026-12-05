@@ -129,7 +129,7 @@ async function archive(student: Student) {
     }
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
@@ -156,7 +156,7 @@ async function selectStudent(id: string) {
     detailParents.value = parentsRes.data
     detailEnrollments.value = enrollmentsRes.data
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   } finally {
     detailLoading.value = false
   }
@@ -176,7 +176,7 @@ async function addParentLink() {
     linkParentId.value = ''
     await selectStudent(selectedId.value)
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
@@ -191,7 +191,7 @@ async function removeParentLink(row: StudentParentDetail) {
     await peopleApi.removeStudentParent(selectedId.value, row.parentId)
     await selectStudent(selectedId.value)
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
@@ -211,7 +211,7 @@ onMounted(async () => {
   }
   if (auth.can('parents.view')) {
     try {
-      parentCatalog.value = (await peopleApi.listParents({ perPage: 500, isActive: true })).data
+      parentCatalog.value = (await peopleApi.listParents({ perPage: 100, isActive: true })).data
     } catch {
       /* optional */
     }

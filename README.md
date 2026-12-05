@@ -1954,38 +1954,81 @@ multi-subject CSV, lesson notes = text + R2 attachments).
   UUID v4 + bound timestamp). No digest per owner decision. No commits,
   no production deploy.
 
-### Phase 18 --- Public website  (renumbered from the old Phase 14 stub; roadmap 2026-09-20; NOT STARTED)
+### Phase 18 --- Public website  (18A ✅ 18B ✅ 18C ✅ 18D ✅ COMPLETE 2026-10-06)
 
-Only after the SMS is stable and production-ready. Delivers all
-public-facing sections of the product spec.
+Public-facing website delivered in four increments (18A→18D).
+18A foundation complete: routing move, public API group, full homepage.
+18B content pages complete: news, events, gallery, academics, about,
+fees — all live from the public APIs.
+18C submissions complete: public admission application wizard
+(`/admissions`), admission status checker, contact form (`/contact`)
+and the staff contact inbox (`/manage/contact-messages`).
+18D hardening complete: public result checker (`/results/checker`),
+robots.txt, dynamic sitemap, branded favicon, app-wide branded error
+page, reduced-motion/aria pass and an end-to-end public-endpoint
+privacy review. Phase 18 is complete; production deployment remains
+owner-manual.
 
-- Design system driven by School Settings: primary blue `#1a237e`,
-  gold `#C9A84C`, red `#B22234`, cream background `#F8F4E8`, dark text
-  `#1a1a2e`; the "VICTORIOUS / CHILDREN SCHOOL / OJODU • LAGOS"
-  lockup with the italic tagline "Not to Equal, But to Excel".
-- Homepage: hero with name/motto/location, image carousel or
-  background video, quick actions (Apply Now, Pay Fees, Check Results,
-  Student Portal), school statistics, "Why Victorious Children
-  School", latest news/announcements, quick links, footer with
-  contact/bank details/social links.
-- About: history/founding story, vision/mission/core values,
-  philosophy, staff profiles and leadership, photo gallery.
-- Public admissions: rate-limit + bot-protect the public multi-step
-  application wizard; admission status checker by application ID;
-  downloadable PDF forms and prospectus generated from settings.
-- Academics: Nigerian curriculum overview, Primary (Grades 1–6) and
-  Secondary (JSS 1 – SSS 3) sections with per-class subject lists,
-  academic calendar, examination schedules.
-- Public result checker (student ID + term; published results only;
-  rate-limited).
-- Activities: public photo/video gallery, sports/clubs, events
-  calendar, achievements/awards.
-- Public news/blog and notice board with filtered calendar.
-- Contact: Google Maps embed, department-routed contact form, phone/
-  email/emergency contacts, FAQ, complaints/suggestions form.
-
-Public endpoints must not expose private files, real student data, or
-unpublished results.
+- **Homepage (18A/18B)**: hero (name/motto/location), primary actions
+  (Apply Now, Pay Fees, Check Results, Portal Login), statistics
+  strip (live aggregate counts), "Why VCS", live academic-levels strip,
+  admissions CTA, live news/events grid, live gallery covers, portal
+  CTA.
+- **Content pages (18B)**: `/news` + `/news/[id]` (published,
+  audience-all announcements), `/events` (upcoming/past tabs),
+  `/gallery` (album grid → album detail → keyboard-navigable lightbox),
+  `/academics` (session/terms + level/class/subject structure),
+  `/about` and `/fees` (canonical facts + marked placeholders; fees
+  links to portal payment and shows bank transfer details only when all
+  three bank fields are populated).
+- **Submissions (18C)**: `/admissions` — public application wizard
+  (`AdmissionWizard.vue`, 4-step form with honeypot, class select from
+  active academics API; success shows `APP-YYYY-NNNN` only) + inline
+  status checker (`StatusChecker.vue`, exact match + generic error,
+  no applicant data echoed). `/contact` — public contact form
+  (`ContactForm.vue`, honeypot + department select) + FAQ accordion
+  (`FaqAccordion.vue`) + conditional OpenStreetMap iframe (rendered
+  only when an address is set in school settings). Staff contact inbox
+  (`/manage/contact-messages`) with read/archive workflow, audit log.
+- **Result checker + SEO (18D)**: `/results/checker`
+  (`ResultChecker.vue`) — anonymous, gated by admission number +
+  surname + term; only published result publications are answered and
+  scores reuse the authenticated aggregation core; generic 404 for all
+  failures; `public-result-check` rate limit. `robots.txt` disallows
+  private groups; dynamic `/sitemap.xml` lists static pages plus
+  published news/album URLs (albums are hash-deep-linked on /gallery);
+  branded SVG favicon (torch + open book) with .ico fallback;
+  app-wide `error.vue` for 404/500; reduced-motion JS/CSS coverage.
+  The smoke pass also fixed latent component resolution across 18B/18C
+  (`components/public/*` resolve under the `Public` prefix; all public
+  pages now use `Public*` tags — wizard, checkers, cards, FAQ and
+  lightbox actually render).
+- Public endpoints: `/api/v1/public/school-settings` (identity + bank
+  details), `/api/v1/public/logo` (R2 stream), `/api/v1/public/stats`
+  (aggregate counts), `/api/v1/public/news` (+`/{id}`),
+  `/api/v1/public/events`, `/api/v1/public/gallery/albums` (+`/{id}`),
+  `/api/v1/public/gallery/images/{imageId}` (published-album gate, thumb
+  variant), `/api/v1/public/academics`, `/api/v1/public/admissions/applications`
+  (POST, honeypot + rate limit), `/api/v1/public/admissions/status` (GET,
+  exact-match + generic 404), `/api/v1/public/contact` (POST, honeypot +
+  rate limit) — all unauthenticated with appropriate Cache-Control or
+  rate-limit headers; SQL filters + mapper double-gates keep drafts,
+  targeted audiences, unpublished albums and R2 keys off the public
+  surface.
+- Public shell: `layouts/public.vue`, `SiteHeader`, `SiteFooter`;
+  pages opt in via `definePageMeta({ layout: 'public', public: true })`.
+- Routing: `/` = public homepage; staff dashboard moved to `/dashboard`;
+  staff `admissions/events/gallery/announcements` moved to `/manage/*`.
+- Rate-limit scopes added for 18C/18D forms: `public-admission`,
+  `public-admission-status`, `public-contact`, `public-result-check`.
+- 18C adds `contact_messages.view` (permission catalog now 113 slugs;
+  super_admin + admin receive it).
+- Design system: brand tokens (blue `#1a237e`, gold `#C9A84C`, red
+  `#B22234`, cream `#F8F4E8`, ink `#1a1a2e`), self-hosted Inter + Cormorant
+  Garamond, 13 Vcs* components.
+- CSRF middleware exempts anonymous public POSTs by design (only
+  enforced when a session cookie is present).
+- No real student data, unpublished rows, or private files exposed.
 
 ### Phase 19 --- Launch  (roadmap 2026-09-20; NOT STARTED)
 
@@ -1997,6 +2040,49 @@ All phases keep the standing rules: zod validation, server-side
 authorization, Vitest coverage, `docs/API.md` + README updates, and
 manual Wrangler deploys only (no GitHub Actions/Pages Git/Workers
 Builds).
+
+### Refinement pass — 2026-12-05  ✅ COMPLETE
+
+Audit + completion of three partial workflows (no migration):
+
+- **Password recovery end-to-end.** `/auth/forgot-password` now emails
+  the signed 1-hour reset link via Resend when configured (generic
+  response, no account enumeration); `/auth/forgot-password` and
+  `/auth/reset-password` pages are linked from sign-in, with the
+  dev-token fallback retained for local testing.
+- **Self-service account.** New `PATCH /api/v1/me/profile` and
+  `POST /api/v1/me/change-password` (current-password check, session
+  revocation, `change-password` rate-limit scope) plus an `/account`
+  page linked from the staff dashboard and role-portal headers.
+  `changePasswordSchema`/`updateProfileSchema` are no longer dead code.
+- **Attendance export.** `GET /api/v1/attendance/report` accepts
+  `?format=csv|xlsx` behind `attendance.export`; the `/attendance`
+  class-report tab exposes CSV/Excel buttons.
+- **Fix:** dashboard "Pending assignments" now points at `/assignments`
+  instead of the non-existent `/my/assignments`; exam score-entry
+  selects no longer nest `<span>`/`<option>` (removes the Vue hydration
+  warning).
+
+### Follow-up completion — 2026-12-05
+
+- **Scheduled assignments now publish automatically.** The assignment
+  editor collects `publishedAt` when status is `scheduled`; both create
+  and update schemas require it. The five-minute Cloudflare cron runs
+  `publish-scheduled-assignments`, whose conditional update safely
+  claims due rows without double-publishing during overlapping runs.
+- **Consistent inline mutation errors.** Student, parent, staff,
+  teacher, enrollment, user, class, session, subject, teacher-assignment,
+  timetable and attendance screens no longer use browser `alert()`;
+  failures appear in their existing inline error regions.
+- **Reference/list request fix.** Admin and portal screens now respect
+  the API's maximum `perPage=100` instead of issuing rejected 200–500
+  row requests. `BaseModal` renders its Teleport through `ClientOnly`,
+  removing SSR/hydration mismatches; nested components now resolve by
+  basename, and SSR forwards the session cookie so role-dependent markup
+  matches on server and client. Nuxt-dev cron ticks skip cleanly until
+  Workers bindings are supplied by `wrangler dev --test-scheduled`.
+
+See `docs/API.md` → "Refinement pass — 2026-12-05".
 
 ## 42. Phase prompt for TRAE
 
@@ -2122,23 +2208,35 @@ Production     Worker sms-production + sms-production R2 + sms-production D1
                (provisioned + deployed 2026-09-24; demo seed loaded for
                smoke verification)
 Website        deferred
-Current phase  Phase 17 ✅ COMPLETE (2026-09-28): email (Resend) +
-               SMS (Termii) notification channels — migration 0004
-               (notification_deliveries, user_notification_preferences,
-               newsletter_subscriptions), four email templates, three
-               SMS templates, event-driven triggers (announcement
-               published, result published, payment verified, daily
-               fee-reminder cron with KV gate), per-user preferences
-               (5 booleans), public newsletter subscribe/unsubscribe,
-               admin newsletter list; queue envelope + raw-INSERT bugs
-               found by live smoke and fixed. Phase 16 ✅ COMPLETE
-               (2026-09-27): dedicated role portals; Phase 15 ✅
-               COMPLETE (2026-09-25): Paystack + QR; Phase 14 ✅
-               COMPLETE (2026-09-25): admin foundation. Phases 0–12
-               complete; Phase 13 infra + production deploy DONE but
-               PARKED (domain blocked; → Phase 19). Next: Phase 18
-               public website (foundation — design tokens, public
-               shell, Vcs* components — already staged 2026-09-27).
+Current phase  Phase 18 public website ✅ COMPLETE — 18A ✅ 18B ✅
+               18C ✅ 18D ✅ (2026-10-06). Public site: routing move
+               (public site owns /, dashboard → /dashboard, staff
+               pages → /manage/*); unauthenticated
+               /api/v1/public/{school-settings,logo,stats} with
+               Cache-Control + KV caching; full homepage per UI brief
+               §6 with live SSR statistics. Content: /news(+detail),
+               /events, /gallery(+lightbox, hash album deep links),
+               /academics, /about, /fees with SQL + mapper double-gates.
+               Submissions: /admissions (wizard + status checker,
+               honeypot + rate limits, number-only/status-only),
+               /contact (form + FAQ + conditional map), staff contact
+               inbox (/manage/contact-messages, permission
+               `contact_messages.view`, read/archive workflow + audit).
+               18D: /results/checker (published-only, surname gate,
+               generic 404, reused score core), robots.txt, dynamic
+               sitemap, branded favicon, app error page, reduced
+               motion + privacy review. TS2589 registry-depth fix
+               (plain ofetch in client API wrapper + direct service
+               calls in public SSR loaders). Design tokens, public
+               shell and Vcs* components. Phase 17 ✅ COMPLETE
+               (2026-09-28): email (Resend) + SMS (Termii) notification
+               channels. Phase 16 ✅ COMPLETE (2026-09-27): dedicated
+               role portals; Phase 15 ✅ COMPLETE (2026-09-25):
+               Paystack + QR; Phase 14 ✅ COMPLETE (2026-09-25): admin
+               foundation. Phases 0–12 complete; Phase 13 infra +
+               production deploy DONE but PARKED (domain blocked;
+               → Phase 19). Next: owner-manual production deploy,
+               then Phase 19 launch.
 ```
 
 **This document is the authoritative implementation guide for TRAE.**
@@ -2180,9 +2278,9 @@ with **Cloudflare D1** as the sole database engine
 -   D1 is now primary (per v2.0 spec, 2026-09-21; see §52). Historical
     academic records and durable, auditable financial records remain
     mandatory and are preserved through the PG→D1 migration.
--   The public school website is sequenced as Phase 18 in the approved
-    2026-09-20 roadmap and remains deferred until the SMS is stable and
-    production-ready.
+-   The public school website is Phase 18 in the approved 2026-09-20
+    roadmap and is **✅ COMPLETE (18A–18D, 2026-10-06)**; production
+    deployment is owner-manual and remains pending.
 - Current phase: **Phases 0–12 ✅ COMPLETE; Phase 13 infra + production
     deploy DONE but PARKED (domain blocked — TLS/WAF/DNS, backups,
     monitoring, live KV re-verification and rollback drill carried into
@@ -2211,9 +2309,23 @@ with **Cloudflare D1** as the sole database engine
     (including the deferred Phase 13 domain work). Phase 18 foundation
     (design-token system, public site shell, Vcs* component library)
     was staged 2026-09-27 ahead of the owner's choice of the next
-    phase; the Phase 18 public website plan
-    (`.trae/documents/phase18_public_website_plan.md`) remains on hold
-    pending owner comments.
+    phase. **Phase 18A routing move DONE 2026-10-06 (no commit/deploy
+    yet):** the public site now owns `/` (placeholder homepage on the
+    public shell; dynamic sections land with the `/api/v1/public/*`
+    group next); the staff dashboard moved from `/` to `/dashboard`;
+    staff `admissions`/`events`/`gallery`/`announcements` pages moved
+    to `/manage/*` (freeing those URLs for the public site); all
+    internal links, the login redirect, `landingPathForRoles` (staff
+    fallback `/dashboard`), the `auth.global.ts` portal-role redirect
+    (now at `/dashboard`), announcement notification links and seed
+    links repointed. Gates: type-check 0 errors, vitest 730/730,
+    build OK; dev-server smoke verified `/` 200 (public homepage),
+    `/dashboard` 200, `/manage/admissions` 200, `/admissions` 404
+    (staff page vacated; public page lands in 18C). The Phase 18 public website plan
+    (`.trae/documents/phase18_public_website_plan.md`) is fully
+    delivered — 18A→18D completed 2026-10-06 (homepage, content,
+    submissions, result checker + SEO/hardening); see §41 Phase 18
+    and the §51 change log. No commit or production deploy yet.
 
 ## 48. Architecture decision (summary)
 
@@ -3847,6 +3959,42 @@ for the full history.
                     README §41/§46/§47 + this entry; docs/API +
                     SECURITY + CLOUDFLARE + .env.example updated. No
                     commit; no production deploy.
+2026-10-06  Phase 18 Public website — COMPLETE in four increments.
+                    18A: routing move (public site owns /, dashboard
+                    → /dashboard, staff pages → /manage/*), public API
+                    group /api/v1/public/{school-settings,logo,stats},
+                    KV/CDN cache headers, public rate-limit scopes,
+                    full homepage per UI brief §6 with live SSR stats.
+                    18B: /news(+detail), /events, /gallery(+lightbox),
+                    /academics, /about, /fees — published/audience-all
+                    SQL + mapper double-gates; gallery images streamed
+                    through published-album gate with lazy thumbnails.
+                    18C: /admissions (4-step application wizard +
+                    status checker), /contact (form + FAQ + conditional
+                    map), staff contact inbox (/manage/contact-
+                    messages, permission contact_messages.view,
+                    migration 0005 contact_messages), honeypots +
+                    number-only/status-label-only responses + generic
+                    404 gates. 18D: /results/checker anonymous result
+                    check (published result-publication gate, surname
+                    match, reused authenticated score core, generic
+                    404), robots.txt, dynamic /sitemap.xml (static +
+                    published news/album URLs), branded SVG favicon +
+                    ico fallback, app-wide branded error.vue,
+                    reduced-motion hardening, end-to-end public-
+                    endpoint privacy review. Portal self-service
+                    results page relocated /results → /my-results so
+                    the public /results/checker owns the path; fixed
+                    public component resolution (components/public/*
+                    need the Public name prefix — wizard/checkers/
+                    cards/FAQ/lightbox now render). SSR data loaders
+                    thread the explicit request event from the public
+                    composables into the services (new databaseFor
+                    helper): ambient request context was not reliable
+                    across the SSR dynamic-import boundary, which had
+                    intermittently SSR'd empty/loading states. Gates
+                    pass; cf:dev smoke in 18D. No commit; no
+                    production deploy.
 ```
 
 ## 52. v2.0 D1 spec package (2026-09-21)

@@ -3,6 +3,7 @@ import { useAuthStore } from '~/stores/auth'
 import { academicsApi } from '~/services/academics'
 import { peopleApi } from '~/services/people'
 import { scheduleApi } from '~/services/schedule'
+import { downloadCsv } from '~/services/reports'
 import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type {
@@ -21,6 +22,7 @@ const auth = useAuthStore()
 const canMark = computed(() => auth.can('attendance.mark'))
 const canUpdate = computed(() => auth.can('attendance.update'))
 const canApprove = computed(() => auth.can('attendance.approve'))
+const canExport = computed(() => auth.can('attendance.export'))
 
 const tab = ref<'registers' | 'report'>('registers')
 const sessions = ref<AcademicSession[]>([])
@@ -159,7 +161,7 @@ async function openMark(row: AttendanceSessionListItem) {
     const [detail, enrollRes] = await Promise.all([
       scheduleApi.getSession(row.id),
       peopleApi.listEnrollments({
-        perPage: 500,
+        perPage: 100,
         sessionId: row.sessionId,
         classId: row.classId,
         status: 'active',
@@ -252,7 +254,7 @@ async function deleteRegister(row: AttendanceSessionListItem) {
     await scheduleApi.removeSession(row.id)
     await refreshSessions()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
@@ -328,6 +330,34 @@ async function loadReport() {
     reportError.value = formatApiError(e)
   } finally {
     reportLoading.value = false
+  }
+}
+
+const exporting = ref(false)
+const exportError = ref<string | null>(null)
+
+async function exportReport(format: 'csv' | 'xlsx') {
+  if (!reportForm.sessionId || !reportForm.classId) {
+    return
+  }
+  exporting.value = true
+  exportError.value = null
+  try {
+    await downloadCsv(
+      '/attendance/report',
+      `class-attendance.${format}`,
+      {
+        sessionId: reportForm.sessionId,
+        classId: reportForm.classId,
+        ...(reportForm.termId ? { termId: reportForm.termId } : {}),
+        ...(reportForm.sectionId ? { sectionId: reportForm.sectionId } : {}),
+      },
+      format,
+    )
+  } catch (e) {
+    exportError.value = formatApiError(e)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -472,7 +502,27 @@ onMounted(loadFilterOptions)
         >
           {{ reportLoading ? 'Loading…' : 'Run report' }}
         </button>
+        <template v-if="canExport && reportLoaded">
+          <button
+            type="button"
+            :disabled="exporting"
+            class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            @click="exportReport('csv')"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            :disabled="exporting"
+            class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            @click="exportReport('xlsx')"
+          >
+            Export Excel
+          </button>
+        </template>
       </div>
+
+      <div v-if="exportError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ exportError }}</div>
 
       <div v-if="reportError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ reportError }}</div>
 

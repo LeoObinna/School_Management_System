@@ -1778,4 +1778,200 @@ channel is skipped silently (delivery rows recorded as failed with
   `notificationId`) so redelivery could theoretically duplicate them.
 - Phone numbers sent to Termii as stored (no normalization).
 
+## Phase 18 — Public website ✅ (18A, 18B, 18C, 18D)
 
+Increment 18A: public foundation — routing move, brand shell, public
+API group and the full homepage (UI brief §6 order). Public pages set
+`definePageMeta({ layout: 'public', public: true })`; the client route
+guard lets `meta.public` pages through without a session. SSR data loads
+call the server services directly inside the Worker (no HTTP hop); the
+client falls back to the HTTP endpoints below.
+
+Increment 18B: content pages — news (list/detail), events
+(upcoming/past), gallery (album grid → album detail → lightbox),
+academics (session/terms + level/class structure), About and Fees
+(canonical facts + clearly-marked placeholders), all wired into the
+homepage sections.
+
+Increment 18C: public submissions — admission application wizard
+(`/admissions`), admission status checker (`/admissions#status-checker`),
+contact form (`/contact`) and the staff contact inbox
+(`/manage/contact-messages`, permission `contact_messages.view`).
+Public POSTs are honeypot-protected (`_website` must be empty; a filled
+honeypot returns fake 201 success and persists nothing) and rate-limited
+by IP (KV sliding window). The application response is the allocated
+`APP-YYYY-NNNN` number only — no applicant data echoed. The status
+checker matches the application number exactly plus one guardian contact
+factor (email case-insensitive OR phone exact) and answers a generic
+404 for every mismatch so numbers cannot be enumerated.
+
+Increment 18D: public result checker (`/results/checker`) — anonymous,
+identity-gated by admission number + surname + term (session from the
+academics payload); only a `published` result publication is answered
+and score aggregation reuses the authenticated result core. Generic,
+indistinguishable 404 for every failure. Also delivered: robots.txt
+(disallow `/api/`, `/auth`, `/dashboard`, `/manage`), dynamic
+`/sitemap.xml` (static pages + published news/album URLs only), branded
+SVG favicon, a public-branded `error.vue`, reduced-motion hardening and
+a full public-endpoint privacy review. The smoke pass also resolved two
+routing defects found live: the portal self-service results page moved
+from `/results` to `/my-results` (it otherwise made the public checker
+its nested child), and public components under `components/public/*`
+are now referenced with their registered `Public*` names everywhere
+(the wizard, status checker, contact form and content cards had been
+silently failing to resolve). A third defect found during the final
+smoke — public pages intermittently SSR-ing their empty states because
+the ambient request event could not be reached across the SSR
+dynamic-import boundary — is fixed by threading the explicit request
+event from the SSR composables through the services to a new
+`databaseFor(event)` helper; HTTP API behaviour is unchanged.
+
+### Routing move
+
+| Before | After |
+|---|---|
+| `/` (staff dashboard) | `/dashboard` |
+| `/admissions` (staff) | `/manage/admissions` |
+| `/events` (staff) | `/manage/events` |
+| `/gallery` (staff) | `/manage/gallery` |
+| `/announcements` (staff) | `/manage/announcements` |
+
+`/` is now the public homepage. The login page, `landingPathForRoles`
+staff fallback and all internal links point at `/dashboard`/`/manage/*`.
+
+### Public endpoints (unauthenticated)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/public/school-settings` | Identity + branding + bank transfer details for the fees page; `logoUrl` is the constant streaming route (never the R2 object key); bank fields may be empty strings |
+| GET | `/api/v1/public/logo` | Streams the school logo inline from R2; `Cache-Control: public, max-age=86400`; 404 when no logo is set |
+| GET | `/api/v1/public/stats` | Aggregate counts (students/teachers/classes/subjects; active, non-deleted rows only — no PII); KV-cached 300s |
+| GET | `/api/v1/public/news` (18B) | Paginated published announcements with `audience='all'`; `?page=&perPage=`; cache 120s |
+| GET | `/api/v1/public/news/{id}` (18B) | Single published/audience-all announcement; generic 404 for drafts, targeted audiences and unknown ids; cache 300s |
+| GET | `/api/v1/public/events` (18B) | Paginated published events; `?when=upcoming\|past` (default upcoming), `?page=&perPage=`; cache 120s |
+| GET | `/api/v1/public/gallery/albums` (18B) | Paginated published albums with resolved `coverUrl` (cover image or first image; null when empty); cache 120s |
+| GET | `/api/v1/public/gallery/albums/{id}` (18B) | Album detail with image list (`url`/`thumbUrl` route URLs — never R2 keys); generic 404 for unpublished/unknown; cache 300s |
+| GET | `/api/v1/public/gallery/images/{imageId}` (18B) | Streams the image inline only when the parent album is published; `?variant=thumb` serves the derived JPEG (lazily generated, falls back to full image); `Cache-Control: public, max-age=86400`; generic 404 otherwise |
+| GET | `/api/v1/public/academics` (18B) | Current session + terms + active classes grouped by level with active subject names; KV-cached 300s; no staff or student data |
+| POST | `/api/v1/public/admissions/applications` (18C) | Public application wizard submit; honeypot + `public-admission` rate limit (5/hour/IP); session pinned to current session server-side; 201 `{ applicationNumber }` only |
+| GET | `/api/v1/public/admissions/status` (18C) | Status check by `applicationNumber` + `guardianEmail`\|`guardianPhone`; `public-admission-status` rate limit (20/10 min/IP); generic 404 on any mismatch; returns `{ applicationNumber, status, statusLabel }` only |
+| POST | `/api/v1/public/contact` (18C) | Public contact form; honeypot + `public-contact` rate limit (3/10 min/IP); persists to staff inbox; 201 `{ received: true }` |
+| GET | `/api/v1/public/results` (18D) | Result check by `admissionNumber` + `surname` + `sessionId` + `termId`; `public-result-check` rate limit (10/10 min/IP); only a published result publication is answered; same generic 404 for every mismatch; returns subject scores/percentages/grades plus totals only — no internal ids |
+| GET | `/sitemap.xml` (18D) | Dynamic XML sitemap; static public pages + published news items and albums only; absolute URLs from the request origin; `Cache-Control: max-age=3600` |
+| GET | `/robots.txt` (18D) | Disallows `/api/`, `/auth`, `/dashboard`, `/manage`; references the sitemap |
+
+### Contact inbox (staff, 18C)
+
+`contact_messages` table (migration 0005). Permission
+`contact_messages.view` (catalog 113 slugs); super_admin and admin roles
+both receive it.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/contact-messages` | Paginated inbox; `?status=new\|read\|archived`, `?page=&perPage=` |
+| GET | `/api/v1/contact-messages/{id}` | Single message |
+| PATCH | `/api/v1/contact-messages/{id}/status` | Body `{ status: 'read'\|'archived' }`; first read stamps `readAt`, archive preserves it; `new` cannot be set back; audited (`contact_message.mark_read` / `contact_message.archive`) |
+
+18B privacy model: every query filters in SQL (`status='published'`,
+`audience='all'`, `is_published`) AND the mappers re-check those fields
+before shaping payloads (double-gate). Payloads carry display fields
+only — no author ids, audiences, statuses or R2 object keys.
+
+Public GET responses carry a shared `public, max-age=N,
+stale-while-revalidate` Cache-Control policy via
+`setPublicCacheHeaders()` in `server/utils/cache.ts`.
+
+### Rate-limit scopes (for 18C/18D public forms)
+
+`RATE_LIMIT_RULES` in `server/utils/auth/throttle.ts` adds
+`public-admission` (5/hour), `public-admission-status` (20/10 min),
+`public-contact` (3/10 min) and `public-result-check` (10/10 min),
+keyed by IP, KV-backed with in-memory fallback.
+
+### CSRF
+
+The global middleware only enforces the double-submit token when a
+session cookie is present, so anonymous public POSTs (18C/18D) are
+exempt by design; same-origin checks still apply.
+
+### Known limitations
+
+- The result checker lists terms from the current academic session only
+  (the academics payload); online checks against older sessions are not
+  offered yet.
+- When no active grading scale is configured for the session, subject and
+  overall grades come back `null` while scores remain available.
+- The app-wide `error.vue` is intentionally branded and standalone — it
+  does not carry public/portal navigation chrome.
+- The Nitro typed-`$fetch` route registry exceeds TS's instantiation
+  depth (TS2589) as the route table grows; the client API wrapper and
+  HealthStatus use plain ofetch, and public SSR loaders call services
+  directly instead of the route-typed globals.
+
+
+
+## Refinement pass — 2026-12-05
+
+Closes three incomplete user-facing workflows found in the production
+readiness audit. No database migration was required.
+
+### Self-service account (any authenticated user)
+
+| Method | Path | Purpose |
+|---|---|---|
+| PATCH | `/api/v1/me/profile` | Body `{ name?, phone? }`; updates only the caller's display name/phone (email, roles and activation remain admin-managed); audited (`me.profile.updated`); returns `{ user }` |
+| POST | `/api/v1/me/change-password` | Body `{ currentPassword, password, passwordConfirmation }`; verifies the current password, stores the new hash, revokes every existing session, then re-issues a session for this browser; `change-password` rate-limit scope (5/15 min); audited (`me.password.changed`) |
+
+New UI: `/account` (profile + change password), linked from the staff
+dashboard header and the role-portal header.
+
+### Password recovery (public)
+
+`POST /auth/forgot-password` now emails the signed reset link through
+Resend when `RESEND_API_KEY` + `SEND_FROM_EMAIL` are configured
+(branding from School Settings; link origin from the request URL). The
+response stays generic and never reveals whether the account exists;
+delivery failures are logged without the token. In plain local dev
+(`EXPOSE_RESET_TOKENS=true`) the token is still returned for testing.
+
+New UI: `/auth/forgot-password` and `/auth/reset-password`, linked from
+the sign-in page. Reset tokens remain single-purpose, 1-hour, and bound
+to the current password hash.
+
+### Attendance export
+
+`GET /api/v1/attendance/report` now accepts `?format=csv|xlsx`. JSON
+stays gated by `attendance.view`; exports require `attendance.export`.
+The class-report tab on `/attendance` exposes CSV/Excel buttons when the
+caller holds the export permission. Columns: admission number, student,
+total, present, late, absent, excused, attendance rate.
+
+### Scheduled assignment publishing
+
+Assignment create/update requests with `status: "scheduled"` must include
+an ISO `publishedAt`. The `/assignments` editor exposes this as a
+date/time field. The five-minute cron now also runs
+`publish-scheduled-assignments`, which publishes due rows in batches of
+50 using a conditional status update so overlapping runs cannot claim a
+row twice. Students continue to see only `published` assignments.
+
+### Inline mutation errors and request limits
+
+The legacy admin CRUD screens no longer report mutation failures through
+browser `alert()`. They use their existing inline error banners, keeping
+the page context and form state visible. Frontend requests now respect
+the shared `perPage <= 100` validation rule (several previously sent
+200–500 and received 422). `BaseModal` uses `ClientOnly` around its
+Teleport to prevent SSR/hydration mismatches. Nested components resolve
+by basename, and the global auth middleware forwards the session cookie
+during SSR so role-dependent server/client markup matches. Cron tasks
+skip cleanly in plain `nuxt dev`; production binding failures still throw.
+
+### Fix
+
+- Staff dashboard "Pending assignments" pointed at a non-existent
+  `/my/assignments` page; it now links to `/assignments` (the
+  role-adaptive page).
+- `/exam-results/enter` rendered `<span>` inside `<option>`, which is
+  invalid HTML and triggered a Vue hydration warning; the option labels
+  are now plain text.

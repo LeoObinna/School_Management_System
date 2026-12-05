@@ -52,7 +52,7 @@ async function loadLists() {
   try {
     const [sessPage, studentsRes, classPage] = await Promise.all([
       academicsApi.listSessions({ perPage: 100 }),
-      peopleApi.listStudents({ perPage: 500 }),
+      peopleApi.listStudents({ perPage: 100 }),
       academicsApi.listClasses({ perPage: 100, isActive: true }),
     ])
     sessions.value = sessPage.data
@@ -167,7 +167,7 @@ async function remove(row: StudentEnrollmentDetail) {
     await peopleApi.removeEnrollment(row.id)
     await loadEnrollments()
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 

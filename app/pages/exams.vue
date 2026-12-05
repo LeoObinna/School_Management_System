@@ -53,7 +53,7 @@ async function loadBase() {
       await Promise.all([
         academicsApi.listSessions({ perPage: 100 }),
         academicsApi.listClasses({ perPage: 100, isActive: true }),
-        academicsApi.listSubjects({ perPage: 200, isActive: true }),
+        academicsApi.listSubjects({ perPage: 100, isActive: true }),
         examsApi.listAssessmentTypes({ perPage: 100 }),
         examsApi.listGradingScales({ perPage: 50 }),
       ])

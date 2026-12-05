@@ -51,7 +51,7 @@ watch(selectedClassId, loadPerformance)
 
 onMounted(async () => {
   try {
-    const res = await teachersApi.listMyClasses({ page: 1, perPage: 200 })
+    const res = await teachersApi.listMyClasses({ page: 1, perPage: 100 })
     assignments.value = res.data
     selectedClassId.value = classOptions.value[0]?.classId ?? ''
     if (selectedClassId.value) await loadPerformance()

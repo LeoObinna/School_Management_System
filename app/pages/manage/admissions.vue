@@ -119,9 +119,9 @@ async function loadCatalogs() {
     const [sessionPage, classPage, sectionPage, termPage] =
       await Promise.all([
         academicsApi.listSessions({ perPage: 100 }),
-        academicsApi.listClasses({ perPage: 200, isActive: true }),
-        academicsApi.listSections({ perPage: 500, isActive: true }),
-        academicsApi.listTerms({ perPage: 200, isActive: true }),
+        academicsApi.listClasses({ perPage: 100, isActive: true }),
+        academicsApi.listSections({ perPage: 100, isActive: true }),
+        academicsApi.listTerms({ perPage: 100, isActive: true }),
       ])
     sessions.value = sessionPage.data
     classes.value = classPage.data

@@ -15,17 +15,19 @@ import { useAuthStore } from '~/stores/auth'
 import { landingPathForRoles } from '~/utils/portal'
 
 export default defineNuxtRouteMiddleware(async (to) => {
-  // SSR cannot read the HttpOnly cookie reliably here; let the client
-  // guard run after hydration.
-  if (import.meta.server) {
-    return
-  }
-
   const auth = useAuthStore()
   const isAuthRoute = to.path.startsWith('/auth')
   const isPublic = to.meta.public === true || isAuthRoute
 
-  await auth.ensureInitialized()
+  // Forward the HttpOnly session cookie during SSR so protected,
+  // role-dependent markup is rendered with the same auth state on both
+  // server and client. This is still only UX; API middleware enforces RBAC.
+  if (import.meta.server) {
+    const { cookie } = useRequestHeaders(['cookie'])
+    await auth.ensureInitialized(cookie ? { cookie } : undefined)
+  } else {
+    await auth.ensureInitialized()
+  }
 
   if (!isPublic && !auth.isAuthenticated) {
     return navigateTo({

@@ -115,6 +115,12 @@ onMounted(async () => {
           <span class="hidden text-sm text-text-muted sm:block">
             {{ auth.user?.email }}
           </span>
+          <NuxtLink
+            to="/account"
+            class="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary"
+          >
+            Account
+          </NuxtLink>
           <button
             type="button"
             class="rounded-md border border-border-default px-3 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary"

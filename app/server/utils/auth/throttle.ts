@@ -32,6 +32,7 @@ export interface RateLimitRule {
 export const RATE_LIMIT_RULES = {
   login: { maxAttempts: 10, windowSeconds: 300 }, // 10 / 5 min
   'forgot-password': { maxAttempts: 5, windowSeconds: 900 }, // 5 / 15 min
+  'change-password': { maxAttempts: 5, windowSeconds: 900 }, // 5 / 15 min
   'newsletter-subscribe': { maxAttempts: 5, windowSeconds: 300 }, // 5 / 5 min
   // Phase 18 public website forms (keyed by IP; added in 18A, consumed
   // by the 18C/18D public POST endpoints).
@@ -114,6 +115,10 @@ const memoryLimiters: Record<RateLimitScope, SlidingWindowLimiter> = {
   'forgot-password': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['forgot-password'].maxAttempts,
     RATE_LIMIT_RULES['forgot-password'].windowSeconds,
+  ),
+  'change-password': new SlidingWindowLimiter(
+    RATE_LIMIT_RULES['change-password'].maxAttempts,
+    RATE_LIMIT_RULES['change-password'].windowSeconds,
   ),
   'newsletter-subscribe': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['newsletter-subscribe'].maxAttempts,

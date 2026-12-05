@@ -86,7 +86,7 @@ async function deactivateClass(klass: SchoolClass) {
     }
     await loadClasses()
   } catch (e) {
-    alert(formatApiError(e))
+    classesError.value = formatApiError(e)
   }
 }
 
@@ -132,7 +132,7 @@ async function addSection() {
     })
     await selectClass(detail.value.id)
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 
@@ -146,7 +146,7 @@ async function deactivateSection(sectionId: string, name: string) {
       await selectClass(detail.value.id)
     }
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 
@@ -167,7 +167,7 @@ async function addClassSubject() {
     newSubjectId.value = ''
     await selectClass(detail.value.id)
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 
@@ -184,7 +184,7 @@ async function toggleCompulsory(
     })
     await selectClass(detail.value.id)
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 
@@ -202,7 +202,7 @@ async function saveMaxScore(
     })
     await selectClass(detail.value.id)
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 
@@ -221,7 +221,7 @@ async function removeClassSubject(
     await academicsApi.removeClassSubject(detail.value.id, row.subjectId)
     await selectClass(detail.value.id)
   } catch (e) {
-    alert(formatApiError(e))
+    detailError.value = formatApiError(e)
   }
 }
 

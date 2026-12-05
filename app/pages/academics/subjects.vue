@@ -81,7 +81,7 @@ async function deactivate(subject: Subject) {
     await academicsApi.deactivateSubject(subject.id)
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 

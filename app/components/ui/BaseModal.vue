@@ -29,7 +29,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <!-- Teleported dialog markup is client-only so SSR and hydration render
+       the same placeholder before the modal is mounted into document.body. -->
+  <ClientOnly>
+    <Teleport to="body">
     <div
       v-if="open"
       class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-gray-900/40 p-4 py-8 sm:p-8"
@@ -70,5 +73,6 @@ onBeforeUnmount(() => {
         </footer>
       </div>
     </div>
-  </Teleport>
+    </Teleport>
+  </ClientOnly>
 </template>

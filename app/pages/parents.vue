@@ -92,7 +92,7 @@ async function deactivate(parent: Parent) {
     await peopleApi.deactivateParent(parent.id)
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 

@@ -147,6 +147,25 @@ export function resultPublishedEmail(
   }
 }
 
+/** Password reset link email (self-service "forgot password"). */
+export function passwordResetEmail(
+  branding: SchoolBranding,
+  resetUrl: string,
+  expiresMinutes: number,
+): EmailTemplate {
+  return {
+    subject: `[${branding.schoolName}] Reset your password`,
+    html: shell(branding, `
+      <h2 style="margin:0 0 8px;font-size:18px;color:#1a1a2e;">Reset your password</h2>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#333;">We received a request to reset the password for your ${branding.schoolName} account.</p>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#333;">This link expires in ${expiresMinutes} minutes. If you did not request a reset, you can safely ignore this email — your password will not change.</p>
+      ${ctaButton(resetUrl, 'Reset password')}
+      <p style="margin:24px 0 0;font-size:12px;line-height:1.5;color:#999;word-break:break-all;">If the button does not work, copy this link into your browser:<br>${resetUrl}</p>
+    `),
+    text: `Reset your password\n\nWe received a request to reset the password for your ${branding.schoolName} account.\n\nThis link expires in ${expiresMinutes} minutes. If you did not request a reset, you can ignore this email.\n\nReset password: ${resetUrl}`,
+  }
+}
+
 /** Payment receipt confirmation email. */
 export function paymentReceiptEmail(
   branding: SchoolBranding,

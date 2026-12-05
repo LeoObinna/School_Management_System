@@ -10,6 +10,12 @@ export default defineNuxtConfig({
   // server/ (at root) are reachable without ~~ prefixes.
   srcDir: '.',
 
+  // Nested components are used by basename (for example
+  // components/ui/BaseModal.vue → <BaseModal>), without directory prefixes.
+  components: {
+    dirs: [{ path: '~/components', pathPrefix: false }],
+  },
+
   // Strict TypeScript across the whole app
   typescript: {
     strict: true,
@@ -36,10 +42,16 @@ export default defineNuxtConfig({
     // registers tasks by their file-derived name (filename without
     // extension), so the entries MUST match exactly.
     // publish-scheduled-announcements publishes announcements whose
-    // status='scheduled' and scheduled_for is due; send-fee-reminders
-    // (Phase 17C) self-gates to once per UTC day via an EDGE_KV marker.
+    // status='scheduled' and scheduled_for is due;
+    // publish-scheduled-assignments does the same for assignments using
+    // published_at; send-fee-reminders (Phase 17C) self-gates to once per
+    // UTC day via an EDGE_KV marker.
     scheduledTasks: {
-      '*/5 * * * *': ['publish-scheduled-announcements', 'send-fee-reminders'],
+      '*/5 * * * *': [
+        'publish-scheduled-announcements',
+        'publish-scheduled-assignments',
+        'send-fee-reminders',
+      ],
     },
     // Inline the @jsquash WASM codecs (gallery thumbnails) as compiled
     // WebAssembly.Module exports; see build/jsquash-wasm-loader.ts.

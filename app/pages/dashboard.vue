@@ -106,6 +106,12 @@ onMounted(() => {
         </h1>
         <div class="flex items-center gap-4">
           <span class="text-sm text-gray-500">{{ auth.user?.email }}</span>
+          <NuxtLink
+            to="/account"
+            class="text-sm text-indigo-600 hover:underline"
+          >
+            Account
+          </NuxtLink>
           <button
             class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
             @click="onLogout"
@@ -223,7 +229,7 @@ onMounted(() => {
             </p>
           </NuxtLink>
           <NuxtLink
-            to="/my/assignments"
+            to="/assignments"
             class="rounded-lg border border-gray-200 p-4 hover:border-emerald-400 hover:bg-emerald-50"
           >
             <p class="text-xs uppercase tracking-wide text-gray-500">

@@ -162,3 +162,36 @@ describe('resource schemas', () => {
     ).toBe(true)
   })
 })
+
+describe('scheduled assignment publication', () => {
+  it('requires a publication time when creating scheduled work', () => {
+    expect(
+      assignmentCreateSchema.safeParse({
+        ...validAssignment,
+        status: 'scheduled',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts scheduled work with an ISO publication time', () => {
+    expect(
+      assignmentCreateSchema.safeParse({
+        ...validAssignment,
+        status: 'scheduled',
+        publishedAt: '2026-12-06T08:00:00.000Z',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('requires the time again when updating work to scheduled', () => {
+    expect(
+      assignmentUpdateSchema.safeParse({ status: 'scheduled' }).success,
+    ).toBe(false)
+    expect(
+      assignmentUpdateSchema.safeParse({
+        status: 'scheduled',
+        publishedAt: '2026-12-06T08:00:00.000Z',
+      }).success,
+    ).toBe(true)
+  })
+})

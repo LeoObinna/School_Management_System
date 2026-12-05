@@ -133,7 +133,7 @@ async function toggleActive(user: UserListItem) {
     await usersApi.updateUser(user.id, { isActive: !user.isActive })
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
@@ -148,7 +148,7 @@ async function softDelete(user: UserListItem) {
     await usersApi.deleteUser(user.id)
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 

@@ -50,8 +50,8 @@ async function loadBase() {
   const [sessPage, classPage, subjectPage, teacherPage] = await Promise.all([
     academicsApi.listSessions({ perPage: 100 }),
     academicsApi.listClasses({ perPage: 100, isActive: true }),
-    academicsApi.listSubjects({ perPage: 200, isActive: true }),
-    peopleApi.listTeachers({ perPage: 500, isActive: true }),
+    academicsApi.listSubjects({ perPage: 100, isActive: true }),
+    peopleApi.listTeachers({ perPage: 100, isActive: true }),
   ])
   sessions.value = sessPage.data
   classes.value = classPage.data
@@ -75,7 +75,7 @@ async function loadEntries() {
   loadError.value = null
   try {
     const res = await scheduleApi.listTimetable({
-      perPage: 500,
+      perPage: 100,
       sessionId: sessionId.value || undefined,
       classId: classId.value || undefined,
       teacherId: teacherId.value || undefined,
@@ -214,7 +214,7 @@ async function remove(entry: TimetableEntryDetail) {
     await scheduleApi.removeTimetableEntry(entry.id)
     await loadEntries()
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 

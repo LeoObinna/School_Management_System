@@ -46,10 +46,18 @@ const sectionRule = {
   path: ['classId'],
 }
 
-export const assignmentCreateSchema = assignmentBaseSchema.refine(
-  (d) => d.sectionId === undefined || d.sectionId === null || !!d.classId,
-  sectionRule,
-)
+export const assignmentCreateSchema = assignmentBaseSchema
+  .refine(
+    (d) => d.sectionId === undefined || d.sectionId === null || !!d.classId,
+    sectionRule,
+  )
+  .refine(
+    (d) => d.status !== 'scheduled' || typeof d.publishedAt === 'string',
+    {
+      message: 'A publication date/time is required for scheduled assignments.',
+      path: ['publishedAt'],
+    },
+  )
 export type AssignmentCreate = z.infer<typeof assignmentCreateSchema>
 
 export const assignmentUpdateSchema = assignmentBaseSchema
@@ -63,6 +71,13 @@ export const assignmentUpdateSchema = assignmentBaseSchema
       d.sectionId === null ||
       d.classId !== undefined,
     sectionRule,
+  )
+  .refine(
+    (d) => d.status !== 'scheduled' || typeof d.publishedAt === 'string',
+    {
+      message: 'A publication date/time is required for scheduled assignments.',
+      path: ['publishedAt'],
+    },
   )
 export type AssignmentUpdate = z.infer<typeof assignmentUpdateSchema>
 

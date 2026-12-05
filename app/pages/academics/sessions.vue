@@ -90,7 +90,7 @@ async function makeSessionCurrent(session: AcademicSession) {
     await academicsApi.updateSession(session.id, { isCurrent: true })
     await loadSessions()
   } catch (e) {
-    alert(formatApiError(e))
+    sessionsError.value = formatApiError(e)
   }
 }
 
@@ -102,7 +102,7 @@ async function deactivateSession(session: AcademicSession) {
     await academicsApi.deactivateSession(session.id)
     await loadSessions()
   } catch (e) {
-    alert(formatApiError(e))
+    sessionsError.value = formatApiError(e)
   }
 }
 
@@ -205,7 +205,7 @@ async function makeTermCurrent(term: Term) {
     await academicsApi.updateTerm(term.id, { isCurrent: true })
     await loadTerms()
   } catch (e) {
-    alert(formatApiError(e))
+    termsError.value = formatApiError(e)
   }
 }
 
@@ -217,7 +217,7 @@ async function deactivateTerm(term: Term) {
     await academicsApi.deactivateTerm(term.id)
     await loadTerms()
   } catch (e) {
-    alert(formatApiError(e))
+    termsError.value = formatApiError(e)
   }
 }
 

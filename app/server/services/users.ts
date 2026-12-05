@@ -40,6 +40,7 @@ import type {
   RoleDetail,
   UserDetail,
   UserListItem,
+  AuthUser,
 } from '../../shared/types'
 import {
   isForeignKeyViolation,
@@ -48,7 +49,7 @@ import {
   smsFieldError,
   smsNotFound,
 } from '../utils/http-errors'
-import { hashPassword } from '../utils/auth/password'
+import { hashPassword, verifyPassword } from '../utils/auth/password'
 import { loadUserGrants } from '../utils/auth/context'
 import { runBatch, type D1BatchItem, type SmsDb } from '../utils/pagination'
 
@@ -280,6 +281,96 @@ export async function adminResetPassword(
     .update(users)
     .set({ password: passwordHash, updatedAt: new Date().toISOString() })
     .where(and(eq(users.id, id), activeUser))
+}
+
+// ---------------------------------------------------------------------------
+// Self-service account (any authenticated user)
+// ---------------------------------------------------------------------------
+
+/**
+ * Updates the caller's own display name/phone. Never touches email,
+ * roles, activation state or password (those stay admin/self-service
+ * password flows respectively).
+ */
+export async function updateOwnProfile(
+  userId: string,
+  input: { name?: string; phone?: string | null },
+): Promise<AuthUser> {
+  const client = await db()
+  const [row] = await client
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      phone: users.phone,
+      avatarUrl: users.avatarUrl,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(and(eq(users.id, userId), activeUser))
+    .limit(1)
+  if (!row) {
+    throw smsNotFound('User not found.')
+  }
+
+  const values: Record<string, unknown> = {
+    updatedAt: new Date().toISOString(),
+  }
+  if (input.name !== undefined) {
+    values.name = input.name
+  }
+  if (input.phone !== undefined) {
+    values.phone = input.phone === '' ? null : input.phone
+  }
+  await client
+    .update(users)
+    .set(values)
+    .where(and(eq(users.id, userId), activeUser))
+
+  return {
+    id: row.id,
+    name: (values.name as string | undefined) ?? row.name,
+    email: row.email,
+    phone:
+      input.phone === undefined
+        ? row.phone
+        : input.phone === ''
+          ? null
+          : input.phone,
+    avatarUrl: row.avatarUrl,
+    isActive: row.isActive,
+  }
+}
+
+/**
+ * Changes the caller's own password after verifying the current one.
+ * The caller is responsible for revoking existing sessions afterwards.
+ */
+export async function changeOwnPassword(
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const client = await db()
+  const [row] = await client
+    .select({ password: users.password })
+    .from(users)
+    .where(and(eq(users.id, userId), activeUser))
+    .limit(1)
+  if (!row) {
+    throw smsNotFound('User not found.')
+  }
+  if (!(await verifyPassword(currentPassword, row.password))) {
+    throw smsFieldError(
+      'currentPassword',
+      'Current password is incorrect.',
+    )
+  }
+  const passwordHash = await hashPassword(newPassword)
+  await client
+    .update(users)
+    .set({ password: passwordHash, updatedAt: new Date().toISOString() })
+    .where(and(eq(users.id, userId), activeUser))
 }
 
 /**

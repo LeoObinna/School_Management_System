@@ -42,6 +42,12 @@ export default defineTask({
   },
   async run(payload: { context?: TaskContext }) {
     const env = payload.context?.cloudflare?.env
+    if (import.meta.dev && !env) {
+      return {
+        result: 'skipped',
+        reason: 'Nuxt dev has no Workers cron bindings; use wrangler dev --test-scheduled.',
+      }
+    }
     if (!env) {
       throw new Error(
         'Cloudflare env is unavailable in the scheduled task.',

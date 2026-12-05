@@ -39,8 +39,8 @@ async function loadBase() {
   const [sessPage, classPage, sectionPage, subjectPage] = await Promise.all([
     academicsApi.listSessions({ perPage: 100 }),
     academicsApi.listClasses({ perPage: 100, isActive: true }),
-    academicsApi.listSections({ perPage: 300 }),
-    academicsApi.listSubjects({ perPage: 200, isActive: true }),
+    academicsApi.listSections({ perPage: 100 }),
+    academicsApi.listSubjects({ perPage: 100, isActive: true }),
   ])
   sessions.value = sessPage.data
   classes.value = classPage.data
@@ -151,6 +151,7 @@ const form = reactive({
   instructions: '',
   maxScore: 100,
   dueLocal: '',
+  publishLocal: '',
   status: 'draft' as (typeof PUBLICATION_STATUSES)[number],
 })
 
@@ -180,6 +181,7 @@ function openCreate() {
     instructions: '',
     maxScore: 100,
     dueLocal: '',
+    publishLocal: '',
     status: 'draft',
   })
   formError.value = null
@@ -198,6 +200,7 @@ function openEdit(a: AssignmentListItem) {
     instructions: a.instructions ?? '',
     maxScore: a.maxScore,
     dueLocal: a.dueDate ? a.dueDate.slice(0, 16) : '',
+    publishLocal: a.publishedAt ? a.publishedAt.slice(0, 16) : '',
     status: a.status,
   })
   formError.value = null
@@ -218,6 +221,13 @@ async function submitForm() {
     maxScore: form.maxScore,
     dueDate: form.dueLocal ? new Date(form.dueLocal).toISOString() : null,
     status: form.status,
+    ...(form.status === 'scheduled'
+      ? {
+          publishedAt: form.publishLocal
+            ? new Date(form.publishLocal).toISOString()
+            : null,
+        }
+      : {}),
   }
   try {
     if (editing.value) {
@@ -544,6 +554,9 @@ function formatBytes(bytes: number | null | undefined) {
               {{ subjectName(a.subjectId) }} · {{ className(a.classId)
               }}<template v-if="a.sectionName"> · {{ a.sectionName }}</template>
               · {{ formatDue(a.dueDate) }}
+              <template v-if="a.status === 'scheduled' && a.publishedAt">
+                · Publishes {{ formatDue(a.publishedAt) }}
+              </template>
             </p>
           </div>
           <div class="flex gap-2">
@@ -652,6 +665,18 @@ function formatBytes(bytes: number | null | undefined) {
             <select v-model="form.status" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
               <option v-for="s in PUBLICATION_STATUSES" :key="s" :value="s">{{ s }}</option>
             </select>
+          </label>
+          <label v-if="form.status === 'scheduled'" class="text-sm sm:col-span-2">
+            <span class="block font-medium text-gray-700">Publish at</span>
+            <input
+              v-model="form.publishLocal"
+              type="datetime-local"
+              required
+              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+            />
+            <span class="mt-1 block text-xs text-gray-500">
+              Students will see the assignment shortly after this time.
+            </span>
           </label>
         </div>
         <div class="flex justify-end gap-2 pt-2">

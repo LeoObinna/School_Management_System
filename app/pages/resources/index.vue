@@ -32,7 +32,7 @@ async function loadAll() {
         subjectId: filters.subjectId || undefined,
       }),
       academicsApi.listClasses({ perPage: 100, isActive: true }),
-      academicsApi.listSubjects({ perPage: 200, isActive: true }),
+      academicsApi.listSubjects({ perPage: 100, isActive: true }),
     ])
     resources.value = list.data
     classes.value = classPage.data

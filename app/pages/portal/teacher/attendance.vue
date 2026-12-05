@@ -120,7 +120,7 @@ async function loadRoster() {
       scheduleApi.getSession(register.value.id),
       peopleApi.listEnrollments({
         page: 1,
-        perPage: 500,
+        perPage: 100,
         sessionId: option.sessionId,
         classId: option.classId,
         status: 'active',
@@ -198,7 +198,7 @@ const STATUS_OPTIONS: AttendanceStatus[] = ['present', 'late', 'absent', 'excuse
 
 onMounted(async () => {
   try {
-    const res = await teachersApi.listMyClasses({ page: 1, perPage: 200 })
+    const res = await teachersApi.listMyClasses({ page: 1, perPage: 100 })
     assignments.value = res.data
     selectedClassId.value = classOptions.value[0]?.classId ?? ''
   } catch (e) {

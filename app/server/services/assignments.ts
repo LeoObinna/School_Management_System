@@ -16,7 +16,9 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
+  lte,
   or,
   sql,
   type SQL,
@@ -354,6 +356,48 @@ export async function getAssignmentForActor(
     ...flattenAssignment(row),
     attachments: toJsonList<AssignmentAttachment>(attachmentRows),
   })
+}
+
+/**
+ * Publishes scheduled assignments whose publication instant is due.
+ * Cron supplies the D1 client explicitly because there is no request
+ * event. The conditional status update claims each row, so overlapping
+ * cron runs or a manual publish cannot publish it twice.
+ */
+export async function publishDueAssignments(
+  client: SmsDb,
+  now: string = new Date().toISOString(),
+): Promise<{ published: number }> {
+  const due = await client
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.status, 'scheduled'),
+        isNotNull(assignments.publishedAt),
+        lte(assignments.publishedAt, now),
+      ),
+    )
+    .orderBy(asc(assignments.publishedAt))
+    .limit(50)
+
+  let published = 0
+  for (const item of due) {
+    const claimed = await client
+      .update(assignments)
+      .set({ status: 'published', publishedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(assignments.id, item.id),
+          eq(assignments.status, 'scheduled'),
+        ),
+      )
+      .returning({ id: assignments.id })
+    if (claimed.length > 0) {
+      published += 1
+    }
+  }
+  return { published }
 }
 
 export async function createAssignment(

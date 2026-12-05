@@ -7,6 +7,7 @@ import {
   feeReminderEmail,
   resultPublishedEmail,
   paymentReceiptEmail,
+  passwordResetEmail,
   type SchoolBranding,
 } from '../templates'
 
@@ -119,6 +120,18 @@ describe('paymentReceiptEmail', () => {
     expect(t.html).toContain('₦150,000.00')
     expect(t.html).toContain('Tobi Adebayo')
     expect(t.text).toContain('RCP-2026-001')
+  })
+})
+
+describe('passwordResetEmail', () => {
+  it('includes the reset link and expiry', () => {
+    const url = 'https://portal.example.com/auth/reset-password?token=abc&email=a%40b.com'
+    const t = passwordResetEmail(branding, url, 60)
+    expect(t.subject).toContain('Reset your password')
+    expect(t.html).toContain('https://portal.example.com/auth/reset-password')
+    expect(t.html).toContain('60 minutes')
+    expect(t.text).toContain(url)
+    expect(t.text).toContain('60 minutes')
   })
 })
 

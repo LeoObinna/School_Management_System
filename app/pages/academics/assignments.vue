@@ -58,11 +58,11 @@ async function loadAssignments() {
   try {
     const res = await academicsApi.listAssignments({
       sessionId: sessionId.value,
-      perPage: 200,
+      perPage: 100,
     })
     assignments.value = res.data
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 
@@ -84,7 +84,7 @@ async function loadTeacherSubjects() {
     )
     teacherSubjects.value = res.data
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   } finally {
     capabilityLoading.value = false
   }
@@ -104,7 +104,7 @@ async function addCapability() {
     newCapabilitySubjectId.value = ''
     await loadTeacherSubjects()
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 
@@ -119,7 +119,7 @@ async function removeCapability(row: TeacherSubjectDetail) {
     )
     await loadTeacherSubjects()
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 
@@ -172,7 +172,7 @@ watch(
       classSections.value = detail.sections
       offeredSubjects.value = detail.subjects
     } catch (e) {
-      alert(formatApiError(e))
+      formError.value = formatApiError(e)
     }
   },
 )
@@ -210,7 +210,7 @@ async function removeAssignment(row: TeacherClassAssignmentDetail) {
     await academicsApi.removeAssignment(row.id)
     await loadAssignments()
   } catch (e) {
-    alert(formatApiError(e))
+    loadError.value = formatApiError(e)
   }
 }
 

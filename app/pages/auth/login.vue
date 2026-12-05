@@ -90,6 +90,12 @@ async function onSubmit() {
         >
           {{ pending ? 'Signing in…' : 'Sign in' }}
         </button>
+
+        <p class="text-center text-sm">
+          <NuxtLink to="/auth/forgot-password" class="text-blue-600 hover:underline">
+            Forgot your password?
+          </NuxtLink>
+        </p>
       </form>
 
       <p v-else class="text-sm text-gray-600">

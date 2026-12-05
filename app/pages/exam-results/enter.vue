@@ -443,7 +443,7 @@ function clearScores() {
           <select v-model="filters.classId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
             <option value="">Select class</option>
             <option v-for="c in classOptions" :key="c.classId" :value="c.classId">
-              {{ c.className }}<span v-if="c.sectionName"> — {{ c.sectionName }}</span>
+              {{ c.className }}{{ c.sectionName ? ` — ${c.sectionName}` : '' }}
             </option>
           </select>
         </label>
@@ -482,7 +482,7 @@ function clearScores() {
           <select v-model="filters.examId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
             <option value="">Select exam</option>
             <option v-for="e in examOptions" :key="e.id" :value="e.id">
-              {{ e.name }}<span class="text-gray-500"> · {{ e.subjectCount }} subject(s)</span>
+              {{ e.name }} · {{ e.subjectCount }} subject(s)
             </option>
           </select>
         </label>
@@ -491,7 +491,7 @@ function clearScores() {
           <select v-model="filters.examSubjectId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" :disabled="!examSubjectOptions.length">
             <option value="">Select exam subject</option>
             <option v-for="s in examSubjectOptions" :key="s.id" :value="s.id">
-              {{ s.subjectName }}<span class="text-gray-500"> / max {{ s.maxScore }}</span>
+              {{ s.subjectName }} / max {{ s.maxScore }}
             </option>
           </select>
         </label>

@@ -69,10 +69,19 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /** Loads the current session from the cookie; safe when anonymous. */
-    async fetchSession(): Promise<void> {
+    async fetchSession(headers?: Record<string, string>): Promise<void> {
       this.loading = true
       try {
-        const session = await api.get<AuthSessionResponse>('/auth/me')
+        // Nuxt's $fetch resolves relative API URLs internally during SSR;
+        // the standalone ofetch instance used by `api` is browser-relative.
+        const request = $fetch as unknown as (
+          url: string,
+          options?: { headers?: Record<string, string> },
+        ) => Promise<AuthSessionResponse>
+        const session = await request(
+          '/api/v1/auth/me',
+          headers ? { headers } : undefined,
+        )
         this.hydrate(session)
       } catch {
         this.reset()
@@ -81,9 +90,9 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
-    async ensureInitialized(): Promise<void> {
+    async ensureInitialized(headers?: Record<string, string>): Promise<void> {
       if (!this.initialized) {
-        await this.fetchSession()
+        await this.fetchSession(headers)
       }
     },
 

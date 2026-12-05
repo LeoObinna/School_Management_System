@@ -32,7 +32,7 @@ const sessionFilter = ref('')
 async function loadBase() {
   const [sessPage, classPage] = await Promise.all([
     academicsApi.listSessions({ perPage: 100 }),
-    academicsApi.listClasses({ perPage: 200 }),
+    academicsApi.listClasses({ perPage: 100 }),
   ])
   sessions.value = sessPage.data
   classes.value = classPage.data
@@ -46,7 +46,7 @@ async function loadStructures() {
   try {
     const res = await financeApi.listFeeStructures({
       sessionId: sessionFilter.value || undefined,
-      perPage: 200,
+      perPage: 100,
     })
     structures.value = res.data
   } catch (e) {

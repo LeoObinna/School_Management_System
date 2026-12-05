@@ -99,7 +99,7 @@ async function deactivate(staff: StaffProfile) {
     await peopleApi.deactivateStaff(staff.id)
     await refresh()
   } catch (e) {
-    alert(formatApiError(e))
+    error.value = formatApiError(e)
   }
 }
 
