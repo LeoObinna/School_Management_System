@@ -8,7 +8,7 @@ import type {
   SchoolEventListItem,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['events.view'] })
+definePageMeta({ layout: 'staff', permissions: ['events.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('events.manage'))
@@ -45,12 +45,6 @@ const STATUS_LABELS: Record<EventStatus, string> = {
   draft: 'Draft',
   published: 'Published',
   cancelled: 'Cancelled',
-}
-
-const STATUS_BADGES: Record<EventStatus, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  published: 'bg-green-100 text-green-700',
-  cancelled: 'bg-red-100 text-red-700',
 }
 
 async function loadAll() {
@@ -192,250 +186,192 @@ async function deleteEvent(row: SchoolEventListItem) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Events</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          School events, schedules and announcements.
-        </p>
-      </div>
-      <button
-        v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New event
-      </button>
-    </div>
+    <VcsPageHeader
+      title="Events"
+      description="School events, schedules and announcements."
+    >
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openCreate">New event</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
     <!-- Filters -->
-    <form class="flex flex-wrap gap-3" @submit.prevent="applyFilters">
-      <input
+    <form class="flex flex-wrap items-end gap-3" @submit.prevent="applyFilters">
+      <VcsInput
         v-model="filters.search"
+        label="Search"
         type="search"
         placeholder="Search title, location…"
-        class="w-72 rounded-md border border-gray-300 px-3 py-2 text-sm"
+        class="w-full sm:w-72"
       />
-      <select
+      <VcsSelect
         v-model="filters.status"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
-      >
-        <option value="">All statuses</option>
-        <option
-          v-for="(label, key) in STATUS_LABELS"
-          :key="key"
-          :value="key"
-        >
-          {{ label }}
-        </option>
-      </select>
-      <select
+        label="Status"
+        :options="[
+          { label: 'All statuses', value: '' },
+          ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value })),
+        ]"
+        class="w-full sm:w-48"
+      />
+      <VcsSelect
         v-model="filters.audience"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
-      >
-        <option value="">All audiences</option>
-        <option
-          v-for="(label, key) in AUDIENCE_LABELS"
-          :key="key"
-          :value="key"
-        >
-          {{ label }}
-        </option>
-      </select>
-      <button
-        type="submit"
-        class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-      >
-        Search
-      </button>
+        label="Audience"
+        :options="[
+          { label: 'All audiences', value: '' },
+          ...Object.entries(AUDIENCE_LABELS).map(([value, label]) => ({ label, value })),
+        ]"
+        class="w-full sm:w-48"
+      />
+      <VcsButton type="submit" variant="secondary">Search</VcsButton>
     </form>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading events" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="events.length === 0" flush>
+      <VcsEmptyState title="No events found." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Events</template>
+      <template #header>
+        <tr>
+          <th scope="col">Title</th>
+          <th scope="col">Starts at</th>
+          <th scope="col">Location</th>
+          <th scope="col">Audience</th>
+          <th scope="col">Status</th>
+          <th scope="col">Created by</th>
+          <th scope="col" class="text-right"><span class="sr-only">Actions</span></th>
+        </tr>
+      </template>
+      <tr v-for="row in events" :key="row.id">
+        <td class="font-medium text-text-primary">{{ row.title }}</td>
+        <td class="whitespace-nowrap text-text-secondary">
+          {{ fmtDateTime(row.startsAt) }}
+        </td>
+        <td class="text-text-secondary">{{ row.location || '—' }}</td>
+        <td class="text-text-secondary">
+          {{ AUDIENCE_LABELS[row.audience] }}
+        </td>
+        <td>
+          <VcsStatusBadge :status="row.status" />
+        </td>
+        <td class="text-text-secondary">{{ row.createdByName || '—' }}</td>
+        <td class="text-right">
+          <div v-if="canManage" class="flex flex-wrap justify-end gap-2">
+            <VcsButton size="sm" variant="ghost" @click="openEdit(row)">
+              Edit
+            </VcsButton>
+            <VcsButton size="sm" variant="danger" @click="deleteEvent(row)">
+              Delete
+            </VcsButton>
+          </div>
+        </td>
+      </tr>
+    </VcsTable>
+
     <div
-      v-else-if="events.length === 0"
-      class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500"
+      v-if="total > 0"
+      class="flex flex-wrap items-center justify-between gap-3 text-body-sm text-text-secondary"
     >
-      No events found.
-    </div>
-
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3 font-medium">Title</th>
-            <th class="px-4 py-3 font-medium">Starts at</th>
-            <th class="px-4 py-3 font-medium">Location</th>
-            <th class="px-4 py-3 font-medium">Audience</th>
-            <th class="px-4 py-3 font-medium">Status</th>
-            <th class="px-4 py-3 font-medium">Created by</th>
-            <th class="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="row in events"
-            :key="row.id"
-            class="hover:bg-gray-50"
-          >
-            <td class="px-4 py-3 font-medium text-gray-800">{{ row.title }}</td>
-            <td class="whitespace-nowrap px-4 py-3 text-gray-600">
-              {{ fmtDateTime(row.startsAt) }}
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ row.location || '—' }}</td>
-            <td class="px-4 py-3 text-gray-600">
-              {{ AUDIENCE_LABELS[row.audience] }}
-            </td>
-            <td class="px-4 py-3">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_BADGES[row.status as EventStatus]"
-              >
-                {{ STATUS_LABELS[row.status as EventStatus] }}
-              </span>
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ row.createdByName || '—' }}</td>
-            <td class="px-4 py-3 text-right">
-              <div v-if="canManage" class="flex justify-end gap-3 text-xs">
-                <button class="text-gray-600 hover:underline" @click="openEdit(row)">
-                  Edit
-                </button>
-                <button class="text-red-700 hover:underline" @click="deleteEvent(row)">
-                  Delete
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div v-if="total > 0" class="flex items-center justify-between text-sm text-gray-600">
       <span>{{ total }} event(s) · page {{ page }} of {{ lastPage }}</span>
       <div class="flex gap-2">
-        <button
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page <= 1"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page--; void loadAll()"
         >
           Previous
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page >= lastPage"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page++; void loadAll()"
         >
           Next
-        </button>
+        </VcsButton>
       </div>
     </div>
 
     <!-- Create / edit event -->
-    <UiBaseModal
+    <VcsModal
       :open="formModalOpen"
       :title="editingId ? 'Edit event' : 'New event'"
-      wide
+      size="lg"
       @close="formModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitForm">
-        <p v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ formError }}
         </p>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Title *</span>
-          <input
-            v-model="eventForm.title"
-            required
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Description</span>
+        <VcsInput
+          v-model="eventForm.title"
+          label="Title"
+          required
+          :maxlength="255"
+        />
+        <div class="space-y-1.5">
+          <label
+            for="event-description"
+            class="block text-body-sm font-semibold text-text-primary"
+          >
+            Description
+          </label>
           <textarea
+            id="event-description"
             v-model="eventForm.description"
             rows="4"
             maxlength="20000"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
           />
-        </label>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Starts at *</span>
-            <input
-              v-model="eventForm.startsAt"
-              type="datetime-local"
-              required
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            />
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Ends at</span>
-            <input
-              v-model="eventForm.endsAt"
-              type="datetime-local"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            />
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Location</span>
-            <input
-              v-model="eventForm.location"
-              maxlength="255"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            />
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Audience</span>
-            <select
-              v-model="eventForm.audience"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            >
-              <option
-                v-for="(label, key) in AUDIENCE_LABELS"
-                :key="key"
-                :value="key"
-              >
-                {{ label }}
-              </option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Status</span>
-            <select
-              v-model="eventForm.status"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            >
-              <option
-                v-for="(label, key) in STATUS_LABELS"
-                :key="key"
-                :value="key"
-              >
-                {{ label }}
-              </option>
-            </select>
-          </label>
         </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-            @click="formModalOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            :disabled="formSaving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {{ formSaving ? 'Saving…' : 'Save event' }}
-          </button>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput
+            v-model="eventForm.startsAt"
+            label="Starts at"
+            type="datetime-local"
+            required
+          />
+          <VcsInput
+            v-model="eventForm.endsAt"
+            label="Ends at"
+            type="datetime-local"
+          />
+          <VcsInput
+            v-model="eventForm.location"
+            label="Location"
+            :maxlength="255"
+          />
+          <VcsSelect
+            v-model="eventForm.audience"
+            label="Audience"
+            :options="
+              Object.entries(AUDIENCE_LABELS).map(([value, label]) => ({ label, value }))
+            "
+          />
+          <VcsSelect
+            v-model="eventForm.status"
+            label="Status"
+            :options="
+              Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value }))
+            "
+          />
         </div>
       </form>
-    </UiBaseModal>
+      <template #footer>
+        <VcsButton variant="secondary" @click="formModalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="formSaving" @click="submitForm">
+          {{ formSaving ? 'Saving…' : 'Save event' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

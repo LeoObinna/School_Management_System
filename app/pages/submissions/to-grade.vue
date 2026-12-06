@@ -9,7 +9,7 @@ import { teachersApi } from '~/services/teachers'
 import { formatApiError } from '~/utils/errors'
 import type { TeacherAssignmentToGradeRow } from '~/shared/types'
 
-definePageMeta({ permissions: ['submissions.view'] })
+definePageMeta({ layout: 'staff', permissions: ['submissions.view'] })
 
 useHead({ title: 'Submissions to Grade — Teacher' })
 
@@ -49,66 +49,54 @@ onMounted(load)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">Submissions to Grade</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Assignments you own with at least one submission awaiting review.
-      </p>
-    </div>
+    <VcsPageHeader
+      title="Submissions to Grade"
+      description="Assignments you own with at least one submission awaiting review."
+    />
 
     <div
-      v-if="loading"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
+      v-if="loadError"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
     >
-      Loading your queue…
+      <span>{{ loadError }}</span>
+      <VcsButton size="sm" variant="ghost" @click="load">Retry</VcsButton>
     </div>
-    <div
-      v-else-if="loadError"
-      class="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700"
-    >
-      {{ loadError }}
-      <button class="ml-2 underline" @click="load">Retry</button>
-    </div>
-    <div
-      v-else-if="!rows.length"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      You have no submissions waiting to be graded.
-    </div>
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
-          <tr>
-            <th class="px-4 py-3 text-left font-medium">Assignment</th>
-            <th class="px-4 py-3 text-left font-medium">Class</th>
-            <th class="px-4 py-3 text-left font-medium">Section</th>
-            <th class="px-4 py-3 text-left font-medium">Subject</th>
-            <th class="px-4 py-3 text-left font-medium">Due</th>
-            <th class="px-4 py-3 text-right font-medium">Pending</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="row in rows"
-            :key="row.assignmentId"
-            class="hover:bg-gray-50 cursor-pointer"
-            @click="openAssignment(row.assignmentId)"
-          >
-            <td class="px-4 py-3 font-medium text-gray-900">{{ row.title }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ row.className }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ row.sectionName || '—' }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ row.subjectName }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ formatDue(row.dueDate) }}</td>
-            <td class="px-4 py-3 text-right">
-              <span
-                class="inline-flex rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-medium"
-              >
-                {{ row.pendingCount }}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading your queue" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="!rows.length" flush>
+      <VcsEmptyState title="You have no submissions waiting to be graded." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Submissions to grade</template>
+      <template #header>
+        <tr>
+          <th scope="col">Assignment</th>
+          <th scope="col">Class</th>
+          <th scope="col">Section</th>
+          <th scope="col">Subject</th>
+          <th scope="col">Due</th>
+          <th scope="col" class="text-right">Pending</th>
+        </tr>
+      </template>
+      <tr
+        v-for="row in rows"
+        :key="row.assignmentId"
+        class="cursor-pointer"
+        @click="openAssignment(row.assignmentId)"
+      >
+        <td class="font-medium text-text-primary">{{ row.title }}</td>
+        <td class="text-text-secondary">{{ row.className }}</td>
+        <td class="text-text-secondary">{{ row.sectionName || '—' }}</td>
+        <td class="text-text-secondary">{{ row.subjectName }}</td>
+        <td class="text-text-secondary">{{ formatDue(row.dueDate) }}</td>
+        <td class="text-right">
+          <VcsBadge tone="warning">{{ row.pendingCount }}</VcsBadge>
+        </td>
+      </tr>
+    </VcsTable>
   </div>
 </template>

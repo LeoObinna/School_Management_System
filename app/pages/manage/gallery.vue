@@ -8,7 +8,7 @@ import type {
   GalleryImage,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['gallery.view'] })
+definePageMeta({ layout: 'staff', permissions: ['gallery.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('gallery.manage'))
@@ -247,161 +247,147 @@ async function deleteImage(image: GalleryImage) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Gallery</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Photo albums and images from school events.
-        </p>
-      </div>
-      <button
-        v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreateAlbum"
-      >
-        New album
-      </button>
-    </div>
+    <VcsPageHeader
+      title="Gallery"
+      description="Photo albums and images from school events."
+    >
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openCreateAlbum">New album</VcsButton>
+      </template>
+    </VcsPageHeader>
 
     <p
       v-if="notice"
-      class="rounded-md bg-amber-50 p-3 text-sm text-amber-800"
+      class="rounded-md bg-warning/10 p-3 text-body-sm text-warning"
       @click="notice = null"
     >
       {{ notice }}
     </p>
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
-    <div
-      v-else-if="albums.length === 0"
-      class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500"
-    >
-      No albums found.
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="cards" :count="3" label="Loading albums" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="albums.length === 0" flush>
+      <VcsEmptyState title="No albums found." />
+    </VcsCard>
 
     <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <div
-        v-for="album in albums"
-        :key="album.id"
-        class="flex flex-col rounded-lg border border-gray-200 bg-white p-4"
-      >
+      <VcsCard v-for="album in albums" :key="album.id">
         <button
-          class="text-left text-base font-semibold text-gray-900 hover:underline"
+          class="text-left text-body font-semibold text-text-primary hover:underline"
           @click="openDetail(album)"
         >
           {{ album.title }}
         </button>
-        <p v-if="album.description" class="mt-1 text-sm text-gray-500">
+        <p v-if="album.description" class="mt-1 text-body-sm text-text-secondary">
           {{ album.description }}
         </p>
-        <dl class="mt-3 space-y-1 text-xs text-gray-400">
+        <dl class="mt-3 space-y-1 text-caption text-text-muted">
           <div>{{ album.imageCount }} image(s)</div>
           <div v-if="album.eventName">Event: {{ album.eventName }}</div>
         </dl>
-        <div v-if="canManage" class="mt-4 flex gap-3 text-xs">
-          <button class="text-gray-600 hover:underline" @click="openEditAlbum(album)">
+        <div v-if="canManage" class="mt-4 flex gap-3 text-caption">
+          <button class="text-text-secondary hover:underline" @click="openEditAlbum(album)">
             Edit
           </button>
-          <button class="text-red-700 hover:underline" @click="deleteAlbum(album)">
+          <button class="text-danger hover:underline" @click="deleteAlbum(album)">
             Delete
           </button>
         </div>
-      </div>
+      </VcsCard>
     </div>
 
-    <div v-if="total > 0" class="flex items-center justify-between text-sm text-gray-600">
+    <div
+      v-if="total > 0"
+      class="flex items-center justify-between text-body-sm text-text-secondary"
+    >
       <span>{{ total }} album(s) · page {{ page }} of {{ lastPage }}</span>
       <div class="flex gap-2">
-        <button
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page <= 1"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page--; void loadAlbums()"
         >
           Previous
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page >= lastPage"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page++; void loadAlbums()"
         >
           Next
-        </button>
+        </VcsButton>
       </div>
     </div>
 
     <!-- Album create / edit -->
-    <UiBaseModal
+    <VcsModal
       :open="albumModalOpen"
       :title="editingAlbumId ? 'Edit album' : 'New album'"
+      size="md"
       @close="albumModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitAlbumForm">
-        <p v-if="albumError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p v-if="albumError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ albumError }}
         </p>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Title *</span>
-          <input
-            v-model="albumForm.title"
-            required
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Description</span>
+        <VcsInput
+          v-model="albumForm.title"
+          label="Title"
+          required
+          :maxlength="255"
+        />
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary">Description</span>
           <textarea
             v-model="albumForm.description"
             rows="3"
             maxlength="5000"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
           />
         </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Event ID (optional)</span>
+        <VcsInput
+          v-model="albumForm.eventId"
+          label="Event ID (optional)"
+          :maxlength="36"
+          placeholder="UUID of a school event"
+        />
+        <label class="flex items-center gap-2 text-body-sm text-text-primary">
           <input
-            v-model="albumForm.eventId"
-            maxlength="36"
-            placeholder="UUID of a school event"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label class="flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="albumForm.isPublished" type="checkbox" />
+            v-model="albumForm.isPublished"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+          >
           Published
         </label>
         <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-            @click="albumModalOpen = false"
-          >
+          <VcsButton variant="secondary" @click="albumModalOpen = false">
             Cancel
-          </button>
-          <button
-            type="submit"
-            :disabled="albumSaving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
+          </VcsButton>
+          <VcsButton type="submit" :disabled="albumSaving">
             {{ albumSaving ? 'Saving…' : 'Save album' }}
-          </button>
+          </VcsButton>
         </div>
       </form>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Album detail -->
-    <UiBaseModal
+    <VcsModal
       :open="detailOpen"
       :title="selected ? selected.title : 'Album'"
-      wide
+      size="lg"
       @close="detailOpen = false"
     >
-      <div v-if="detailLoading" class="text-sm text-gray-500">Loading…</div>
+      <div v-if="detailLoading" class="text-body-sm text-text-muted">Loading…</div>
       <div v-else-if="selected" class="space-y-6">
-        <div class="flex flex-wrap items-center gap-3 text-sm text-gray-500">
+        <div class="flex flex-wrap items-center gap-3 text-body-sm text-text-secondary">
           <span>{{ selected.images.length }} image(s)</span>
           <span v-if="selected.eventName"> · {{ selected.eventName }}</span>
         </div>
@@ -410,7 +396,7 @@ async function deleteImage(image: GalleryImage) {
           <div
             v-for="image in selected.images"
             :key="image.id"
-            class="overflow-hidden rounded-md border border-gray-200 bg-gray-50"
+            class="overflow-hidden rounded-md border border-border-default bg-surface-subtle"
           >
             <img
               :src="tileSrc(selected.id, image)"
@@ -420,24 +406,24 @@ async function deleteImage(image: GalleryImage) {
               width="480"
               class="h-32 w-full object-cover"
               @error="onThumbError(image)"
-            />
-            <div class="p-2 text-xs">
-              <p class="truncate font-medium text-gray-800">{{ image.fileName }}</p>
-              <p v-if="image.caption" class="text-gray-500">{{ image.caption }}</p>
-              <p v-if="image.sizeBytes" class="text-gray-400">
+            >
+            <div class="p-2 text-caption">
+              <p class="truncate font-medium text-text-primary">{{ image.fileName }}</p>
+              <p v-if="image.caption" class="text-text-secondary">{{ image.caption }}</p>
+              <p v-if="image.sizeBytes" class="text-text-muted">
                 {{ fmtBytes(image.sizeBytes) }} · {{ fmtDate(image.createdAt) }}
               </p>
               <div class="mt-2 flex gap-3">
                 <a
                   :href="galleryApi.imageUrl(selected.id, image.id)"
                   target="_blank"
-                  class="font-medium text-indigo-700 hover:underline"
+                  class="font-medium text-brand-primary hover:underline"
                 >
                   Download
                 </a>
                 <button
                   v-if="canManage"
-                  class="text-red-700 hover:underline"
+                  class="text-danger hover:underline"
                   @click="deleteImage(image)"
                 >
                   Delete
@@ -446,33 +432,29 @@ async function deleteImage(image: GalleryImage) {
             </div>
           </div>
         </div>
-        <p v-else class="text-sm text-gray-400">No images in this album yet.</p>
+        <p v-else class="text-body-sm text-text-muted">No images in this album yet.</p>
 
-        <div v-if="canManage" class="border-t border-gray-100 pt-4">
-          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+        <div v-if="canManage" class="border-t border-border-default pt-4">
+          <h3 class="mb-2 text-caption font-semibold uppercase tracking-wide text-text-muted">
             Upload image
           </h3>
           <div class="flex flex-wrap items-end gap-3">
-            <input type="file" class="text-sm" @change="onFileChange" />
-            <label class="block text-sm">
-              <span class="block text-xs font-medium text-gray-500">Caption</span>
-              <input
-                v-model="uploadCaption"
-                maxlength="500"
-                class="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-              />
-            </label>
-            <button
-              :disabled="uploading"
-              class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-              @click="submitUpload"
-            >
+            <input type="file" class="text-body-sm text-text-secondary" @change="onFileChange">
+            <VcsInput
+              v-model="uploadCaption"
+              label="Caption"
+              :maxlength="500"
+              class="w-full sm:w-56"
+            />
+            <VcsButton :disabled="uploading" @click="submitUpload">
               {{ uploading ? 'Uploading…' : 'Upload' }}
-            </button>
-            <p v-if="uploadError" class="w-full text-sm text-red-700">{{ uploadError }}</p>
+            </VcsButton>
+            <p v-if="uploadError" class="w-full text-body-sm text-danger">
+              {{ uploadError }}
+            </p>
           </div>
         </div>
       </div>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

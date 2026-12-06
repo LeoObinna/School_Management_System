@@ -16,7 +16,7 @@ import type {
   Weekday,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['timetable.view'] })
+definePageMeta({ layout: 'staff', permissions: ['timetable.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('timetable.manage'))
@@ -45,6 +45,47 @@ const WEEKDAY_LABELS: Record<Weekday, string> = {
   saturday: 'Saturday',
   sunday: 'Sunday',
 }
+
+const sessionFilterOptions = computed(() =>
+  sessions.value.map((s) => ({ label: s.name, value: s.id })),
+)
+const classFilterOptions = computed(() => [
+  { label: 'All classes', value: '' },
+  ...classes.value.map((c) => ({ label: c.name, value: c.id })),
+])
+const teacherFilterOptions = computed(() => [
+  { label: 'All teachers', value: '' },
+  ...teachers.value.map((t) => ({
+    label: `${t.firstName} ${t.lastName}`,
+    value: t.id,
+  })),
+])
+const formSessionOptions = computed(() =>
+  sessions.value.map((s) => ({ label: s.name, value: s.id })),
+)
+const formTermOptions = computed(() => [
+  { label: 'Whole session', value: '' },
+  ...terms.value.map((t) => ({ label: t.name, value: t.id })),
+])
+const formClassOptions = computed(() =>
+  classes.value.map((c) => ({ label: c.name, value: c.id })),
+)
+const formSectionOptions = computed(() => [
+  { label: 'Whole class', value: '' },
+  ...sections.value.map((sec) => ({ label: sec.name, value: sec.id })),
+])
+const formSubjectOptions = computed(() =>
+  subjects.value.map((s) => ({ label: s.name, value: s.id })),
+)
+const formTeacherOptions = computed(() =>
+  teachers.value.map((t) => ({
+    label: `${t.firstName} ${t.lastName}`,
+    value: t.id,
+  })),
+)
+const weekdayOptions = computed(() =>
+  WEEKDAYS.map((d) => ({ label: WEEKDAY_LABELS[d], value: d })),
+)
 
 async function loadBase() {
   const [sessPage, classPage, subjectPage, teacherPage] = await Promise.all([
@@ -222,57 +263,91 @@ onMounted(loadBase)
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">← Dashboard</NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">Timetable</h1>
+  <div class="space-y-6">
+    <VcsPageHeader title="Timetable" description="Weekly class schedule.">
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openCreate">New entry</VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <div
+      v-if="loadError"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
+    >
+      <span>{{ loadError }}</span>
+      <VcsButton size="sm" variant="ghost" @click="loadEntries">Retry</VcsButton>
     </div>
 
-    <div v-if="loadError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-      {{ loadError }}
-      <button type="button" class="ml-2 underline" @click="loadEntries">Retry</button>
-    </div>
-
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap gap-3">
-        <select v-model="sessionId" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-          <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-        </select>
-        <select v-model="classId" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="loadEntries">
-          <option value="">All classes</option>
-          <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-        </select>
-        <select v-model="teacherId" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="loadEntries">
-          <option value="">All teachers</option>
-          <option v-for="t in teachers" :key="t.id" :value="t.id">{{ t.firstName }} {{ t.lastName }}</option>
-        </select>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div class="grid gap-4 sm:grid-cols-3">
+        <VcsSelect v-model="sessionId" label="Session" :options="sessionFilterOptions" />
+        <VcsSelect
+          v-model="classId"
+          label="Class"
+          :options="classFilterOptions"
+          @change="loadEntries"
+        />
+        <VcsSelect
+          v-model="teacherId"
+          label="Teacher"
+          :options="teacherFilterOptions"
+          @change="loadEntries"
+        />
       </div>
-      <button v-if="canManage" type="button" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700" @click="openCreate">New entry</button>
     </div>
 
-    <div v-if="loading" class="py-12 text-center text-sm text-gray-500">Loading…</div>
-    <div v-else-if="entries.length === 0" class="rounded-lg border border-dashed border-gray-300 bg-white py-12 text-center text-sm text-gray-500">
-      No timetable entries for the selected filters.
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="4" label="Loading timetable" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="entries.length === 0" flush>
+      <VcsEmptyState
+        title="No timetable entries"
+        description="No entries match the selected filters."
+      />
+    </VcsCard>
     <div v-else class="overflow-x-auto">
-      <div class="grid min-w-[1100px] grid-cols-7 gap-2">
-        <div v-for="day in WEEKDAYS" :key="day" class="rounded-lg bg-gray-100 p-2">
-          <p class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{{ WEEKDAY_LABELS[day] }}</p>
+      <div class="flex gap-2">
+        <div
+          v-for="day in WEEKDAYS"
+          :key="day"
+          class="w-40 shrink-0 rounded-lg bg-surface-subtle p-2"
+        >
+          <p class="mb-2 px-1 text-caption font-semibold uppercase tracking-wide text-text-muted">
+            {{ WEEKDAY_LABELS[day] }}
+          </p>
           <div class="space-y-2">
             <div
               v-for="entry in byWeekday[day]"
               :key="entry.id"
-              class="rounded-md border border-indigo-100 bg-white p-2 text-xs shadow-sm"
+              class="rounded-md border border-border-default bg-surface p-2 text-xs shadow-sm"
             >
-              <p class="font-semibold text-indigo-700">{{ entry.startTime.slice(0, 5) }}–{{ entry.endTime.slice(0, 5) }}</p>
-              <p class="mt-1 font-medium text-gray-900">{{ entry.subjectName }}</p>
-              <p class="text-gray-600">{{ entry.className }}<span v-if="entry.sectionName"> / {{ entry.sectionName }}</span></p>
-              <p class="mt-0.5 text-gray-500">{{ entry.teacherName }}</p>
-              <p v-if="entry.room" class="text-gray-400">Room {{ entry.room }}</p>
-              <p v-if="entry.termName" class="mt-0.5 text-gray-400">{{ entry.termName }}</p>
+              <p class="font-semibold text-brand-primary">
+                {{ entry.startTime.slice(0, 5) }}–{{ entry.endTime.slice(0, 5) }}
+              </p>
+              <p class="mt-1 font-medium text-text-primary">{{ entry.subjectName }}</p>
+              <p class="text-text-secondary">
+                {{ entry.className }}<span v-if="entry.sectionName"> / {{ entry.sectionName }}</span>
+              </p>
+              <p class="mt-0.5 text-text-muted">{{ entry.teacherName }}</p>
+              <p v-if="entry.room" class="text-text-muted">Room {{ entry.room }}</p>
+              <p v-if="entry.termName" class="mt-0.5 text-text-muted">{{ entry.termName }}</p>
               <div v-if="canManage" class="mt-1 flex gap-2">
-                <button type="button" class="text-indigo-600 hover:underline" @click="openEdit(entry)">Edit</button>
-                <button type="button" class="text-red-600 hover:underline" @click="remove(entry)">Delete</button>
+                <VcsButton
+                  size="sm"
+                  variant="ghost"
+                  @click="openEdit(entry)"
+                >
+                  Edit
+                </VcsButton>
+                <VcsButton
+                  size="sm"
+                  variant="danger"
+                  @click="remove(entry)"
+                >
+                  Delete
+                </VcsButton>
               </div>
             </div>
           </div>
@@ -280,88 +355,82 @@ onMounted(loadBase)
       </div>
     </div>
 
-    <UiBaseModal :open="modalOpen" :title="editing ? 'Edit timetable entry' : 'New timetable entry'" @close="modalOpen = false">
-      <form class="space-y-3" @submit.prevent="submit">
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Session</label>
-            <select v-model="form.sessionId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Term (optional)</label>
-            <select v-model="form.termId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">Whole session</option>
-              <option v-for="t in terms" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </div>
+    <VcsModal
+      :open="modalOpen"
+      :title="editing ? 'Edit timetable entry' : 'New timetable entry'"
+      size="lg"
+      @close="modalOpen = false"
+    >
+      <form class="space-y-4" @submit.prevent="submit">
+        <p
+          v-if="formError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ formError }}
+        </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.sessionId"
+            label="Session"
+            :options="formSessionOptions"
+            required
+          />
+          <VcsSelect
+            v-model="form.termId"
+            label="Term (optional)"
+            :options="formTermOptions"
+          />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Class</label>
-            <select v-model="form.classId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" @change="form.sectionId = ''">
-              <option value="" disabled>Select a class</option>
-              <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Section (optional)</label>
-            <select v-model="form.sectionId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">Whole class</option>
-              <option v-for="sec in sections" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
-            </select>
-          </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.classId"
+            label="Class"
+            :options="formClassOptions"
+            placeholder="Select a class"
+            required
+            @change="form.sectionId = ''"
+          />
+          <VcsSelect
+            v-model="form.sectionId"
+            label="Section (optional)"
+            :options="formSectionOptions"
+          />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Subject</label>
-            <select v-model="form.subjectId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="" disabled>Select a subject</option>
-              <option v-for="subject in subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Teacher</label>
-            <select v-model="form.teacherId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="" disabled>Select a teacher</option>
-              <option v-for="t in teachers" :key="t.id" :value="t.id">{{ t.firstName }} {{ t.lastName }}</option>
-            </select>
-          </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.subjectId"
+            label="Subject"
+            :options="formSubjectOptions"
+            placeholder="Select a subject"
+            required
+          />
+          <VcsSelect
+            v-model="form.teacherId"
+            label="Teacher"
+            :options="formTeacherOptions"
+            placeholder="Select a teacher"
+            required
+          />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Weekday</label>
-            <select v-model="form.weekday" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option v-for="day in WEEKDAYS" :key="day" :value="day">{{ WEEKDAY_LABELS[day] }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Start</label>
-            <input v-model="form.startTime" type="time" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">End</label>
-            <input v-model="form.endTime" type="time" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsSelect v-model="form.weekday" label="Weekday" :options="weekdayOptions" />
+          <VcsInput v-model="form.startTime" label="Start" type="time" required />
+          <VcsInput v-model="form.endTime" label="End" type="time" required />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Room (optional)</label>
-          <input v-model="form.room" maxlength="100" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-        </div>
+        <VcsInput v-model="form.room" label="Room (optional)" :maxlength="100" />
       </form>
       <template #footer>
-        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="modalOpen = false">Cancel</button>
-        <button
-          type="button"
+        <VcsButton variant="secondary" @click="modalOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton
+          :loading="saving"
           :disabled="saving || !form.sessionId || !form.classId || !form.subjectId || !form.teacherId || form.endTime <= form.startTime"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           @click="submit"
         >
           {{ saving ? 'Saving…' : 'Save' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

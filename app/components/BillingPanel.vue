@@ -96,14 +96,6 @@ const totalPaid = computed(() =>
   invoices.value.reduce((acc, i) => acc + i.amountPaid, 0),
 )
 
-const STATUS_STYLES: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  issued: 'bg-blue-100 text-blue-800',
-  partially_paid: 'bg-amber-100 text-amber-800',
-  paid: 'bg-green-100 text-green-700',
-  overdue: 'bg-red-100 text-red-700',
-  void: 'bg-gray-200 text-gray-600',
-}
 function statusLabel(s: string, overdue: boolean) {
   if ((s === 'issued' || s === 'partially_paid') && overdue) return 'overdue'
   return s
@@ -180,72 +172,69 @@ async function openDetail(inv: InvoiceListItem) {
 
 <template>
   <div class="mx-auto max-w-4xl space-y-6 px-4 py-8">
-    <header>
-      <h1 class="text-2xl font-semibold text-gray-900">My billing</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Invoices, payment history and receipts.
-      </p>
-    </header>
+    <VcsPageHeader
+      title="My billing"
+      description="Invoices, payment history and receipts."
+    />
 
-    <p v-if="ctxLoading" class="text-sm text-gray-500">Loading…</p>
+    <VcsLoadingState
+      v-if="ctxLoading"
+      variant="text"
+      :count="2"
+      label="Loading…"
+    />
     <p
       v-else-if="ctxError"
-      class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+      class="rounded-md border border-danger/30 bg-danger/10 p-3 text-body-sm text-danger"
     >
       {{ ctxError }}
     </p>
     <div
       v-else-if="!isParent && !isStudent"
-      class="rounded-md bg-amber-50 p-4 text-sm text-amber-800"
+      class="rounded-md border border-warning/30 bg-warning/10 p-4 text-body-sm text-warning"
     >
       Your account is not linked to a student profile. Please contact the school
       office if you expected to see billing here.
     </div>
 
     <template v-else>
-      <section class="flex flex-wrap items-end gap-3">
-        <label v-if="isParent" class="block text-sm">
-          <span class="text-gray-700">Child</span>
-          <select
-            v-model="selectedStudentId"
-            class="mt-1 w-64 rounded-md border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option
-              v-for="child in ctx?.children ?? []"
-              :key="child.id"
-              :value="child.id"
-            >
-              {{ child.name }} ({{ child.admissionNumber ?? '—' }})
-            </option>
-          </select>
-        </label>
-        <div class="ml-auto grid grid-cols-2 gap-3">
-          <div class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-right shadow-sm">
-            <p class="text-xs uppercase tracking-wide text-gray-500">Paid</p>
-            <p class="font-semibold text-green-700">{{ formatMoney(totalPaid) }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-right shadow-sm">
-            <p class="text-xs uppercase tracking-wide text-gray-500">Balance</p>
-            <p class="font-semibold text-amber-700">{{ formatMoney(totalBalance) }}</p>
-          </div>
+      <section class="flex flex-wrap items-end gap-4">
+        <VcsSelect
+          v-if="isParent"
+          v-model="selectedStudentId"
+          label="Child"
+          :options="(ctx?.children ?? []).map((child) => ({
+            label: `${child.name} (${child.admissionNumber ?? '—'})`,
+            value: child.id,
+          }))"
+          class="w-full sm:w-72"
+        />
+        <div class="ml-auto grid w-full grid-cols-2 gap-3 sm:w-auto">
+          <VcsStatCard
+            label="Paid"
+            :value="formatMoney(totalPaid)"
+            class="min-w-36 text-right"
+          />
+          <VcsStatCard
+            label="Balance"
+            :value="formatMoney(totalBalance)"
+            class="min-w-36 text-right"
+          />
         </div>
       </section>
 
       <!-- Bank transfer + office QR (Phase 15) -->
-      <section
-        v-if="hasBankDetails && bankDetails"
-        class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
-      >
+      <VcsCard v-if="hasBankDetails && bankDetails">
         <div class="flex flex-wrap items-center gap-4">
           <div class="min-w-0 flex-1">
-            <h2 class="text-sm font-semibold text-gray-900">
+            <h2 class="text-h5 text-text-primary">
               Pay by bank transfer
             </h2>
-            <p class="mt-1 text-sm text-gray-700">
+            <p class="mt-1 text-body-sm text-text-secondary">
               {{ bankDetails.bankName }} · {{ bankDetails.accountName }} ·
-              <span class="font-medium">{{ bankDetails.accountNumber }}</span>
+              <span class="font-medium text-text-primary">{{ bankDetails.accountNumber }}</span>
             </p>
-            <p class="mt-1 text-xs text-gray-500">
+            <p class="mt-1 text-caption text-text-muted">
               Use your invoice number as the transfer reference. Your payment
               is recorded and a receipt issued here once verified.
             </p>
@@ -254,150 +243,137 @@ async function openDetail(inv: InvoiceListItem) {
             v-if="!officeQrFailed"
             :src="financeApi.officeQrUrl()"
             alt="School bank details QR code"
-            class="h-24 w-24 shrink-0 rounded border border-gray-200"
+            class="h-24 w-24 shrink-0 rounded border border-border-default"
             loading="lazy"
             @error="officeQrFailed = true"
           >
         </div>
-      </section>
+      </VcsCard>
 
-      <p v-if="loading" class="text-sm text-gray-500">Loading invoices…</p>
+      <VcsLoadingState
+        v-if="loading"
+        label="Loading invoices…"
+      />
       <p
         v-else-if="loadError"
-        class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+        class="rounded-md border border-danger/30 bg-danger/10 p-3 text-body-sm text-danger"
       >
         {{ loadError }}
       </p>
+      <VcsCard v-else-if="invoices.length === 0" flush>
+        <VcsEmptyState title="No invoices on record." />
+      </VcsCard>
 
-      <section
-        v-else
-        class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm"
-      >
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
-          <thead
-            class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500"
-          >
-            <tr>
-              <th class="px-4 py-3 text-left">Invoice</th>
-              <th class="px-4 py-3 text-left">Term</th>
-              <th class="px-4 py-3 text-left">Due</th>
-              <th class="px-4 py-3 text-right">Total</th>
-              <th class="px-4 py-3 text-right">Balance</th>
-              <th class="px-4 py-3 text-center">Status</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr
-              v-for="inv in invoices"
-              :key="inv.id"
-              class="cursor-pointer hover:bg-indigo-50/40"
-              @click="openDetail(inv)"
-            >
-              <td class="px-4 py-3 font-medium text-indigo-700">
-                {{ inv.invoiceNumber }}
-              </td>
-              <td class="px-4 py-3 text-gray-600">{{ inv.termName ?? '—' }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ inv.dueDate ?? '—' }}</td>
-              <td class="px-4 py-3 text-right text-gray-900">
-                {{ formatMoney(inv.total) }}
-              </td>
-              <td class="px-4 py-3 text-right font-medium text-gray-900">
-                {{ formatMoney(inv.balance) }}
-              </td>
-              <td class="px-4 py-3 text-center">
-                <span
-                  :class="[
-                    'rounded-full px-2.5 py-0.5 text-xs font-medium',
-                    STATUS_STYLES[statusLabel(inv.status, inv.overdue)] ??
-                      'bg-gray-100 text-gray-700',
-                  ]"
-                >
-                  {{ statusLabel(inv.status, inv.overdue).replace('_', ' ') }}
-                </span>
-              </td>
-            </tr>
-            <tr v-if="invoices.length === 0">
-              <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">
-                No invoices on record.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+      <VcsTable v-else>
+        <template #caption>Invoices, balances and payment status</template>
+        <template #header>
+          <tr>
+            <th scope="col">Invoice</th>
+            <th scope="col">Term</th>
+            <th scope="col">Due</th>
+            <th scope="col" class="text-right">Total</th>
+            <th scope="col" class="text-right">Balance</th>
+            <th scope="col" class="text-center">Status</th>
+          </tr>
+        </template>
+        <tr
+          v-for="inv in invoices"
+          :key="inv.id"
+          class="cursor-pointer"
+          @click="openDetail(inv)"
+        >
+          <td class="font-medium text-brand-primary">
+            {{ inv.invoiceNumber }}
+          </td>
+          <td class="text-text-secondary">{{ inv.termName ?? '—' }}</td>
+          <td class="text-text-secondary">{{ inv.dueDate ?? '—' }}</td>
+          <td class="text-right text-text-primary">
+            {{ formatMoney(inv.total) }}
+          </td>
+          <td class="text-right font-medium text-text-primary">
+            {{ formatMoney(inv.balance) }}
+          </td>
+          <td class="text-center">
+            <VcsStatusBadge :status="statusLabel(inv.status, inv.overdue)" />
+          </td>
+        </tr>
+      </VcsTable>
     </template>
 
     <!-- Invoice detail -->
     <div
       v-if="detailOpen && detail"
-      class="fixed inset-0 z-40 flex justify-end bg-black/40"
+      class="fixed inset-0 z-40 flex justify-end bg-neutral-900/40"
       @click.self="detailOpen = false"
     >
-      <div class="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-xl">
-        <div class="flex items-start justify-between">
+      <div class="h-full w-full max-w-2xl overflow-y-auto bg-surface p-6 text-text-primary shadow-lg">
+        <div class="flex items-start justify-between gap-4">
           <div>
-            <h2 class="text-lg font-semibold text-gray-900">
+            <h2 class="text-h5 text-text-primary">
               {{ detail.invoiceNumber }}
             </h2>
-            <p class="text-sm text-gray-500">
+            <p class="text-body-sm text-text-secondary">
               {{ detail.termName ?? 'No term' }} ·
               issued {{ detail.issueDate ?? '—' }}
             </p>
           </div>
-          <button class="text-gray-400 hover:text-gray-700" @click="detailOpen = false">
+          <VcsButton
+            variant="ghost"
+            size="sm"
+            aria-label="Close invoice details"
+            @click="detailOpen = false"
+          >
             ✕
-          </button>
+          </VcsButton>
         </div>
 
         <p
           v-if="detailError"
-          class="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-700"
+          class="mt-3 rounded-md border border-danger/30 bg-danger/10 p-2 text-body-sm text-danger"
         >
           {{ detailError }}
         </p>
 
-        <div class="overflow-x-auto">
-        <table class="mt-4 min-w-full divide-y divide-gray-200 text-sm">
-          <thead class="text-xs uppercase tracking-wide text-gray-500">
+        <VcsTable class="mt-4">
+          <template #caption>Invoice line items</template>
+          <template #header>
             <tr>
-              <th class="py-2 text-left">Description</th>
-              <th class="py-2 text-right">Qty</th>
-              <th class="py-2 text-right">Unit</th>
-              <th class="py-2 text-right">Total</th>
+              <th scope="col">Description</th>
+              <th scope="col" class="text-right">Qty</th>
+              <th scope="col" class="text-right">Unit</th>
+              <th scope="col" class="text-right">Total</th>
             </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-for="item in detail.items" :key="item.id">
-              <td class="py-2 text-gray-900">{{ item.description }}</td>
-              <td class="py-2 text-right text-gray-700">{{ item.quantity }}</td>
-              <td class="py-2 text-right text-gray-700">
-                {{ formatMoney(item.unitAmount) }}
-              </td>
-              <td class="py-2 text-right text-gray-900">
-                {{ formatMoney(item.lineTotal) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        </div>
+          </template>
+          <tr v-for="item in detail.items" :key="item.id">
+            <td class="text-text-primary">{{ item.description }}</td>
+            <td class="text-right text-text-secondary">{{ item.quantity }}</td>
+            <td class="text-right text-text-secondary">
+              {{ formatMoney(item.unitAmount) }}
+            </td>
+            <td class="text-right text-text-primary">
+              {{ formatMoney(item.lineTotal) }}
+            </td>
+          </tr>
+        </VcsTable>
 
-        <dl class="mt-4 ml-auto max-w-xs space-y-1 text-sm">
+        <dl class="ml-auto mt-4 max-w-xs space-y-1 text-body-sm">
           <div class="flex justify-between">
-            <dt class="text-gray-500">Subtotal</dt>
+            <dt class="text-text-secondary">Subtotal</dt>
             <dd>{{ formatMoney(detail.subtotal) }}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-gray-500">Discount</dt>
+            <dt class="text-text-secondary">Discount</dt>
             <dd>-{{ formatMoney(detail.discount) }}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-gray-500">Tax</dt>
+            <dt class="text-text-secondary">Tax</dt>
             <dd>{{ formatMoney(detail.tax) }}</dd>
           </div>
-          <div class="flex justify-between border-t pt-1 font-medium">
+          <div class="flex justify-between border-t border-border-default pt-1 font-medium">
             <dt>Total</dt>
             <dd>{{ formatMoney(detail.total) }}</dd>
           </div>
-          <div class="flex justify-between text-green-700">
+          <div class="flex justify-between text-success">
             <dt>Paid</dt>
             <dd>{{ formatMoney(detail.amountPaid) }}</dd>
           </div>
@@ -408,75 +384,73 @@ async function openDetail(inv: InvoiceListItem) {
         </dl>
 
         <!-- Online checkout (Phase 15) -->
-        <section v-if="detailPayable" class="mt-6 rounded-md border border-gray-200 p-4">
+        <section v-if="detailPayable" class="mt-6 rounded-md border border-border-default p-4">
           <template v-if="paystackEnabled">
-            <h3 class="text-sm font-semibold text-gray-900">Pay online</h3>
-            <p class="mt-1 text-xs text-gray-500">
+            <h3 class="text-body-sm font-semibold text-text-primary">Pay online</h3>
+            <p class="mt-1 text-caption text-text-secondary">
               Card, bank transfer or USSD via Paystack. Partial payments are
               accepted — enter any amount up to the balance.
             </p>
             <div class="mt-3 flex flex-wrap items-end gap-3">
-              <label class="block text-sm">
-                <span class="text-gray-700">Amount (₦)</span>
-                <input
-                  v-model="payAmount"
-                  inputmode="decimal"
-                  class="mt-1 w-40 rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  placeholder="0.00"
-                >
-              </label>
-              <button
-                class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              <VcsInput
+                v-model="payAmount"
+                label="Amount (₦)"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-40"
+              />
+              <VcsButton
                 :disabled="payBusy"
+                :loading="payBusy"
                 @click="startCheckout"
               >
                 {{ payBusy ? 'Redirecting…' : 'Pay online' }}
-              </button>
+              </VcsButton>
             </div>
             <p
               v-if="payError"
-              class="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700"
+              class="mt-2 rounded-md border border-danger/30 bg-danger/10 p-2 text-body-sm text-danger"
             >
               {{ payError }}
             </p>
             <div
               v-if="hasBankDetails && !invoiceQrFailed"
-              class="mt-4 border-t border-gray-100 pt-3"
+              class="mt-4 border-t border-border-default pt-3"
             >
-              <p class="text-xs text-gray-500">
+              <p class="text-caption text-text-secondary">
                 Or pay by bank transfer — scan for the account details and
                 amount due.
               </p>
               <img
                 :src="financeApi.invoiceQrUrl(detail.id)"
                 alt="Invoice payment QR code"
-                class="mt-2 h-28 w-28 rounded border border-gray-200"
+                class="mt-2 h-28 w-28 rounded border border-border-default"
                 loading="lazy"
                 @error="invoiceQrFailed = true"
               >
             </div>
           </template>
           <template v-else>
-            <h3 class="text-sm font-semibold text-gray-900">
+            <h3 class="text-body-sm font-semibold text-text-primary">
               Pay by bank transfer
             </h3>
-            <p class="mt-1 text-xs text-gray-500">
+            <p class="mt-1 text-caption text-text-secondary">
               Online payment is not available yet. Pay by bank transfer or at
               the school office — your payment will be recorded and a receipt
               issued here once verified.
             </p>
             <p
               v-if="hasBankDetails && bankDetails"
-              class="mt-2 text-sm text-gray-700"
+              class="mt-2 text-body-sm text-text-secondary"
             >
               {{ bankDetails.bankName }} · {{ bankDetails.accountName }} ·
-              <span class="font-medium">{{ bankDetails.accountNumber }}</span>
+              <span class="font-medium text-text-primary">{{ bankDetails.accountNumber }}</span>
             </p>
             <img
               v-if="hasBankDetails && !invoiceQrFailed"
               :src="financeApi.invoiceQrUrl(detail.id)"
               alt="Invoice payment QR code"
-              class="mt-3 h-28 w-28 rounded border border-gray-200"
+              class="mt-3 h-28 w-28 rounded border border-border-default"
               loading="lazy"
               @error="invoiceQrFailed = true"
             >
@@ -484,13 +458,13 @@ async function openDetail(inv: InvoiceListItem) {
         </section>
 
         <h3
-          class="mt-6 text-sm font-semibold uppercase tracking-wide text-gray-500"
+          class="mt-6 text-label font-semibold uppercase tracking-wide text-text-secondary"
         >
           Payments
         </h3>
         <div
           v-if="detail.payments.length === 0"
-          class="mt-2 text-sm text-gray-500"
+          class="mt-2 text-body-sm text-text-secondary"
         >
           No payments recorded yet.
         </div>
@@ -498,32 +472,21 @@ async function openDetail(inv: InvoiceListItem) {
           <li
             v-for="p in detail.payments"
             :key="p.id"
-            class="rounded-md border border-gray-200 px-3 py-2 text-sm"
+            class="rounded-md border border-border-default px-3 py-2 text-body-sm"
           >
-            <div class="flex items-center justify-between">
-              <p class="font-medium text-gray-900">
+            <div class="flex items-center justify-between gap-3">
+              <p class="font-medium text-text-primary">
                 {{ formatMoney(p.amount) }}
-                <span
-                  :class="[
-                    'ml-2 rounded-full px-2 py-0.5 text-xs',
-                    p.status === 'verified'
-                      ? 'bg-green-100 text-green-700'
-                      : p.status === 'refunded'
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-amber-100 text-amber-800',
-                  ]"
-                >
-                  {{ p.status }}
-                </span>
+                <VcsStatusBadge :status="p.status" class="ml-2" />
               </p>
-              <p class="text-xs text-gray-500">
+              <p class="text-caption text-text-secondary">
                 {{ p.method.replace('_', ' ') }}
               </p>
             </div>
             <a
               v-if="p.receiptNumber"
               :href="`/api/v1/payments/${p.id}/receipt/download`"
-              class="mt-1 inline-block text-xs font-medium text-indigo-700 hover:underline"
+              class="mt-1 inline-block text-caption font-medium text-brand-primary hover:underline"
             >
               Receipt {{ p.receiptNumber }} · Download PDF
             </a>

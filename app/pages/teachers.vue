@@ -5,7 +5,14 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { Teacher } from '~/shared/types'
 
-definePageMeta({ permissions: ['teachers.view'] })
+definePageMeta({ layout: 'staff', permissions: ['teachers.view'] })
+
+const genderOptions = [
+  { label: '—', value: '' },
+  { label: 'Male', value: 'male' },
+  { label: 'Female', value: 'female' },
+  { label: 'Other', value: 'other' },
+]
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('teachers.create'))
@@ -107,79 +114,107 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">← Dashboard</NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">Teachers</h1>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader title="Teachers" :description="`${total} teaching staff record(s).`">
+      <template v-if="canCreate" #actions>
+        <VcsButton @click="openCreate">New teacher</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <div class="mb-4 flex items-center justify-between">
-      <label class="inline-flex items-center gap-2 text-sm text-gray-600">
-        <input v-model="includeInactive" type="checkbox" class="rounded" @change="refresh" /> Show inactive
+    <div class="flex justify-end">
+      <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+        <input
+          v-model="includeInactive"
+          type="checkbox"
+          class="h-4 w-4 accent-brand-primary"
+          @change="refresh"
+        >
+        Show inactive
       </label>
-      <button v-if="canCreate" type="button" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700" @click="openCreate">New teacher</button>
     </div>
 
-    <div v-if="error" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-      {{ error }}
-      <button type="button" class="ml-2 underline" @click="refresh">Retry</button>
+    <div
+      v-if="error"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
+    >
+      <span>{{ error }}</span>
+      <VcsButton size="sm" variant="ghost" @click="refresh">Retry</VcsButton>
     </div>
 
-    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="w-full text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3">Staff no.</th>
-            <th class="px-4 py-3">Name</th>
-            <th class="px-4 py-3">Specialization</th>
-            <th class="px-4 py-3">Contact</th>
-            <th v-if="canUpdate || canDelete" class="px-4 py-3 text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="loading"><td colspan="5" class="px-4 py-8 text-center text-gray-500">Loading…</td></tr>
-          <tr v-else-if="items.length === 0"><td colspan="5" class="px-4 py-8 text-center text-gray-500">No teachers.</td></tr>
-          <tr v-for="teacher in items" v-else :key="teacher.id">
-            <td class="px-4 py-3 text-gray-600">{{ teacher.staffNumber }}</td>
-            <td class="px-4 py-3 font-medium text-gray-900">{{ teacher.firstName }} {{ teacher.lastName }}</td>
-            <td class="px-4 py-3 text-gray-600">{{ teacher.specialization || '—' }}</td>
-            <td class="px-4 py-3 text-gray-600">{{ teacher.email || '—' }}</td>
-            <td v-if="canUpdate || canDelete" class="px-4 py-3 text-right">
-              <button v-if="canUpdate" type="button" class="mr-3 text-indigo-600 hover:underline" @click="openEdit(teacher)">Edit</button>
-              <button v-if="canDelete && teacher.isActive" type="button" class="text-red-600 hover:underline" @click="deactivate(teacher)">Deactivate</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <UiBaseModal :open="modalOpen" :title="editing ? 'Edit teacher' : 'New teacher'" @close="modalOpen = false">
-      <form class="space-y-3" @submit.prevent="submit">
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div><label class="block text-sm font-medium text-gray-700">Staff number</label><input v-model="form.staffNumber" required maxlength="50" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-          <div><label class="block text-sm font-medium text-gray-700">First name</label><input v-model="form.firstName" required maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-          <div><label class="block text-sm font-medium text-gray-700">Last name</label><input v-model="form.lastName" required maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div><label class="block text-sm font-medium text-gray-700">Email</label><input v-model="form.email" type="email" maxlength="255" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-          <div><label class="block text-sm font-medium text-gray-700">Phone</label><input v-model="form.phone" maxlength="50" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-          <div><label class="block text-sm font-medium text-gray-700">Gender</label>
-            <select v-model="form.gender" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
-            </select>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="4" label="Loading teachers" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="items.length === 0" flush>
+      <VcsEmptyState title="No teachers" description="No teaching staff records were found." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Teachers</template>
+      <template #header>
+        <tr>
+          <th scope="col">Staff no.</th>
+          <th scope="col">Name</th>
+          <th scope="col">Specialization</th>
+          <th scope="col">Contact</th>
+          <th v-if="canUpdate || canDelete" scope="col" class="text-right">Actions</th>
+        </tr>
+      </template>
+      <tr v-for="teacher in items" :key="teacher.id">
+        <td class="text-text-secondary">{{ teacher.staffNumber }}</td>
+        <td class="font-medium text-text-primary">{{ teacher.firstName }} {{ teacher.lastName }}</td>
+        <td class="text-text-secondary">{{ teacher.specialization || '—' }}</td>
+        <td class="text-text-secondary">{{ teacher.email || '—' }}</td>
+        <td v-if="canUpdate || canDelete" class="text-right">
+          <div class="flex flex-wrap justify-end gap-2">
+            <VcsButton v-if="canUpdate" size="sm" variant="ghost" @click="openEdit(teacher)">
+              Edit
+            </VcsButton>
+            <VcsButton
+              v-if="canDelete && teacher.isActive"
+              size="sm"
+              variant="danger"
+              @click="deactivate(teacher)"
+            >
+              Deactivate
+            </VcsButton>
           </div>
+        </td>
+      </tr>
+    </VcsTable>
+
+    <VcsModal
+      :open="modalOpen"
+      :title="editing ? 'Edit teacher' : 'New teacher'"
+      size="lg"
+      @close="modalOpen = false"
+    >
+      <form class="space-y-4" @submit.prevent="submit">
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ formError }}
+        </p>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsInput v-model="form.staffNumber" label="Staff number" required :maxlength="50" />
+          <VcsInput v-model="form.firstName" label="First name" required :maxlength="150" />
+          <VcsInput v-model="form.lastName" label="Last name" required :maxlength="150" />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div><label class="block text-sm font-medium text-gray-700">Qualification</label><input v-model="form.qualification" maxlength="255" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
-          <div><label class="block text-sm font-medium text-gray-700">Specialization</label><input v-model="form.specialization" maxlength="255" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsInput v-model="form.email" label="Email" type="email" :maxlength="255" />
+          <VcsInput v-model="form.phone" label="Phone" :maxlength="50" />
+          <VcsSelect v-model="form.gender" label="Gender" :options="genderOptions" />
         </div>
-        <div><label class="block text-sm font-medium text-gray-700">Hired at</label><input v-model="form.hiredAt" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" /></div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput v-model="form.qualification" label="Qualification" :maxlength="255" />
+          <VcsInput v-model="form.specialization" label="Specialization" :maxlength="255" />
+        </div>
+        <VcsInput v-model="form.hiredAt" label="Hired at" type="date" />
       </form>
       <template #footer>
-        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="modalOpen = false">Cancel</button>
-        <button type="button" :disabled="saving" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60" @click="submit">{{ saving ? 'Saving…' : 'Save' }}</button>
+        <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="saving" @click="submit">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

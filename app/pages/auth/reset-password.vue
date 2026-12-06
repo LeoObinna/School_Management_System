@@ -7,7 +7,7 @@ import { ref } from 'vue'
 import { authApi } from '~/services/auth'
 import { formatApiError } from '~/utils/errors'
 
-definePageMeta({ public: true })
+definePageMeta({ layout: 'auth', public: true })
 
 const route = useRoute()
 
@@ -50,77 +50,55 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-    <div class="w-full max-w-md bg-white rounded-xl shadow-sm border border-gray-200 p-8">
-      <h1 class="text-2xl font-semibold text-gray-900 mb-1">Choose a new password</h1>
+  <div class="space-y-6">
+    <header>
+      <h1 class="text-h5 font-semibold text-text-primary">Choose a new password</h1>
+    </header>
 
-      <div v-if="!hasLink" class="mt-4 space-y-4">
-        <p class="text-sm text-red-600">
-          This reset link is incomplete or has expired.
-        </p>
-        <NuxtLink
-          to="/auth/forgot-password"
-          class="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          Request a new link
-        </NuxtLink>
-      </div>
-
-      <div v-else-if="success" class="mt-4 space-y-4">
-        <p class="text-sm text-green-700">{{ success }}</p>
-        <NuxtLink
-          to="/auth/login"
-          class="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          Sign in
-        </NuxtLink>
-      </div>
-
-      <form v-else class="mt-4 space-y-4" @submit.prevent="onSubmit">
-        <p class="text-sm text-gray-500">
-          Resetting the password for <span class="font-medium text-gray-700">{{ email }}</span>.
-        </p>
-        <div>
-          <label for="password" class="block text-sm font-medium text-gray-700 mb-1">New password</label>
-          <input
-            id="password"
-            v-model="password"
-            type="password"
-            required
-            minlength="8"
-            autocomplete="new-password"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            placeholder="At least 8 characters"
-          >
-        </div>
-        <div>
-          <label for="confirmation" class="block text-sm font-medium text-gray-700 mb-1">Confirm new password</label>
-          <input
-            id="confirmation"
-            v-model="confirmation"
-            type="password"
-            required
-            minlength="8"
-            autocomplete="new-password"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            placeholder="Repeat the password"
-          >
-        </div>
-
-        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-
-        <button
-          type="submit"
-          :disabled="pending"
-          class="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
-        >
-          {{ pending ? 'Saving…' : 'Set new password' }}
-        </button>
-      </form>
-
-      <p class="mt-6 text-sm text-gray-600">
-        <NuxtLink to="/auth/login" class="text-blue-600 hover:underline">← Back to sign in</NuxtLink>
+    <div v-if="!hasLink" class="space-y-4">
+      <p class="text-body-sm text-danger">
+        This reset link is incomplete or has expired.
       </p>
+      <VcsButton to="/auth/forgot-password">Request a new link</VcsButton>
     </div>
+
+    <div v-else-if="success" class="space-y-4">
+      <p class="text-body-sm text-success">{{ success }}</p>
+      <VcsButton to="/auth/login">Sign in</VcsButton>
+    </div>
+
+    <form v-else class="space-y-4" @submit.prevent="onSubmit">
+      <p class="text-body-sm text-text-muted">
+        Resetting the password for <span class="font-medium text-text-secondary">{{ email }}</span>.
+      </p>
+      <VcsInput
+        v-model="password"
+        label="New password"
+        type="password"
+        required
+        minlength="8"
+        autocomplete="new-password"
+        placeholder="At least 8 characters"
+      />
+      <VcsInput
+        v-model="confirmation"
+        label="Confirm new password"
+        type="password"
+        required
+        minlength="8"
+        autocomplete="new-password"
+        placeholder="Repeat the password"
+      />
+
+      <p v-if="error" class="text-body-sm text-danger">{{ error }}</p>
+
+      <VcsButton type="submit" block :loading="pending">
+        {{ pending ? 'Saving…' : 'Set new password' }}
+      </VcsButton>
+    </form>
+
+    <p class="text-body-sm">
+      <NuxtLink to="/auth/login" class="text-brand-primary hover:underline">← Back to sign in</NuxtLink>
+    </p>
   </div>
 </template>

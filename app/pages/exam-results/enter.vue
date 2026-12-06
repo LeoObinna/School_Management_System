@@ -36,7 +36,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['exam_results.enter'] })
+definePageMeta({ layout: 'staff', permissions: ['exam_results.enter'] })
 
 useHead({ title: 'Enter Scores — Teacher' })
 
@@ -390,187 +390,208 @@ function clearScores() {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">Enter Scores</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Continuous assessment and exam scores for the classes you teach.
-      </p>
-    </div>
+    <VcsPageHeader
+      title="Enter Scores"
+      description="Continuous assessment and exam scores for the classes you teach."
+    />
 
     <!-- Mode toggle -->
-    <div class="inline-flex rounded-md border border-gray-200 overflow-hidden">
+    <div class="inline-flex rounded-lg border border-border-strong bg-surface p-1">
       <button
-        class="px-4 py-2 text-sm font-medium"
-        :class="mode === 'ca' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'"
+        type="button"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          mode === 'ca'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="setMode('ca')"
       >
         Continuous assessment
       </button>
       <button
-        class="px-4 py-2 text-sm font-medium border-l border-gray-200"
-        :class="mode === 'exam' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'"
+        type="button"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          mode === 'exam'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="setMode('exam')"
       >
         Exam
       </button>
     </div>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="2" label="Loading score entry" />
+      </div>
+    </VcsCard>
 
     <div v-else class="space-y-4">
       <!-- Shared filters -->
-      <div class="bg-white rounded-lg shadow p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <label class="block text-sm">
-          <span class="text-gray-700">Session</span>
-          <select v-model="filters.sessionId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Select session</option>
-            <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Term</span>
-          <select v-model="filters.termId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">No term</option>
-            <option v-for="t in terms" :key="t.id" :value="t.id">{{ t.name }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Class</span>
-          <select v-model="filters.classId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Select class</option>
-            <option v-for="c in classOptions" :key="c.classId" :value="c.classId">
-              {{ c.className }}{{ c.sectionName ? ` — ${c.sectionName}` : '' }}
-            </option>
-          </select>
-        </label>
-      </div>
+      <VcsCard>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <VcsSelect
+            v-model="filters.sessionId"
+            label="Session"
+            :options="[
+              { label: 'Select session', value: '' },
+              ...sessions.map((s) => ({ label: s.name, value: s.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="filters.termId"
+            label="Term"
+            :options="[
+              { label: 'No term', value: '' },
+              ...terms.map((t) => ({ label: t.name, value: t.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="filters.classId"
+            label="Class"
+            :options="[
+              { label: 'Select class', value: '' },
+              ...classOptions.map((c) => ({
+                label: c.className + (c.sectionName ? ' — ' + c.sectionName : ''),
+                value: c.classId,
+              })),
+            ]"
+          />
+        </div>
+      </VcsCard>
 
       <!-- CA filters -->
-      <div v-if="mode === 'ca'" class="bg-white rounded-lg shadow p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <label class="block text-sm">
-          <span class="text-gray-700">Subject</span>
-          <select v-model="filters.subjectId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Select subject</option>
-            <option v-for="s in subjectOptions" :key="s.subjectId" :value="s.subjectId">{{ s.subjectName }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Assessment type</span>
-          <select v-model="filters.assessmentTypeId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Select assessment type</option>
-            <option v-for="t in activeAssessmentTypes" :key="t.id" :value="t.id">{{ t.name }}</option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Max score</span>
-          <input
+      <VcsCard v-if="mode === 'ca'">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <VcsSelect
+            v-model="filters.subjectId"
+            label="Subject"
+            :options="[
+              { label: 'Select subject', value: '' },
+              ...subjectOptions.map((s) => ({ label: s.subjectName, value: s.subjectId })),
+            ]"
+          />
+          <VcsSelect
+            v-model="filters.assessmentTypeId"
+            label="Assessment type"
+            :options="[
+              { label: 'Select assessment type', value: '' },
+              ...activeAssessmentTypes.map((t) => ({ label: t.name, value: t.id })),
+            ]"
+          />
+          <VcsInput
             v-model="filters.maxScore"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+            label="Max score"
             placeholder="100"
           />
-        </label>
-      </div>
+        </div>
+      </VcsCard>
 
       <!-- Exam filters -->
-      <div v-else class="bg-white rounded-lg shadow p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label class="block text-sm">
-          <span class="text-gray-700">Exam</span>
-          <select v-model="filters.examId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            <option value="">Select exam</option>
-            <option v-for="e in examOptions" :key="e.id" :value="e.id">
-              {{ e.name }} · {{ e.subjectCount }} subject(s)
-            </option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Exam subject</span>
-          <select v-model="filters.examSubjectId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" :disabled="!examSubjectOptions.length">
-            <option value="">Select exam subject</option>
-            <option v-for="s in examSubjectOptions" :key="s.id" :value="s.id">
-              {{ s.subjectName }} / max {{ s.maxScore }}
-            </option>
-          </select>
-        </label>
-      </div>
+      <VcsCard v-else>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <VcsSelect
+            v-model="filters.examId"
+            label="Exam"
+            :options="[
+              { label: 'Select exam', value: '' },
+              ...examOptions.map((e) => ({
+                label: e.name + ' · ' + e.subjectCount + ' subject(s)',
+                value: e.id,
+              })),
+            ]"
+          />
+          <VcsSelect
+            v-model="filters.examSubjectId"
+            label="Exam subject"
+            :disabled="!examSubjectOptions.length"
+            :options="[
+              { label: 'Select exam subject', value: '' },
+              ...examSubjectOptions.map((s) => ({
+                label: s.subjectName + ' / max ' + s.maxScore,
+                value: s.id,
+              })),
+            ]"
+          />
+        </div>
+      </VcsCard>
 
       <!-- Score grid -->
-      <section v-if="filters.classId && roster.length" class="bg-white rounded-lg shadow p-4">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-base font-medium text-gray-900">
+      <VcsCard v-if="filters.classId && roster.length">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <h2 class="text-h5 text-text-primary">
             Scores
-            <span class="text-xs text-gray-500">/ max {{ maxScoreLabel }}</span>
+            <span class="text-caption text-text-muted">/ max {{ maxScoreLabel }}</span>
           </h2>
-          <button class="text-xs text-gray-600 hover:underline" @click="clearScores">Clear all</button>
+          <VcsButton size="sm" variant="ghost" @click="clearScores">Clear all</VcsButton>
         </div>
-        <p v-if="formOk" class="mb-3 text-sm text-green-700">{{ formOk }}</p>
-        <p v-if="formError" class="mb-3 text-sm text-red-700">{{ formError }}</p>
-        <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm">
-            <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
-              <tr>
-                <th class="px-3 py-2 text-left font-medium">Adm no</th>
-                <th class="px-3 py-2 text-left font-medium">Student</th>
-                <th class="px-3 py-2 text-left font-medium">Score</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-for="row in scoreRows" :key="row.studentId">
-                <td class="px-3 py-2 text-gray-700">{{ row.admissionNumber }}</td>
-                <td class="px-3 py-2 text-gray-900">{{ row.name }}</td>
-                <td class="px-3 py-2">
-                  <input
-                    v-model="row.score"
-                    placeholder="—"
-                    class="w-24 rounded-md border border-gray-300 px-2 py-1 text-sm"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <p v-if="formOk" class="mb-3 text-body-sm text-success">{{ formOk }}</p>
+        <p
+          v-if="formError"
+          class="mb-3 rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ formError }}
+        </p>
+        <VcsTable>
+          <template #caption>Scores</template>
+          <template #header>
+            <tr>
+              <th scope="col">Adm no</th>
+              <th scope="col">Student</th>
+              <th scope="col">Score</th>
+            </tr>
+          </template>
+          <tr v-for="row in scoreRows" :key="row.studentId">
+            <td class="text-text-secondary">{{ row.admissionNumber }}</td>
+            <td class="text-text-primary">{{ row.name }}</td>
+            <td>
+              <input
+                v-model="row.score"
+                placeholder="—"
+                class="h-9 w-24 rounded-md border border-border-strong bg-surface px-2 text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+              >
+            </td>
+          </tr>
+        </VcsTable>
         <div class="mt-4 flex justify-end">
-          <button
+          <VcsButton
             v-if="mode === 'ca'"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            :loading="busy"
             :disabled="busy || !canSaveCa"
             @click="saveCa"
           >
             {{ busy ? 'Saving…' : 'Save scores' }}
-          </button>
-          <button
+          </VcsButton>
+          <VcsButton
             v-else
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            :loading="busy"
             :disabled="busy || !canSaveExam"
             @click="saveExam"
           >
             {{ busy ? 'Saving…' : 'Save scores' }}
-          </button>
+          </VcsButton>
         </div>
-      </section>
+      </VcsCard>
 
-      <div
-        v-else-if="filters.classId && !roster.length"
-        class="rounded-md border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500"
-      >
-        No active students enrolled in this class for the selected session.
-      </div>
+      <VcsCard v-else-if="filters.classId && !roster.length" flush>
+        <VcsEmptyState
+          title="No active students enrolled in this class for the selected session."
+        />
+      </VcsCard>
 
-      <div
-        v-else-if="mode === 'ca' && !filters.classId"
-        class="rounded-md border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500"
-      >
-        Pick a class, subject and assessment type to begin.
-      </div>
-      <div
-        v-else-if="mode === 'exam' && !filters.classId"
-        class="rounded-md border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500"
-      >
-        Pick a class and exam to begin.
-      </div>
+      <VcsCard v-else-if="mode === 'ca' && !filters.classId" flush>
+        <VcsEmptyState title="Pick a class, subject and assessment type to begin." />
+      </VcsCard>
+      <VcsCard v-else-if="mode === 'exam' && !filters.classId" flush>
+        <VcsEmptyState title="Pick a class and exam to begin." />
+      </VcsCard>
     </div>
   </div>
 </template>

@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { Subject } from '~/shared/types'
 
-definePageMeta({ permissions: ['subjects.view'] })
+definePageMeta({ layout: 'staff', permissions: ['subjects.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('subjects.manage'))
@@ -89,155 +89,111 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-4 py-8">
-    <div class="mb-6 flex items-center justify-between">
-      <div>
-        <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">
-          ← Dashboard
-        </NuxtLink>
-        <h1 class="mt-1 text-2xl font-semibold text-gray-900">Subjects</h1>
-        <p class="text-sm text-gray-500">{{ total }} subject(s)</p>
-      </div>
-      <button
-        v-if="canManage"
-        type="button"
-        class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New subject
-      </button>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader title="Subjects" :description="`${total} subject(s)`">
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openCreate">New subject</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <label class="mb-4 inline-flex items-center gap-2 text-sm text-gray-600">
-      <input v-model="includeInactive" type="checkbox" class="rounded" @change="refresh" />
-      Show inactive
-    </label>
+    <div class="flex justify-end">
+      <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+        <input
+          v-model="includeInactive"
+          type="checkbox"
+          class="h-4 w-4 accent-brand-primary"
+          @change="refresh"
+        >
+        Show inactive
+      </label>
+    </div>
 
     <div
       v-if="error"
-      class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
     >
-      {{ error }}
-      <button type="button" class="ml-2 underline" @click="refresh">Retry</button>
+      <span>{{ error }}</span>
+      <VcsButton size="sm" variant="ghost" @click="refresh">Retry</VcsButton>
     </div>
 
-    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="w-full text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3">Name</th>
-            <th class="px-4 py-3">Code</th>
-            <th class="px-4 py-3">Status</th>
-            <th v-if="canManage" class="px-4 py-3 text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="loading">
-            <td colspan="4" class="px-4 py-8 text-center text-gray-500">
-              Loading…
-            </td>
-          </tr>
-          <tr v-else-if="items.length === 0">
-            <td colspan="4" class="px-4 py-8 text-center text-gray-500">
-              No subjects yet.
-            </td>
-          </tr>
-          <tr v-for="subject in items" v-else :key="subject.id">
-            <td class="px-4 py-3">
-              <p class="font-medium text-gray-900">{{ subject.name }}</p>
-              <p class="text-xs text-gray-500">{{ subject.description }}</p>
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ subject.code || '—' }}</td>
-            <td class="px-4 py-3">
-              <span
-                class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="
-                  subject.isActive
-                    ? 'bg-green-100 text-green-700'
-                    : 'bg-gray-100 text-gray-600'
-                "
-              >
-                {{ subject.isActive ? 'Active' : 'Inactive' }}
-              </span>
-            </td>
-            <td v-if="canManage" class="px-4 py-3 text-right">
-              <button
-                type="button"
-                class="mr-3 text-indigo-600 hover:underline"
-                @click="openEdit(subject)"
-              >
-                Edit
-              </button>
-              <button
-                v-if="subject.isActive"
-                type="button"
-                class="text-red-600 hover:underline"
-                @click="deactivate(subject)"
-              >
-                Deactivate
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading subjects" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="items.length === 0" flush>
+      <VcsEmptyState title="No subjects" description="No subject records were found." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Subjects</template>
+      <template #header>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Code</th>
+          <th scope="col">Status</th>
+          <th v-if="canManage" scope="col" class="text-right">Actions</th>
+        </tr>
+      </template>
+      <tr v-for="subject in items" :key="subject.id">
+        <td>
+          <p class="font-medium text-text-primary">{{ subject.name }}</p>
+          <p class="text-caption text-text-muted">{{ subject.description }}</p>
+        </td>
+        <td class="text-text-secondary">{{ subject.code || '—' }}</td>
+        <td>
+          <VcsStatusBadge :status="subject.isActive ? 'active' : 'inactive'" />
+        </td>
+        <td v-if="canManage" class="text-right">
+          <div class="flex flex-wrap justify-end gap-2">
+            <VcsButton size="sm" variant="ghost" @click="openEdit(subject)">
+              Edit
+            </VcsButton>
+            <VcsButton
+              v-if="subject.isActive"
+              size="sm"
+              variant="danger"
+              @click="deactivate(subject)"
+            >
+              Deactivate
+            </VcsButton>
+          </div>
+        </td>
+      </tr>
+    </VcsTable>
 
-    <UiBaseModal
+    <VcsModal
       :open="modalOpen"
       :title="editing ? 'Edit subject' : 'New subject'"
+      size="md"
       @close="modalOpen = false"
     >
-      <form
-        class="space-y-4"
-        @submit.prevent="submit"
-      >
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+      <form class="space-y-4" @submit.prevent="submit">
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ formError }}
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Name</label>
-          <input
-            v-model="form.name"
-            required
-            maxlength="150"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Code</label>
-          <input
-            v-model="form.code"
-            maxlength="50"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Description</label>
-          <textarea
-            v-model="form.description"
-            rows="3"
-            maxlength="2000"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-          />
-        </div>
+        </p>
+        <VcsInput
+          v-model="form.name"
+          label="Name"
+          required
+          :maxlength="150"
+        />
+        <VcsInput
+          v-model="form.code"
+          label="Code"
+          :maxlength="50"
+        />
+        <VcsInput
+          v-model="form.description"
+          label="Description"
+          :maxlength="2000"
+        />
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="modalOpen = false"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="saving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="submit"
-        >
+        <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="saving" @click="submit">
           {{ saving ? 'Saving…' : 'Save' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

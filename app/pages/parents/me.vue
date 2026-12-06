@@ -5,7 +5,7 @@ import { formatApiError } from '~/utils/errors'
 import { formatMoney } from '~/shared/utils/money'
 import type { ParentSelf } from '~/shared/types'
 
-definePageMeta({ permissions: ['dashboard.view'] })
+definePageMeta({ layout: 'staff', permissions: ['dashboard.view'] })
 
 useHead({ title: 'My Dashboard — Parent' })
 
@@ -31,107 +31,101 @@ onMounted(load)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">My Dashboard</h1>
-      <p class="mt-1 text-sm text-gray-500">{{ auth.user?.name ?? '' }}</p>
-    </div>
+    <VcsPageHeader
+      title="My Dashboard"
+      :description="auth.user?.name ?? ''"
+    />
 
-    <div
-      v-if="loading"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      Loading your dashboard…
-    </div>
+    <VcsCard flush v-if="loading">
+      <div class="p-6">
+        <VcsLoadingState
+          variant="cards"
+          :count="3"
+          label="Loading your dashboard"
+        />
+      </div>
+    </VcsCard>
     <div
       v-else-if="loadError"
-      class="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
-      {{ loadError }}
+      <span>{{ loadError }}</span>
       <button class="ml-2 underline" @click="load">Retry</button>
     </div>
-    <div
-      v-else-if="!me"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      Your account is not linked to a parent profile. Contact an administrator if you believe this is an error.
-    </div>
+    <VcsCard v-else-if="!me">
+      <p class="text-body-sm text-text-secondary">
+        Your account is not linked to a parent profile. Contact an administrator if you believe this is an error.
+      </p>
+    </VcsCard>
     <div v-else class="space-y-6">
       <!-- Profile card -->
-      <section class="bg-white rounded-lg shadow p-6 flex items-center gap-4">
-        <div
-          class="h-16 w-16 rounded-full bg-amber-600 text-white flex items-center justify-center text-xl font-bold"
-        >
-          {{ (me.profile.firstName[0] ?? '') + (me.profile.lastName[0] ?? '') }}
+      <VcsCard>
+        <div class="flex items-center gap-4">
+          <div
+            class="h-16 w-16 shrink-0 rounded-full bg-brand-primary text-text-inverse flex items-center justify-center text-xl font-bold"
+          >
+            {{ (me.profile.firstName[0] ?? '') + (me.profile.lastName[0] ?? '') }}
+          </div>
+          <div class="flex-1">
+            <h2 class="text-xl font-semibold text-text-primary">
+              {{ me.profile.firstName }} {{ me.profile.lastName }}
+            </h2>
+            <p v-if="me.profile.email" class="text-sm text-text-secondary">
+              {{ me.profile.email }}
+            </p>
+            <p v-if="me.profile.phone" class="text-sm text-text-secondary">
+              {{ me.profile.phone }}
+            </p>
+          </div>
+          <div class="text-right">
+            <p class="text-2xl font-bold text-brand-primary">
+              {{ me.children.length }}
+            </p>
+            <p class="text-xs uppercase tracking-wide text-text-muted">
+              Child{{ me.children.length === 1 ? '' : 'ren' }}
+            </p>
+          </div>
         </div>
-        <div class="flex-1">
-          <h2 class="text-xl font-semibold text-gray-900">
-            {{ me.profile.firstName }} {{ me.profile.lastName }}
-          </h2>
-          <p v-if="me.profile.email" class="text-sm text-gray-600">
-            {{ me.profile.email }}
-          </p>
-          <p v-if="me.profile.phone" class="text-sm text-gray-600">
-            {{ me.profile.phone }}
-          </p>
-        </div>
-        <div class="text-right">
-          <p class="text-2xl font-bold text-amber-600">
-            {{ me.children.length }}
-          </p>
-          <p class="text-xs uppercase tracking-wide text-gray-500">
-            Child{{ me.children.length === 1 ? '' : 'ren' }}
-          </p>
-        </div>
-      </section>
+      </VcsCard>
 
       <!-- Fees summary -->
-      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <NuxtLink
-          to="/billing"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-amber-600">
-            {{ me.fees.outstandingInvoiceCount }}
-          </p>
-          <p class="text-sm text-gray-700 mt-1">Outstanding invoices</p>
+      <section class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <NuxtLink to="/billing">
+          <VcsStatCard
+            label="Outstanding invoices"
+            :value="me.fees.outstandingInvoiceCount"
+          />
         </NuxtLink>
-        <NuxtLink
-          to="/billing"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-amber-600">
-            {{ me.fees.overdueInvoiceCount }}
-          </p>
-          <p class="text-sm text-gray-700 mt-1">Overdue</p>
+        <NuxtLink to="/billing">
+          <VcsStatCard
+            label="Overdue"
+            :value="me.fees.overdueInvoiceCount"
+          />
         </NuxtLink>
-        <NuxtLink
-          to="/billing"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-amber-600">
-            {{ formatMoney(me.fees.outstandingBalance) }}
-          </p>
-          <p class="text-sm text-gray-700 mt-1">Total outstanding</p>
+        <NuxtLink to="/billing">
+          <VcsStatCard
+            label="Total outstanding"
+            :value="formatMoney(me.fees.outstandingBalance)"
+          />
         </NuxtLink>
       </section>
 
       <!-- Children -->
-      <section class="bg-white rounded-lg shadow p-6">
-        <h3 class="text-lg font-semibold text-gray-900 mb-4">My Children</h3>
-        <div v-if="!me.children.length" class="text-sm text-gray-500">
+      <VcsCard title="My Children">
+        <div v-if="!me.children.length" class="text-sm text-text-muted">
           No children linked to this account.
         </div>
-        <ul v-else class="divide-y divide-gray-200">
+        <ul v-else class="divide-y divide-border-default">
           <li
             v-for="child in me.children"
             :key="child.studentId"
-            class="py-3 flex items-center justify-between gap-4"
+            class="flex items-center justify-between gap-4 py-3"
           >
             <div>
-              <p class="font-medium text-gray-900">
+              <p class="font-medium text-text-primary">
                 {{ child.firstName }} {{ child.lastName }}
               </p>
-              <p class="text-sm text-gray-600">
+              <p class="text-sm text-text-secondary">
                 {{ child.admissionNumber }}
                 <span v-if="child.currentClassName">
                   · {{ child.currentClassName
@@ -144,42 +138,39 @@ onMounted(load)
             <div class="flex gap-3 text-sm">
               <NuxtLink
                 to="/my-results"
-                class="text-amber-600 hover:underline"
+                class="text-brand-primary hover:underline"
               >
                 Results
               </NuxtLink>
               <NuxtLink
                 to="/attendance"
-                class="text-amber-600 hover:underline"
+                class="text-brand-primary hover:underline"
               >
                 Attendance
               </NuxtLink>
             </div>
           </li>
         </ul>
-      </section>
+      </VcsCard>
 
       <!-- Recent announcements -->
-      <section
+      <VcsCard
         v-if="me.recentAnnouncements.length"
-        class="bg-white rounded-lg shadow p-6"
+        title="Recent Announcements"
       >
-        <h3 class="text-lg font-semibold text-gray-900 mb-4">
-          Recent Announcements
-        </h3>
         <ul class="space-y-3">
           <li
             v-for="ann in me.recentAnnouncements"
             :key="ann.id"
-            class="border-l-4 border-amber-500 pl-3"
+            class="border-l-4 border-brand-primary pl-3"
           >
-            <p class="font-medium text-gray-900">{{ ann.title }}</p>
-            <p class="text-xs text-gray-500">
+            <p class="font-medium text-text-primary">{{ ann.title }}</p>
+            <p class="text-xs text-text-muted">
               {{ ann.authorName ?? 'School' }} · {{ ann.createdAt }}
             </p>
           </li>
         </ul>
-      </section>
+      </VcsCard>
     </div>
   </div>
 </template>

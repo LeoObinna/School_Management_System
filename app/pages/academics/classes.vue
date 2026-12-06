@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { SchoolClass, Subject } from '~/shared/types'
 
-definePageMeta({ permissions: ['classes.view'] })
+definePageMeta({ layout: 'staff', permissions: ['classes.view'] })
 
 const auth = useAuthStore()
 const canManageClasses = computed(() => auth.can('classes.manage'))
@@ -27,7 +27,7 @@ const classModalOpen = ref(false)
 const editingClass = ref<SchoolClass | null>(null)
 const classSaving = ref(false)
 const classFormError = ref<string | null>(null)
-const classForm = reactive({ name: '', level: '', sequence: 0 })
+const classForm = reactive({ name: '', level: '', sequence: '0' })
 
 async function loadClasses() {
   await classPage.load({ perPage: 100, isActive: true })
@@ -36,7 +36,7 @@ async function loadClasses() {
 function openClassCreate() {
   editingClass.value = null
   classFormError.value = null
-  Object.assign(classForm, { name: '', level: '', sequence: classItems.value.length })
+  Object.assign(classForm, { name: '', level: '', sequence: String(classItems.value.length) })
   classModalOpen.value = true
 }
 
@@ -46,7 +46,7 @@ function openClassEdit(klass: SchoolClass) {
   Object.assign(classForm, {
     name: klass.name,
     level: klass.level ?? '',
-    sequence: klass.sequence,
+    sequence: String(klass.sequence),
   })
   classModalOpen.value = true
 }
@@ -155,6 +155,10 @@ const availableSubjects = computed(() => {
   return subjectCatalog.value.filter((s) => !linkedIds.has(s.id))
 })
 
+const subjectOptions = computed(() =>
+  availableSubjects.value.map((s) => ({ label: s.name, value: s.id })),
+)
+
 async function addClassSubject() {
   if (!detail.value || !newSubjectId.value) {
     return
@@ -242,318 +246,281 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">
-        ← Dashboard
-      </NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">
-        Classes, sections &amp; subjects
-      </h1>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Classes, sections &amp; subjects"
+      :description="`${classTotal} class(es)`"
+    >
+      <template v-if="canManageClasses" #actions>
+        <VcsButton @click="openClassCreate">New class</VcsButton>
+      </template>
+    </VcsPageHeader>
 
     <div class="grid gap-6 lg:grid-cols-2">
       <!-- Class list -->
-      <section>
-        <div class="mb-4 flex items-center justify-between">
-          <p class="text-sm text-gray-500">{{ classTotal }} class(es)</p>
-          <button
-            v-if="canManageClasses"
-            type="button"
-            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            @click="openClassCreate"
-          >
-            New class
-          </button>
-        </div>
-
+      <section class="space-y-4">
         <div
           v-if="classesError"
-          class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
         >
-          {{ classesError }}
-          <button type="button" class="ml-2 underline" @click="loadClasses">Retry</button>
+          <span>{{ classesError }}</span>
+          <VcsButton size="sm" variant="ghost" @click="loadClasses">Retry</VcsButton>
         </div>
 
-        <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table class="w-full text-sm">
-            <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                <th class="px-4 py-3">Name</th>
-                <th class="px-4 py-3">Level</th>
-                <th class="px-4 py-3 text-right">#</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-if="classesLoading">
-                <td colspan="3" class="px-4 py-8 text-center text-gray-500">Loading…</td>
-              </tr>
-              <tr v-else-if="classItems.length === 0">
-                <td colspan="3" class="px-4 py-8 text-center text-gray-500">No classes yet.</td>
-              </tr>
-              <tr
-                v-for="klass in classItems"
-                v-else
-                :key="klass.id"
-                class="cursor-pointer hover:bg-indigo-50"
-                :class="klass.id === selectedClassId ? 'bg-indigo-50' : ''"
-                @click="selectClass(klass.id)"
-              >
-                <td class="px-4 py-3 font-medium text-gray-900">{{ klass.name }}</td>
-                <td class="px-4 py-3 uppercase text-gray-500">{{ klass.level || '—' }}</td>
-                <td class="px-4 py-3 text-right text-gray-500">{{ klass.sequence }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <VcsCard v-if="classesLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="3" label="Loading classes" />
+          </div>
+        </VcsCard>
+        <VcsCard v-else-if="classItems.length === 0" flush>
+          <VcsEmptyState title="No classes" description="No class records were found." />
+        </VcsCard>
+        <VcsTable v-else>
+          <template #caption>Classes</template>
+          <template #header>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Level</th>
+              <th scope="col" class="text-right">#</th>
+            </tr>
+          </template>
+          <tr
+            v-for="klass in classItems"
+            :key="klass.id"
+            class="cursor-pointer"
+            :class="klass.id === selectedClassId ? 'bg-brand-primary/10' : ''"
+            @click="selectClass(klass.id)"
+          >
+            <td class="font-medium text-text-primary">{{ klass.name }}</td>
+            <td class="uppercase text-text-secondary">{{ klass.level || '—' }}</td>
+            <td class="text-right text-text-secondary">{{ klass.sequence }}</td>
+          </tr>
+        </VcsTable>
       </section>
 
       <!-- Detail panel -->
-      <section>
-        <div
-          v-if="!detail && !detailLoading"
-          class="flex h-full min-h-[200px] items-center justify-center rounded-lg border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500"
-        >
-          Select a class to manage its sections and offered subjects.
-        </div>
+      <section class="space-y-4">
+        <VcsCard v-if="!detail && !detailLoading" flush>
+          <VcsEmptyState
+            title="Select a class"
+            description="Select a class to manage its sections and offered subjects."
+          />
+        </VcsCard>
+
+        <VcsCard v-else-if="detailLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="3" label="Loading class detail" />
+          </div>
+        </VcsCard>
 
         <div
-          v-else-if="detailLoading"
-          class="rounded-lg border border-gray-200 bg-white p-8 text-center text-sm text-gray-500"
+          v-else-if="detailError"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
         >
-          Loading class detail…
-        </div>
-
-        <div v-else-if="detailError" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {{ detailError }}
+          <span>{{ detailError }}</span>
+          <VcsButton
+            v-if="selectedClassId"
+            size="sm"
+            variant="ghost"
+            @click="selectClass(selectedClassId)"
+          >
+            Retry
+          </VcsButton>
         </div>
 
         <template v-else-if="detail">
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-lg font-semibold text-gray-900">{{ detail.name }}</h2>
-            <div class="flex gap-3">
-              <button
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-h4 text-text-primary">{{ detail.name }}</h2>
+            <div class="flex flex-wrap gap-2">
+              <VcsButton
                 v-if="canManageClasses"
-                type="button"
-                class="text-sm text-indigo-600 hover:underline"
+                size="sm"
+                variant="ghost"
                 @click="openClassEdit(detail)"
-              >Edit class</button>
-              <button
+              >
+                Edit class
+              </VcsButton>
+              <VcsButton
                 v-if="canManageClasses && detail.isActive"
-                type="button"
-                class="text-sm text-red-600 hover:underline"
+                size="sm"
+                variant="danger"
                 @click="deactivateClass(detail)"
-              >Deactivate</button>
+              >
+                Deactivate
+              </VcsButton>
             </div>
           </div>
 
           <!-- Sections -->
-          <div class="mb-6 rounded-lg border border-gray-200 bg-white">
-            <div class="border-b border-gray-100 px-4 py-3">
-              <h3 class="text-sm font-semibold text-gray-900">
-                Sections ({{ detail.sections.length }})
-              </h3>
-            </div>
-            <ul class="divide-y divide-gray-100 text-sm">
-              <li v-if="detail.sections.length === 0" class="px-4 py-4 text-gray-500">
+          <VcsCard :title="`Sections (${detail.sections.length})`">
+            <ul class="divide-y divide-border-default text-body-sm">
+              <li v-if="detail.sections.length === 0" class="px-6 py-4 text-text-muted">
                 No sections yet.
               </li>
               <li
                 v-for="section in detail.sections"
                 :key="section.id"
-                class="flex items-center justify-between px-4 py-3"
+                class="flex items-center justify-between gap-3 px-6 py-3"
               >
                 <div>
-                  <p class="font-medium text-gray-900">{{ section.name }}</p>
-                  <p class="text-xs text-gray-500">
+                  <p class="font-medium text-text-primary">{{ section.name }}</p>
+                  <p class="text-caption text-text-muted">
                     Capacity {{ section.capacity ?? '—' }} · Room {{ section.room || '—' }}
                   </p>
                 </div>
-                <button
+                <VcsButton
                   v-if="canManageSections"
-                  type="button"
-                  class="text-xs text-red-600 hover:underline"
+                  size="sm"
+                  variant="danger"
                   @click="deactivateSection(section.id, section.name)"
-                >Deactivate</button>
+                >
+                  Deactivate
+                </VcsButton>
               </li>
             </ul>
-            <form
-              v-if="canManageSections"
-              class="flex flex-wrap items-end gap-2 border-t border-gray-100 px-4 py-3"
-              @submit.prevent="addSection"
-            >
-              <div>
-                <label class="block text-xs text-gray-500">Name</label>
-                <input
+            <template v-if="canManageSections" #footer>
+              <form
+                class="grid grid-cols-1 items-end gap-3 sm:grid-cols-4"
+                @submit.prevent="addSection"
+              >
+                <VcsInput
                   v-model="newSection.name"
+                  label="Name"
                   required
-                  maxlength="100"
+                  :maxlength="100"
                   placeholder="A"
-                  class="w-24 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
                 />
-              </div>
-              <div>
-                <label class="block text-xs text-gray-500">Capacity</label>
-                <input
+                <VcsInput
                   v-model="newSection.capacity"
+                  label="Capacity"
                   type="number"
-                  min="1"
-                  class="w-24 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  :min="1"
                 />
-              </div>
-              <div>
-                <label class="block text-xs text-gray-500">Room</label>
-                <input
+                <VcsInput
                   v-model="newSection.room"
-                  maxlength="50"
-                  class="w-28 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  label="Room"
+                  :maxlength="50"
                 />
-              </div>
-              <button
-                type="submit"
-                class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
-              >Add</button>
-            </form>
-          </div>
+                <VcsButton type="submit">Add</VcsButton>
+              </form>
+            </template>
+          </VcsCard>
 
           <!-- Subjects offered -->
-          <div class="rounded-lg border border-gray-200 bg-white">
-            <div class="border-b border-gray-100 px-4 py-3">
-              <h3 class="text-sm font-semibold text-gray-900">
-                Subjects offered ({{ detail.subjects.length }})
-              </h3>
+          <VcsCard :title="`Subjects offered (${detail.subjects.length})`">
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-left text-body-sm">
+                <thead>
+                  <tr class="border-b border-border-default text-caption font-semibold uppercase tracking-wide text-text-secondary">
+                    <th class="px-4 py-2">Subject</th>
+                    <th class="px-4 py-2">Compulsory</th>
+                    <th class="px-4 py-2">Max score</th>
+                    <th v-if="canManageClassSubjects" class="px-4 py-2"></th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-default">
+                  <tr v-if="detail.subjects.length === 0">
+                    <td :colspan="canManageClassSubjects ? 4 : 3" class="px-4 py-4 text-text-muted">
+                      No subjects linked yet.
+                    </td>
+                  </tr>
+                  <tr v-for="row in detail.subjects" :key="row.subjectId">
+                    <td class="px-4 py-2">
+                      <p class="font-medium text-text-primary">{{ row.subject.name }}</p>
+                      <p class="text-caption text-text-muted">{{ row.subject.code || '—' }}</p>
+                    </td>
+                    <td class="px-4 py-2">
+                      <input
+                        type="checkbox"
+                        class="h-4 w-4 accent-brand-primary"
+                        :checked="row.isCompulsory"
+                        :disabled="!canManageClassSubjects"
+                        @change="toggleCompulsory(row, ($event.target as HTMLInputElement).checked)"
+                      />
+                    </td>
+                    <td class="px-4 py-2">
+                      <input
+                        :value="row.maxScore ?? ''"
+                        type="number"
+                        min="1"
+                        :disabled="!canManageClassSubjects"
+                        class="w-24 rounded-md border border-border-strong bg-surface px-2 py-1 text-body-sm text-text-primary disabled:bg-surface-subtle"
+                        @change="saveMaxScore(row, ($event.target as HTMLInputElement).value)"
+                      />
+                    </td>
+                    <td v-if="canManageClassSubjects" class="px-4 py-2 text-right">
+                      <VcsButton
+                        size="sm"
+                        variant="danger"
+                        @click="removeClassSubject(row)"
+                      >
+                        Remove
+                      </VcsButton>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <table class="w-full text-sm">
-              <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th class="px-4 py-2">Subject</th>
-                  <th class="px-4 py-2">Compulsory</th>
-                  <th class="px-4 py-2">Max score</th>
-                  <th v-if="canManageClassSubjects" class="px-4 py-2"></th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100">
-                <tr v-if="detail.subjects.length === 0">
-                  <td :colspan="canManageClassSubjects ? 4 : 3" class="px-4 py-4 text-gray-500">
-                    No subjects linked yet.
-                  </td>
-                </tr>
-                <tr v-for="row in detail.subjects" :key="row.subjectId">
-                  <td class="px-4 py-2">
-                    <p class="font-medium text-gray-900">{{ row.subject.name }}</p>
-                    <p class="text-xs text-gray-500">{{ row.subject.code || '—' }}</p>
-                  </td>
-                  <td class="px-4 py-2">
-                    <input
-                      type="checkbox"
-                      class="rounded"
-                      :checked="row.isCompulsory"
-                      :disabled="!canManageClassSubjects"
-                      @change="toggleCompulsory(row, ($event.target as HTMLInputElement).checked)"
-                    />
-                  </td>
-                  <td class="px-4 py-2">
-                    <input
-                      :value="row.maxScore ?? ''"
-                      type="number"
-                      min="1"
-                      :disabled="!canManageClassSubjects"
-                      class="w-24 rounded-md border border-gray-300 px-2 py-1 text-sm disabled:bg-gray-50"
-                      @change="saveMaxScore(row, ($event.target as HTMLInputElement).value)"
-                    />
-                  </td>
-                  <td v-if="canManageClassSubjects" class="px-4 py-2 text-right">
-                    <button
-                      type="button"
-                      class="text-xs text-red-600 hover:underline"
-                      @click="removeClassSubject(row)"
-                    >Remove</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <form
-              v-if="canManageClassSubjects"
-              class="flex items-end gap-2 border-t border-gray-100 px-4 py-3"
-              @submit.prevent="addClassSubject"
-            >
-              <div class="flex-1">
-                <label class="block text-xs text-gray-500">Add subject</label>
-                <select
-                  v-model="newSubjectId"
-                  class="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                >
-                  <option value="" disabled>Select a subject</option>
-                  <option v-for="subject in availableSubjects" :key="subject.id" :value="subject.id">
-                    {{ subject.name }}
-                  </option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                :disabled="!newSubjectId"
-                class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-              >Add</button>
-            </form>
-          </div>
+            <template v-if="canManageClassSubjects" #footer>
+              <form
+                class="flex flex-wrap items-end gap-3"
+                @submit.prevent="addClassSubject"
+              >
+                <div class="flex-1">
+                  <VcsSelect
+                    v-model="newSubjectId"
+                    label="Add subject"
+                    :options="subjectOptions"
+                    placeholder="Select a subject"
+                  />
+                </div>
+                <VcsButton type="submit" :disabled="!newSubjectId">Add</VcsButton>
+              </form>
+            </template>
+          </VcsCard>
         </template>
       </section>
     </div>
 
     <!-- Class modal -->
-    <UiBaseModal
+    <VcsModal
       :open="classModalOpen"
       :title="editingClass ? 'Edit class' : 'New class'"
+      size="md"
       @close="classModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitClass">
-        <div v-if="classFormError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p v-if="classFormError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ classFormError }}
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Name</label>
-          <input
-            v-model="classForm.name"
-            required
-            maxlength="100"
-            placeholder="JSS 1"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        </p>
+        <VcsInput
+          v-model="classForm.name"
+          label="Name"
+          required
+          :maxlength="100"
+          placeholder="JSS 1"
+        />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput
+            v-model="classForm.level"
+            label="Level"
+            :maxlength="50"
+            placeholder="jss"
           />
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Level</label>
-            <input
-              v-model="classForm.level"
-              maxlength="50"
-              placeholder="jss"
-              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Sequence</label>
-            <input
-              v-model.number="classForm.sequence"
-              type="number"
-              min="0"
-              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
+          <VcsInput
+            v-model="classForm.sequence"
+            label="Sequence"
+            type="number"
+            :min="0"
+          />
         </div>
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="classModalOpen = false"
-        >Cancel</button>
-        <button
-          type="button"
-          :disabled="classSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="submitClass"
-        >{{ classSaving ? 'Saving…' : 'Save' }}</button>
+        <VcsButton variant="secondary" @click="classModalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="classSaving" @click="submitClass">
+          {{ classSaving ? 'Saving…' : 'Save' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

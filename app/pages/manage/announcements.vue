@@ -8,7 +8,7 @@ import type {
   Audience,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['announcements.view'] })
+definePageMeta({ layout: 'staff', permissions: ['announcements.view'] })
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('announcements.create'))
@@ -40,13 +40,6 @@ const STATUS_LABELS: Record<AnnouncementStatus, string> = {
   scheduled: 'Scheduled',
   published: 'Published',
   archived: 'Archived',
-}
-
-const STATUS_BADGES: Record<AnnouncementStatus, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  scheduled: 'bg-blue-100 text-blue-700',
-  published: 'bg-green-100 text-green-700',
-  archived: 'bg-yellow-100 text-yellow-700',
 }
 
 const AUDIENCE_LABELS: Record<Audience, string> = {
@@ -224,276 +217,233 @@ async function deleteAnnouncement(row: AnnouncementListItem) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Announcements</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Broadcast updates to staff, teachers, students and parents.
-        </p>
-      </div>
-      <button
-        v-if="canCreate"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New announcement
-      </button>
-    </div>
+    <VcsPageHeader
+      title="Announcements"
+      description="Broadcast updates to staff, teachers, students and parents."
+    >
+      <template v-if="canCreate" #actions>
+        <VcsButton @click="openCreate">New announcement</VcsButton>
+      </template>
+    </VcsPageHeader>
 
     <p
       v-if="notice"
-      class="rounded-md bg-green-50 p-3 text-sm text-green-800"
+      class="rounded-md bg-success/10 p-3 text-body-sm text-success"
       @click="notice = null"
     >
       {{ notice }}
     </p>
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
     <!-- Filters -->
-    <form class="flex flex-wrap gap-3" @submit.prevent="applyFilters">
-      <input
+    <form class="flex flex-wrap items-end gap-3" @submit.prevent="applyFilters">
+      <VcsInput
         v-model="filters.search"
+        label="Search"
         type="search"
         placeholder="Search title, body, author…"
-        class="w-72 rounded-md border border-gray-300 px-3 py-2 text-sm"
+        class="w-full sm:w-72"
       />
-      <select
+      <VcsSelect
         v-model="filters.status"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
-      >
-        <option value="">All statuses</option>
-        <option
-          v-for="(label, key) in STATUS_LABELS"
-          :key="key"
-          :value="key"
-        >
-          {{ label }}
-        </option>
-      </select>
-      <select
+        label="Status"
+        :options="[
+          { label: 'All statuses', value: '' },
+          ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value })),
+        ]"
+        class="w-full sm:w-48"
+      />
+      <VcsSelect
         v-model="filters.audience"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
-      >
-        <option value="">All audiences</option>
-        <option
-          v-for="(label, key) in AUDIENCE_LABELS"
-          :key="key"
-          :value="key"
-        >
-          {{ label }}
-        </option>
-      </select>
-      <button
-        type="submit"
-        class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-      >
-        Search
-      </button>
+        label="Audience"
+        :options="[
+          { label: 'All audiences', value: '' },
+          ...Object.entries(AUDIENCE_LABELS).map(([value, label]) => ({ label, value })),
+        ]"
+        class="w-full sm:w-48"
+      />
+      <VcsButton type="submit" variant="secondary">Search</VcsButton>
     </form>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading announcements" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="announcements.length === 0" flush>
+      <VcsEmptyState title="No announcements found." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Announcements</template>
+      <template #header>
+        <tr>
+          <th scope="col">Title</th>
+          <th scope="col">Audience</th>
+          <th scope="col">Status</th>
+          <th scope="col">Author</th>
+          <th scope="col">Published</th>
+          <th scope="col">Created</th>
+          <th scope="col" class="text-right"><span class="sr-only">Actions</span></th>
+        </tr>
+      </template>
+      <tr v-for="a in announcements" :key="a.id">
+        <td>
+          <p class="font-medium text-text-primary">{{ a.title }}</p>
+          <p v-if="a.body" class="mt-0.5 line-clamp-1 text-caption text-text-muted">
+            {{ a.body }}
+          </p>
+        </td>
+        <td class="whitespace-nowrap text-text-secondary">
+          {{ AUDIENCE_LABELS[a.audience] }}
+        </td>
+        <td>
+          <VcsStatusBadge :status="a.status" />
+        </td>
+        <td class="whitespace-nowrap text-text-secondary">
+          {{ a.authorName ?? '—' }}
+        </td>
+        <td class="whitespace-nowrap text-caption text-text-secondary">
+          <template v-if="a.status === 'scheduled' && a.scheduledFor">
+            <span class="text-brand-primary">⏳ {{ fmtDate(a.scheduledFor) }}</span>
+          </template>
+          <template v-else>{{ fmtDate(a.publishedAt) }}</template>
+        </td>
+        <td class="whitespace-nowrap text-caption text-text-secondary">
+          {{ fmtDate(a.createdAt) }}
+        </td>
+        <td class="text-right">
+          <div class="flex flex-wrap justify-end gap-2">
+            <VcsButton
+              v-if="canPublish && (a.status === 'draft' || a.status === 'scheduled')"
+              size="sm"
+              variant="ghost"
+              @click="publishAnnouncement(a)"
+            >
+              Publish
+            </VcsButton>
+            <VcsButton
+              v-if="canPublish && a.status === 'published'"
+              size="sm"
+              variant="ghost"
+              @click="archiveAnnouncement(a)"
+            >
+              Archive
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate && (a.status === 'draft' || a.status === 'scheduled')"
+              size="sm"
+              variant="ghost"
+              @click="openEdit(a)"
+            >
+              Edit
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate && a.status === 'draft'"
+              size="sm"
+              variant="danger"
+              @click="deleteAnnouncement(a)"
+            >
+              Delete
+            </VcsButton>
+          </div>
+        </td>
+      </tr>
+    </VcsTable>
+
     <div
-      v-else-if="announcements.length === 0"
-      class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500"
+      v-if="total > 0"
+      class="flex flex-wrap items-center justify-between gap-3 text-body-sm text-text-secondary"
     >
-      No announcements found.
-    </div>
-
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3 font-medium">Title</th>
-            <th class="px-4 py-3 font-medium">Audience</th>
-            <th class="px-4 py-3 font-medium">Status</th>
-            <th class="px-4 py-3 font-medium">Author</th>
-            <th class="px-4 py-3 font-medium">Published</th>
-            <th class="px-4 py-3 font-medium">Created</th>
-            <th class="px-4 py-3" />
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="a in announcements"
-            :key="a.id"
-            class="hover:bg-gray-50"
-          >
-            <td class="px-4 py-3">
-              <p class="font-medium text-gray-900">{{ a.title }}</p>
-              <p v-if="a.body" class="mt-0.5 line-clamp-1 text-xs text-gray-400">
-                {{ a.body }}
-              </p>
-            </td>
-            <td class="whitespace-nowrap px-4 py-3 text-gray-600">
-              {{ AUDIENCE_LABELS[a.audience] }}
-            </td>
-            <td class="px-4 py-3">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_BADGES[a.status]"
-              >
-                {{ STATUS_LABELS[a.status] }}
-              </span>
-            </td>
-            <td class="whitespace-nowrap px-4 py-3 text-gray-600">
-              {{ a.authorName ?? '—' }}
-            </td>
-            <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-500">
-              <template v-if="a.status === 'scheduled' && a.scheduledFor">
-                <span class="text-blue-700">⏳ {{ fmtDate(a.scheduledFor) }}</span>
-              </template>
-              <template v-else>{{ fmtDate(a.publishedAt) }}</template>
-            </td>
-            <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-500">
-              {{ fmtDate(a.createdAt) }}
-            </td>
-            <td class="px-4 py-3 text-right">
-              <div class="flex flex-wrap justify-end gap-3 text-xs">
-                <button
-                  v-if="canPublish && (a.status === 'draft' || a.status === 'scheduled')"
-                  class="font-medium text-green-700 hover:underline"
-                  @click="publishAnnouncement(a)"
-                >
-                  Publish
-                </button>
-                <button
-                  v-if="canPublish && a.status === 'published'"
-                  class="font-medium text-yellow-700 hover:underline"
-                  @click="archiveAnnouncement(a)"
-                >
-                  Archive
-                </button>
-                <button
-                  v-if="canUpdate && (a.status === 'draft' || a.status === 'scheduled')"
-                  class="text-gray-600 hover:underline"
-                  @click="openEdit(a)"
-                >
-                  Edit
-                </button>
-                <button
-                  v-if="canUpdate && a.status === 'draft'"
-                  class="text-red-700 hover:underline"
-                  @click="deleteAnnouncement(a)"
-                >
-                  Delete
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div v-if="total > 0" class="flex items-center justify-between text-sm text-gray-600">
       <span>{{ total }} announcement(s) · page {{ page }} of {{ lastPage }}</span>
       <div class="flex gap-2">
-        <button
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page <= 1"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page--; void loadAll()"
         >
           Previous
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page >= lastPage"
-          class="rounded-md border border-gray-300 px-3 py-1.5 disabled:opacity-50"
           @click="page++; void loadAll()"
         >
           Next
-        </button>
+        </VcsButton>
       </div>
     </div>
 
     <!-- Create / edit announcement -->
-    <UiBaseModal
+    <VcsModal
       :open="formModalOpen"
       :title="editingId ? 'Edit announcement' : 'New announcement'"
-      wide
+      size="lg"
       @close="formModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitForm">
-        <p v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</p>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Title *</span>
-          <input
-            v-model="form.title"
-            required
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-          />
-        </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Body</span>
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ formError }}
+        </p>
+        <VcsInput
+          v-model="form.title"
+          label="Title"
+          required
+          :maxlength="255"
+        />
+        <div class="space-y-1.5">
+          <label
+            for="announcement-body"
+            class="block text-body-sm font-semibold text-text-primary"
+          >
+            Body
+          </label>
           <textarea
+            id="announcement-body"
             v-model="form.body"
             rows="6"
             maxlength="20000"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
           />
-        </label>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Audience</span>
-            <select
-              v-model="form.audience"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            >
-              <option
-                v-for="(label, key) in AUDIENCE_LABELS"
-                :key="key"
-                :value="key"
-              >
-                {{ label }}
-              </option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Status</span>
-            <select
-              v-model="form.status"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            >
-              <option
-                v-for="(label, key) in STATUS_LABELS"
-                :key="key"
-                :value="key"
-              >
-                {{ label }}
-              </option>
-            </select>
-          </label>
         </div>
-        <label v-if="form.status === 'scheduled'" class="block text-sm">
-          <span class="block font-medium text-gray-700">Publish at (local time) *</span>
-          <input
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.audience"
+            label="Audience"
+            :options="
+              Object.entries(AUDIENCE_LABELS).map(([value, label]) => ({ label, value }))
+            "
+          />
+          <VcsSelect
+            v-model="form.status"
+            label="Status"
+            :options="
+              Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value }))
+            "
+          />
+        </div>
+        <div v-if="form.status === 'scheduled'" class="space-y-1.5">
+          <VcsInput
             v-model="form.scheduledFor"
+            label="Publish at (local time)"
             type="datetime-local"
             required
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 sm:w-72"
+            class="sm:w-72"
           />
-          <span class="mt-1 block text-xs text-gray-500">
+          <p class="text-caption text-text-muted">
             Published automatically by the 5-minute scheduled job at/after this time.
-          </span>
-        </label>
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-            @click="formModalOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            :disabled="formSaving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {{ formSaving ? 'Saving…' : 'Save announcement' }}
-          </button>
+          </p>
         </div>
       </form>
-    </UiBaseModal>
+      <template #footer>
+        <VcsButton variant="secondary" @click="formModalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="formSaving" @click="submitForm">
+          {{ formSaving ? 'Saving…' : 'Save announcement' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

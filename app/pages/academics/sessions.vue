@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { AcademicSession, Term } from '~/shared/types'
 
-definePageMeta({ permissions: ['academic_sessions.view'] })
+definePageMeta({ layout: 'staff', permissions: ['academic_sessions.view'] })
 
 const auth = useAuthStore()
 const canManageSessions = computed(() => auth.can('academic_sessions.manage'))
@@ -122,11 +122,19 @@ const termFormError = ref<string | null>(null)
 const termForm = reactive({
   sessionId: '',
   name: '',
-  sequence: 1,
+  sequence: '1',
   startDate: '',
   endDate: '',
   isCurrent: false,
 })
+
+const termSessionFilterOptions = computed(() => [
+  { label: 'All sessions', value: '' },
+  ...sessionsItems.value.map((s) => ({ label: s.name, value: s.id })),
+])
+const termFormSessionOptions = computed(() =>
+  sessionsItems.value.map((s) => ({ label: s.name, value: s.id })),
+)
 
 async function loadTerms() {
   await termPage.load({
@@ -152,7 +160,7 @@ function openTermCreate() {
   Object.assign(termForm, {
     sessionId: termSessionFilter.value || currentSession?.id || '',
     name: '',
-    sequence: termsItems.value.length + 1,
+    sequence: String(termsItems.value.length + 1),
     startDate: '',
     endDate: '',
     isCurrent: false,
@@ -166,7 +174,7 @@ function openTermEdit(term: Term) {
   Object.assign(termForm, {
     sessionId: term.sessionId,
     name: term.name,
-    sequence: term.sequence,
+    sequence: String(term.sequence),
     startDate: term.startDate ?? '',
     endDate: term.endDate ?? '',
     isCurrent: term.isCurrent,
@@ -229,29 +237,33 @@ onMounted(loadSessions)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">
-        ← Dashboard
-      </NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">
-        Sessions &amp; terms
-      </h1>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Sessions &amp; terms"
+      description="Manage academic sessions and their terms."
+    />
 
-    <div class="mb-6 inline-flex rounded-lg border border-gray-200 bg-white p-1">
+    <div class="inline-flex rounded-lg border border-border-strong bg-surface p-1">
       <button
         type="button"
-        class="rounded-md px-4 py-1.5 text-sm font-medium"
-        :class="tab === 'sessions' ? 'bg-indigo-600 text-white' : 'text-gray-600'"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          tab === 'sessions'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="tab = 'sessions'"
       >
         Academic sessions
       </button>
       <button
         type="button"
-        class="rounded-md px-4 py-1.5 text-sm font-medium"
-        :class="tab === 'terms' ? 'bg-indigo-600 text-white' : 'text-gray-600'"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          tab === 'terms'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="tab = 'terms'"
       >
         Terms
@@ -259,288 +271,260 @@ onMounted(loadSessions)
     </div>
 
     <!-- Sessions tab -->
-    <section v-if="tab === 'sessions'">
-      <div class="mb-4 flex items-center justify-between">
-        <p class="text-sm text-gray-500">{{ sessionsTotal }} session(s)</p>
-        <button
-          v-if="canManageSessions"
-          type="button"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          @click="openSessionCreate"
-        >
+    <section v-if="tab === 'sessions'" class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-body-sm text-text-secondary">{{ sessionsTotal }} session(s)</p>
+        <VcsButton v-if="canManageSessions" @click="openSessionCreate">
           New session
-        </button>
+        </VcsButton>
       </div>
 
       <div
         v-if="sessionsError"
-        class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
       >
-        {{ sessionsError }}
-        <button type="button" class="ml-2 underline" @click="loadSessions">Retry</button>
+        <span>{{ sessionsError }}</span>
+        <VcsButton size="sm" variant="ghost" @click="loadSessions">Retry</VcsButton>
       </div>
 
-      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-        <table class="w-full text-sm">
-          <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th class="px-4 py-3">Name</th>
-              <th class="px-4 py-3">Start</th>
-              <th class="px-4 py-3">End</th>
-              <th class="px-4 py-3">Current</th>
-              <th class="px-4 py-3">Status</th>
-              <th v-if="canManageSessions" class="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-if="sessionsLoading">
-              <td colspan="6" class="px-4 py-8 text-center text-gray-500">Loading…</td>
-            </tr>
-            <tr v-else-if="sessionsItems.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-gray-500">
-                No academic sessions yet.
-              </td>
-            </tr>
-            <tr v-for="session in sessionsItems" v-else :key="session.id">
-              <td class="px-4 py-3 font-medium text-gray-900">{{ session.name }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ session.startDate || '—' }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ session.endDate || '—' }}</td>
-              <td class="px-4 py-3">
-                <span
-                  v-if="session.isCurrent"
-                  class="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700"
-                >Current</span>
-              </td>
-              <td class="px-4 py-3">
-                <span
-                  class="rounded-full px-2 py-0.5 text-xs font-medium"
-                  :class="session.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
-                >{{ session.isActive ? 'Active' : 'Inactive' }}</span>
-              </td>
-              <td v-if="canManageSessions" class="px-4 py-3 text-right">
-                <button
-                  v-if="!session.isCurrent && session.isActive"
-                  type="button"
-                  class="mr-3 text-indigo-600 hover:underline"
-                  @click="makeSessionCurrent(session)"
-                >Make current</button>
-                <button
-                  type="button"
-                  class="mr-3 text-indigo-600 hover:underline"
-                  @click="openSessionEdit(session)"
-                >Edit</button>
-                <button
-                  v-if="session.isActive"
-                  type="button"
-                  class="text-red-600 hover:underline"
-                  @click="deactivateSession(session)"
-                >Deactivate</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <VcsCard v-if="sessionsLoading" flush>
+        <div class="p-6">
+          <VcsLoadingState variant="rows" :count="3" label="Loading sessions" />
+        </div>
+      </VcsCard>
+      <VcsCard v-else-if="sessionsItems.length === 0" flush>
+        <VcsEmptyState
+          title="No academic sessions yet"
+          description="Create the first academic session to get started."
+        />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #caption>Academic sessions</template>
+        <template #header>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Start</th>
+            <th scope="col">End</th>
+            <th scope="col">Current</th>
+            <th scope="col">Status</th>
+            <th v-if="canManageSessions" scope="col" class="text-right">Actions</th>
+          </tr>
+        </template>
+        <tr v-for="session in sessionsItems" :key="session.id">
+          <td class="font-medium text-text-primary">{{ session.name }}</td>
+          <td class="text-text-secondary">{{ session.startDate || '—' }}</td>
+          <td class="text-text-secondary">{{ session.endDate || '—' }}</td>
+          <td>
+            <VcsBadge v-if="session.isCurrent" tone="info">Current</VcsBadge>
+          </td>
+          <td>
+            <VcsStatusBadge :status="session.isActive ? 'active' : 'inactive'" />
+          </td>
+          <td v-if="canManageSessions" class="text-right">
+            <div class="flex flex-wrap justify-end gap-2">
+              <VcsButton
+                v-if="!session.isCurrent && session.isActive"
+                size="sm"
+                variant="ghost"
+                @click="makeSessionCurrent(session)"
+              >
+                Make current
+              </VcsButton>
+              <VcsButton size="sm" variant="ghost" @click="openSessionEdit(session)">
+                Edit
+              </VcsButton>
+              <VcsButton
+                v-if="session.isActive"
+                size="sm"
+                variant="danger"
+                @click="deactivateSession(session)"
+              >
+                Deactivate
+              </VcsButton>
+            </div>
+          </td>
+        </tr>
+      </VcsTable>
     </section>
 
     <!-- Terms tab -->
-    <section v-else>
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <select
+    <section v-else class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <VcsSelect
           v-model="termSessionFilter"
-          class="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+          label="Session"
+          :options="termSessionFilterOptions"
+          class="max-w-xs"
           @change="loadTerms"
-        >
-          <option value="">All sessions</option>
-          <option v-for="session in sessionsItems" :key="session.id" :value="session.id">
-            {{ session.name }}
-          </option>
-        </select>
-        <button
-          v-if="canManageTerms"
-          type="button"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          @click="openTermCreate"
-        >
-          New term
-        </button>
+        />
+        <VcsButton v-if="canManageTerms" @click="openTermCreate">New term</VcsButton>
       </div>
 
       <div
         v-if="termsError"
-        class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
       >
-        {{ termsError }}
-        <button type="button" class="ml-2 underline" @click="loadTerms">Retry</button>
+        <span>{{ termsError }}</span>
+        <VcsButton size="sm" variant="ghost" @click="loadTerms">Retry</VcsButton>
       </div>
 
-      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-        <table class="w-full text-sm">
-          <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th class="px-4 py-3">#</th>
-              <th class="px-4 py-3">Name</th>
-              <th class="px-4 py-3">Session</th>
-              <th class="px-4 py-3">Start</th>
-              <th class="px-4 py-3">End</th>
-              <th class="px-4 py-3">Current</th>
-              <th v-if="canManageTerms" class="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-if="termsLoading">
-              <td colspan="7" class="px-4 py-8 text-center text-gray-500">Loading…</td>
-            </tr>
-            <tr v-else-if="termsItems.length === 0">
-              <td colspan="7" class="px-4 py-8 text-center text-gray-500">No terms yet.</td>
-            </tr>
-            <tr v-for="term in termsItems" v-else :key="term.id">
-              <td class="px-4 py-3 text-gray-600">{{ term.sequence }}</td>
-              <td class="px-4 py-3 font-medium text-gray-900">{{ term.name }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ sessionName(term.sessionId) }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ term.startDate || '—' }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ term.endDate || '—' }}</td>
-              <td class="px-4 py-3">
-                <span
-                  v-if="term.isCurrent"
-                  class="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700"
-                >Current</span>
-              </td>
-              <td v-if="canManageTerms" class="px-4 py-3 text-right">
-                <button
-                  v-if="!term.isCurrent"
-                  type="button"
-                  class="mr-3 text-indigo-600 hover:underline"
-                  @click="makeTermCurrent(term)"
-                >Make current</button>
-                <button
-                  type="button"
-                  class="mr-3 text-indigo-600 hover:underline"
-                  @click="openTermEdit(term)"
-                >Edit</button>
-                <button
-                  v-if="term.isActive"
-                  type="button"
-                  class="text-red-600 hover:underline"
-                  @click="deactivateTerm(term)"
-                >Deactivate</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <VcsCard v-if="termsLoading" flush>
+        <div class="p-6">
+          <VcsLoadingState variant="rows" :count="3" label="Loading terms" />
+        </div>
+      </VcsCard>
+      <VcsCard v-else-if="termsItems.length === 0" flush>
+        <VcsEmptyState title="No terms yet" description="No terms match this filter." />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #caption>Terms</template>
+        <template #header>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col">Name</th>
+            <th scope="col">Session</th>
+            <th scope="col">Start</th>
+            <th scope="col">End</th>
+            <th scope="col">Current</th>
+            <th v-if="canManageTerms" scope="col" class="text-right">Actions</th>
+          </tr>
+        </template>
+        <tr v-for="term in termsItems" :key="term.id">
+          <td class="text-text-secondary">{{ term.sequence }}</td>
+          <td class="font-medium text-text-primary">{{ term.name }}</td>
+          <td class="text-text-secondary">{{ sessionName(term.sessionId) }}</td>
+          <td class="text-text-secondary">{{ term.startDate || '—' }}</td>
+          <td class="text-text-secondary">{{ term.endDate || '—' }}</td>
+          <td>
+            <VcsBadge v-if="term.isCurrent" tone="info">Current</VcsBadge>
+          </td>
+          <td v-if="canManageTerms" class="text-right">
+            <div class="flex flex-wrap justify-end gap-2">
+              <VcsButton
+                v-if="!term.isCurrent"
+                size="sm"
+                variant="ghost"
+                @click="makeTermCurrent(term)"
+              >
+                Make current
+              </VcsButton>
+              <VcsButton size="sm" variant="ghost" @click="openTermEdit(term)">
+                Edit
+              </VcsButton>
+              <VcsButton
+                v-if="term.isActive"
+                size="sm"
+                variant="danger"
+                @click="deactivateTerm(term)"
+              >
+                Deactivate
+              </VcsButton>
+            </div>
+          </td>
+        </tr>
+      </VcsTable>
     </section>
 
     <!-- Session modal -->
-    <UiBaseModal
+    <VcsModal
       :open="sessionModalOpen"
       :title="editingSession ? 'Edit session' : 'New session'"
       @close="sessionModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitSession">
-        <div v-if="sessionFormError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p
+          v-if="sessionFormError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
           {{ sessionFormError }}
+        </p>
+        <VcsInput
+          v-model="sessionForm.name"
+          label="Name"
+          required
+          :maxlength="100"
+          placeholder="2026/2027"
+        />
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput v-model="sessionForm.startDate" label="Start date" type="date" />
+          <VcsInput v-model="sessionForm.endDate" label="End date" type="date" />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Name</label>
+        <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
           <input
-            v-model="sessionForm.name"
-            required
-            maxlength="100"
-            placeholder="2026/2027"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Start date</label>
-            <input v-model="sessionForm.startDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">End date</label>
-            <input v-model="sessionForm.endDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-        </div>
-        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="sessionForm.isCurrent" type="checkbox" class="rounded" />
+            v-model="sessionForm.isCurrent"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+          >
           Set as current session
         </label>
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="sessionModalOpen = false"
-        >Cancel</button>
-        <button
-          type="button"
-          :disabled="sessionSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="submitSession"
-        >{{ sessionSaving ? 'Saving…' : 'Save' }}</button>
+        <VcsButton variant="secondary" @click="sessionModalOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :loading="sessionSaving" @click="submitSession">
+          {{ sessionSaving ? 'Saving…' : 'Save' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Term modal -->
-    <UiBaseModal
+    <VcsModal
       :open="termModalOpen"
       :title="editingTerm ? 'Edit term' : 'New term'"
       @close="termModalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitTerm">
-        <div v-if="termFormError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p
+          v-if="termFormError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
           {{ termFormError }}
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Session</label>
-          <select
-            v-model="termForm.sessionId"
+        </p>
+        <VcsSelect
+          v-model="termForm.sessionId"
+          label="Session"
+          :options="termFormSessionOptions"
+          placeholder="Select a session"
+          required
+        />
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput
+            v-model="termForm.name"
+            label="Name"
             required
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+            :maxlength="100"
+            placeholder="First Term"
+          />
+          <VcsInput
+            v-model="termForm.sequence"
+            label="Sequence"
+            type="number"
+            :min="1"
+            required
+          />
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput v-model="termForm.startDate" label="Start date" type="date" />
+          <VcsInput v-model="termForm.endDate" label="End date" type="date" />
+        </div>
+        <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+          <input
+            v-model="termForm.isCurrent"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
           >
-            <option value="" disabled>Select a session</option>
-            <option v-for="session in sessionsItems" :key="session.id" :value="session.id">
-              {{ session.name }}
-            </option>
-          </select>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Name</label>
-            <input v-model="termForm.name" required maxlength="100" placeholder="First Term" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Sequence</label>
-            <input v-model.number="termForm.sequence" type="number" min="1" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Start date</label>
-            <input v-model="termForm.startDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">End date</label>
-            <input v-model="termForm.endDate" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-        </div>
-        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="termForm.isCurrent" type="checkbox" class="rounded" />
           Set as current term in this session
         </label>
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="termModalOpen = false"
-        >Cancel</button>
-        <button
-          type="button"
-          :disabled="termSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="submitTerm"
-        >{{ termSaving ? 'Saving…' : 'Save' }}</button>
+        <VcsButton variant="secondary" @click="termModalOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :loading="termSaving" @click="submitTerm">
+          {{ termSaving ? 'Saving…' : 'Save' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

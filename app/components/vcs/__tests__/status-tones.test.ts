@@ -15,9 +15,18 @@ describe('normalizeStatus', () => {
 
 describe('statusTone', () => {
   it('maps positive statuses to success', () => {
-    for (const status of ['Active', 'approved', 'PAID', 'published', 'Present']) {
+    for (const status of ['Active', 'approved', 'PAID', 'published', 'Present', 'Open']) {
       expect(statusTone(status)).toBe('success')
     }
+  })
+
+  it('maps exam and publication statuses', () => {
+    expect(statusTone('open')).toBe('success')
+    expect(statusTone('approved')).toBe('success')
+    expect(statusTone('published')).toBe('success')
+    expect(statusTone('submitted')).toBe('warning')
+    expect(statusTone('draft')).toBe('warning')
+    expect(statusTone('closed')).toBe('neutral')
   })
 
   it('maps attention statuses to warning', () => {
@@ -37,6 +46,23 @@ describe('statusTone', () => {
     expect(statusTone('excused')).toBe('info')
     expect(statusTone('archived')).toBe('neutral')
     expect(statusTone('read')).toBe('neutral')
+  })
+
+  it('maps invoice and payment statuses', () => {
+    expect(statusTone('issued')).toBe('info')
+    expect(statusTone('verified')).toBe('success')
+    expect(statusTone('refunded')).toBe('danger')
+    expect(statusTone('void')).toBe('neutral')
+  })
+
+  it('maps student and enrollment statuses', () => {
+    expect(statusTone('applicant')).toBe('info')
+    expect(statusTone('admitted')).toBe('info')
+    expect(statusTone('graduated')).toBe('success')
+    expect(statusTone('promoted')).toBe('success')
+    expect(statusTone('repeated')).toBe('warning')
+    expect(statusTone('transferred')).toBe('neutral')
+    expect(statusTone('withdrawn')).toBe('neutral')
   })
 
   it('falls back to neutral for unknown statuses', () => {

@@ -16,7 +16,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['attendance.view'] })
+definePageMeta({ layout: 'staff', permissions: ['attendance.view'] })
 
 const auth = useAuthStore()
 const canMark = computed(() => auth.can('attendance.mark'))
@@ -54,12 +54,6 @@ async function loadFilterOptions() {
   filterSessionId.value =
     sessions.value.find((s) => s.isCurrent)?.id ?? sessions.value[0]?.id ?? ''
   await refreshSessions()
-}
-
-const STATUS_BADGES: Record<string, string> = {
-  open: 'bg-yellow-100 text-yellow-800',
-  submitted: 'bg-blue-100 text-blue-800',
-  approved: 'bg-green-100 text-green-800',
 }
 
 // --- Create register modal -------------------------------------------------
@@ -371,25 +365,35 @@ onMounted(loadFilterOptions)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">← Dashboard</NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">Attendance</h1>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader title="Attendance">
+      <template v-if="canMark && tab === 'registers'" #actions>
+        <VcsButton @click="openCreate">New register</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <div class="mb-4 flex gap-2">
+    <!-- Tabs -->
+    <div class="inline-flex rounded-lg border border-border-strong bg-surface p-1">
       <button
         type="button"
-        class="rounded-lg px-3 py-1.5 text-sm font-medium"
-        :class="tab === 'registers' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 border border-gray-300'"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          tab === 'registers'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="tab = 'registers'"
       >
         Registers
       </button>
       <button
         type="button"
-        class="rounded-lg px-3 py-1.5 text-sm font-medium"
-        :class="tab === 'report' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 border border-gray-300'"
+        class="rounded-md px-4 py-1.5 text-body-sm font-semibold transition"
+        :class="
+          tab === 'report'
+            ? 'bg-brand-primary text-text-inverse'
+            : 'text-text-secondary hover:bg-surface-subtle'
+        "
         @click="tab = 'report'"
       >
         Class report
@@ -397,244 +401,299 @@ onMounted(loadFilterOptions)
     </div>
 
     <!-- Registers -->
-    <div v-if="tab === 'registers'">
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap gap-3">
-          <select v-model="filterSessionId" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="refreshSessions">
-            <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
-          <select v-model="filterClassId" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="refreshSessions">
-            <option value="">All classes</option>
-            <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-          </select>
-          <select v-model="filterStatus" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="refreshSessions">
-            <option value="">Any status</option>
-            <option value="open">Open</option>
-            <option value="submitted">Submitted</option>
-            <option value="approved">Approved</option>
-          </select>
+    <section v-if="tab === 'registers'" class="space-y-4">
+      <VcsCard>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <VcsSelect
+            v-model="filterSessionId"
+            label="Session"
+            :options="sessions.map((s) => ({ label: s.name, value: s.id }))"
+            @change="refreshSessions"
+          />
+          <VcsSelect
+            v-model="filterClassId"
+            label="Class"
+            :options="[
+              { label: 'All classes', value: '' },
+              ...classes.map((klass) => ({ label: klass.name, value: klass.id })),
+            ]"
+            @change="refreshSessions"
+          />
+          <VcsSelect
+            v-model="filterStatus"
+            label="Status"
+            :options="[
+              { label: 'Any status', value: '' },
+              { label: 'Open', value: 'open' },
+              { label: 'Submitted', value: 'submitted' },
+              { label: 'Approved', value: 'approved' },
+            ]"
+            @change="refreshSessions"
+          />
         </div>
-        <button v-if="canMark" type="button" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700" @click="openCreate">New register</button>
+      </VcsCard>
+
+      <div
+        v-if="error"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
+      >
+        <span>{{ error }}</span>
+        <VcsButton size="sm" variant="ghost" @click="refreshSessions">Retry</VcsButton>
       </div>
 
-      <div v-if="error" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        {{ error }}
-        <button type="button" class="ml-2 underline" @click="refreshSessions">Retry</button>
-      </div>
-
-      <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-        <table class="w-full text-sm">
-          <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th class="px-4 py-3">Date</th>
-              <th class="px-4 py-3">Class / section</th>
-              <th class="px-4 py-3">Term</th>
-              <th class="px-4 py-3">Records</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-if="loading"><td colspan="6" class="px-4 py-8 text-center text-gray-500">Loading…</td></tr>
-            <tr v-else-if="items.length === 0"><td colspan="6" class="px-4 py-8 text-center text-gray-500">No attendance registers.</td></tr>
-            <tr v-for="row in items" v-else :key="row.id">
-              <td class="px-4 py-3 font-medium text-gray-900">{{ row.date }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span></td>
-              <td class="px-4 py-3 text-gray-600">{{ row.termName || '—' }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ row.recordCount }}</td>
-              <td class="px-4 py-3">
-                <span class="rounded-full px-2 py-0.5 text-xs font-medium capitalize" :class="STATUS_BADGES[row.status]">{{ row.status }}</span>
-              </td>
-              <td class="px-4 py-3 text-right">
-                <button type="button" class="mr-3 text-indigo-600 hover:underline" @click="openMark(row)">
-                  {{ canMark && row.status !== 'approved' ? 'Mark' : 'View' }}
-                </button>
-                <button
-                  v-if="canUpdate && row.status === 'open'"
-                  type="button"
-                  class="text-red-600 hover:underline"
-                  @click="deleteRegister(row)"
-                >
-                  Delete
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+      <VcsCard v-if="loading" flush>
+        <div class="p-6">
+          <VcsLoadingState variant="rows" :count="3" label="Loading registers" />
+        </div>
+      </VcsCard>
+      <VcsCard v-else-if="items.length === 0" flush>
+        <VcsEmptyState title="No attendance registers" />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #caption>Attendance registers</template>
+        <template #header>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Class / section</th>
+            <th scope="col">Term</th>
+            <th scope="col">Records</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </template>
+        <tr v-for="row in items" :key="row.id">
+          <td class="font-medium text-text-primary">{{ row.date }}</td>
+          <td class="text-text-secondary">{{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span></td>
+          <td class="text-text-secondary">{{ row.termName || '—' }}</td>
+          <td class="text-text-secondary">{{ row.recordCount }}</td>
+          <td>
+            <VcsStatusBadge :status="row.status" />
+          </td>
+          <td class="text-right">
+            <div class="flex flex-wrap justify-end gap-2">
+              <VcsButton size="sm" variant="ghost" @click="openMark(row)">
+                {{ canMark && row.status !== 'approved' ? 'Mark' : 'View' }}
+              </VcsButton>
+              <VcsButton
+                v-if="canUpdate && row.status === 'open'"
+                size="sm"
+                variant="danger"
+                @click="deleteRegister(row)"
+              >
+                Delete
+              </VcsButton>
+            </div>
+          </td>
+        </tr>
+      </VcsTable>
+    </section>
 
     <!-- Report -->
-    <div v-else>
-      <div class="mb-4 flex flex-wrap items-end gap-3">
-        <div>
-          <label class="block text-xs font-medium text-gray-500">Session</label>
-          <select v-model="reportForm.sessionId" class="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-            <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
+    <section v-else class="space-y-4">
+      <VcsCard>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <VcsSelect
+            v-model="reportForm.sessionId"
+            label="Session"
+            :options="sessions.map((s) => ({ label: s.name, value: s.id }))"
+          />
+          <VcsSelect
+            v-model="reportForm.termId"
+            label="Term"
+            :options="[
+              { label: 'Whole session', value: '' },
+              ...reportTerms.map((t) => ({ label: t.name, value: t.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="reportForm.classId"
+            label="Class"
+            :options="[
+              { label: 'Select a class', value: '', disabled: true },
+              ...classes.map((klass) => ({ label: klass.name, value: klass.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="reportForm.sectionId"
+            label="Section"
+            :options="[
+              { label: 'Whole class', value: '' },
+              ...reportSections.map((sec) => ({ label: sec.name, value: sec.id })),
+            ]"
+          />
         </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-500">Term</label>
-          <select v-model="reportForm.termId" class="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-            <option value="">Whole session</option>
-            <option v-for="t in reportTerms" :key="t.id" :value="t.id">{{ t.name }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-500">Class</label>
-          <select v-model="reportForm.classId" class="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-            <option value="" disabled>Select a class</option>
-            <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-500">Section</label>
-          <select v-model="reportForm.sectionId" class="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-            <option value="">Whole class</option>
-            <option v-for="sec in reportSections" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
-          </select>
-        </div>
-        <button
-          type="button"
-          :disabled="!reportForm.sessionId || !reportForm.classId || reportLoading"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="loadReport"
-        >
-          {{ reportLoading ? 'Loading…' : 'Run report' }}
-        </button>
-        <template v-if="canExport && reportLoaded">
-          <button
-            type="button"
-            :disabled="exporting"
-            class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
-            @click="exportReport('csv')"
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <VcsButton
+            :loading="reportLoading"
+            :disabled="!reportForm.sessionId || !reportForm.classId"
+            @click="loadReport"
           >
-            Export CSV
-          </button>
-          <button
-            type="button"
-            :disabled="exporting"
-            class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
-            @click="exportReport('xlsx')"
-          >
-            Export Excel
-          </button>
+            {{ reportLoading ? 'Loading…' : 'Run report' }}
+          </VcsButton>
+          <template v-if="canExport && reportLoaded">
+            <VcsButton variant="secondary" :disabled="exporting" @click="exportReport('csv')">
+              Export CSV
+            </VcsButton>
+            <VcsButton variant="secondary" :disabled="exporting" @click="exportReport('xlsx')">
+              Export Excel
+            </VcsButton>
+          </template>
+        </div>
+      </VcsCard>
+
+      <p v-if="exportError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+        {{ exportError }}
+      </p>
+
+      <p v-if="reportError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+        {{ reportError }}
+      </p>
+
+      <VcsCard v-if="reportLoaded && reportRows.length === 0" flush>
+        <VcsEmptyState title="No enrolled students" />
+      </VcsCard>
+      <VcsTable v-else-if="reportLoaded">
+        <template #caption>Class attendance report</template>
+        <template #header>
+          <tr>
+            <th scope="col">Student</th>
+            <th scope="col" class="text-center">Total</th>
+            <th scope="col" class="text-center">Present</th>
+            <th scope="col" class="text-center">Late</th>
+            <th scope="col" class="text-center">Absent</th>
+            <th scope="col" class="text-center">Excused</th>
+            <th scope="col" class="text-right">Attendance</th>
+          </tr>
         </template>
-      </div>
-
-      <div v-if="exportError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ exportError }}</div>
-
-      <div v-if="reportError" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{{ reportError }}</div>
-
-      <div v-if="reportLoaded" class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-        <table class="w-full text-sm">
-          <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th class="px-4 py-3">Student</th>
-              <th class="px-4 py-3 text-center">Total</th>
-              <th class="px-4 py-3 text-center">Present</th>
-              <th class="px-4 py-3 text-center">Late</th>
-              <th class="px-4 py-3 text-center">Absent</th>
-              <th class="px-4 py-3 text-center">Excused</th>
-              <th class="px-4 py-3 text-right">Attendance</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-if="reportRows.length === 0"><td colspan="7" class="px-4 py-8 text-center text-gray-500">No enrolled students.</td></tr>
-            <tr v-for="row in reportRows" v-else :key="row.studentId">
-              <td class="px-4 py-3 font-medium text-gray-900">{{ row.admissionNumber }} — {{ row.studentName }}</td>
-              <td class="px-4 py-3 text-center text-gray-600">{{ row.total }}</td>
-              <td class="px-4 py-3 text-center text-green-700">{{ row.present }}</td>
-              <td class="px-4 py-3 text-center text-yellow-700">{{ row.late }}</td>
-              <td class="px-4 py-3 text-center text-red-700">{{ row.absent }}</td>
-              <td class="px-4 py-3 text-center text-gray-600">{{ row.excused }}</td>
-              <td class="px-4 py-3 text-right font-medium" :class="row.attendanceRate === null ? 'text-gray-400' : row.attendanceRate >= 90 ? 'text-green-700' : row.attendanceRate >= 75 ? 'text-yellow-700' : 'text-red-700'">
-                {{ row.attendanceRate === null ? '—' : `${row.attendanceRate}%` }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+        <tr v-for="row in reportRows" :key="row.studentId">
+          <td class="font-medium text-text-primary">{{ row.admissionNumber }} — {{ row.studentName }}</td>
+          <td class="text-center text-text-secondary">{{ row.total }}</td>
+          <td class="text-center text-success">{{ row.present }}</td>
+          <td class="text-center text-warning">{{ row.late }}</td>
+          <td class="text-center text-danger">{{ row.absent }}</td>
+          <td class="text-center text-text-secondary">{{ row.excused }}</td>
+          <td
+            class="text-right font-medium"
+            :class="
+              row.attendanceRate === null
+                ? 'text-text-muted'
+                : row.attendanceRate >= 90
+                  ? 'text-success'
+                  : row.attendanceRate >= 75
+                    ? 'text-warning'
+                    : 'text-danger'
+            "
+          >
+            {{ row.attendanceRate === null ? '—' : `${row.attendanceRate}%` }}
+          </td>
+        </tr>
+      </VcsTable>
+    </section>
 
     <!-- Create register modal -->
-    <UiBaseModal :open="createOpen" title="New attendance register" @close="createOpen = false">
-      <form class="space-y-3" @submit.prevent="submitCreate">
-        <div v-if="createError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ createError }}</div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Session</label>
-            <select v-model="createForm.sessionId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Term (optional)</label>
-            <select v-model="createForm.termId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">Whole session</option>
-              <option v-for="t in createTerms" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </div>
+    <VcsModal
+      :open="createOpen"
+      title="New attendance register"
+      size="md"
+      @close="createOpen = false"
+    >
+      <form class="space-y-4" @submit.prevent="submitCreate">
+        <p v-if="createError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ createError }}
+        </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="createForm.sessionId"
+            label="Session"
+            required
+            :options="sessions.map((s) => ({ label: s.name, value: s.id }))"
+          />
+          <VcsSelect
+            v-model="createForm.termId"
+            label="Term (optional)"
+            :options="[
+              { label: 'Whole session', value: '' },
+              ...createTerms.map((t) => ({ label: t.name, value: t.id })),
+            ]"
+          />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Class</label>
-            <select v-model="createForm.classId" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="" disabled>Select</option>
-              <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Section</label>
-            <select v-model="createForm.sectionId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">Whole class</option>
-              <option v-for="sec in createSections" :key="sec.id" :value="sec.id">{{ sec.name }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Date</label>
-            <input v-model="createForm.date" type="date" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsSelect
+            v-model="createForm.classId"
+            label="Class"
+            required
+            :options="[
+              { label: 'Select', value: '', disabled: true },
+              ...classes.map((klass) => ({ label: klass.name, value: klass.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="createForm.sectionId"
+            label="Section"
+            :options="[
+              { label: 'Whole class', value: '' },
+              ...createSections.map((sec) => ({ label: sec.name, value: sec.id })),
+            ]"
+          />
+          <VcsInput v-model="createForm.date" label="Date" type="date" required />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Notes (optional)</label>
-          <textarea v-model="createForm.notes" rows="2" maxlength="5000" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+        <div class="space-y-1.5">
+          <label class="block text-body-sm font-semibold text-text-primary">
+            Notes (optional)
+          </label>
+          <textarea
+            v-model="createForm.notes"
+            rows="2"
+            maxlength="5000"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-2 text-body text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          />
         </div>
       </form>
       <template #footer>
-        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="createOpen = false">Cancel</button>
-        <button type="button" :disabled="creating || !createForm.sessionId || !createForm.classId || !createForm.date" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60" @click="submitCreate">
+        <VcsButton variant="secondary" @click="createOpen = false">Cancel</VcsButton>
+        <VcsButton
+          :loading="creating"
+          :disabled="creating || !createForm.sessionId || !createForm.classId || !createForm.date"
+          @click="submitCreate"
+        >
           {{ creating ? 'Creating…' : 'Create' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Marking modal -->
-    <UiBaseModal
+    <VcsModal
       :open="markOpen"
       :title="markSession ? `Attendance — ${markSession.className}${markSession.sectionName ? ` / ${markSession.sectionName}` : ''} · ${markSession.date}` : 'Attendance'"
-      wide
+      size="lg"
       @close="markOpen = false"
     >
-      <div v-if="markError" class="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-700">{{ markError }}</div>
-      <div v-if="markSaving && markRows.length === 0" class="py-8 text-center text-sm text-gray-500">Loading roster…</div>
-      <div v-else class="max-h-[50vh] overflow-y-auto">
-        <table class="w-full text-sm">
-          <thead class="sticky top-0 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-            <tr>
+      <p v-if="markError" class="mb-3 rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+        {{ markError }}
+      </p>
+      <p
+        v-if="markSaving && markRows.length === 0"
+        class="py-8 text-center text-body-sm text-text-muted"
+      >
+        Loading roster…
+      </p>
+      <div v-else class="max-h-96 overflow-y-auto">
+        <table class="w-full text-left text-body-sm">
+          <thead>
+            <tr class="sticky top-0 bg-surface-subtle text-caption font-semibold uppercase tracking-wide text-text-secondary">
               <th class="px-3 py-2">Student</th>
               <th class="px-3 py-2">Status</th>
               <th class="px-3 py-2">Remark</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-gray-100">
+          <tbody class="divide-y divide-border-default">
             <tr v-for="row in markRows" :key="row.studentId">
-              <td class="px-3 py-2 font-medium text-gray-900">{{ row.studentName }}</td>
+              <td class="px-3 py-2 font-medium text-text-primary">{{ row.studentName }}</td>
               <td class="px-3 py-2">
                 <select
                   v-model="row.status"
                   :disabled="!canMark || markSession?.status === 'approved'"
-                  class="rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  class="rounded-md border border-border-strong bg-surface px-2 py-1 text-body-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 disabled:cursor-not-allowed disabled:bg-surface-subtle"
                 >
                   <option value="present">Present</option>
                   <option value="absent">Absent</option>
@@ -648,7 +707,7 @@ onMounted(loadFilterOptions)
                   :disabled="!canMark || markSession?.status === 'approved'"
                   maxlength="255"
                   placeholder="—"
-                  class="w-full rounded-md border border-gray-300 px-2 py-1 text-sm"
+                  class="w-full rounded-md border border-border-strong bg-surface px-2 py-1 text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 disabled:cursor-not-allowed disabled:bg-surface-subtle"
                 />
               </td>
             </tr>
@@ -656,36 +715,35 @@ onMounted(loadFilterOptions)
         </table>
       </div>
       <template #footer>
-        <span v-if="markSession" class="mr-auto rounded-full px-2 py-0.5 text-xs font-medium capitalize" :class="STATUS_BADGES[markSession.status]">{{ markSession.status }}</span>
-        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="markOpen = false">Close</button>
-        <button
+        <VcsStatusBadge v-if="markSession" :status="markSession.status" class="mr-auto" />
+        <VcsButton variant="secondary" @click="markOpen = false">Close</VcsButton>
+        <VcsButton
           v-if="canMark && markSession?.status !== 'approved'"
-          type="button"
+          :loading="markSaving"
           :disabled="markSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           @click="saveMarks"
         >
           {{ markSaving ? 'Saving…' : 'Save marks' }}
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
           v-if="canUpdate && markSession?.status === 'open'"
-          type="button"
+          :loading="markSaving"
           :disabled="markSaving"
-          class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          variant="secondary"
           @click="submitRegister"
         >
           Submit for approval
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
           v-if="canApprove && markSession?.status === 'submitted'"
-          type="button"
+          :loading="markSaving"
           :disabled="markSaving"
-          class="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-60"
+          variant="gold"
           @click="approveRegister"
         >
           Approve
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

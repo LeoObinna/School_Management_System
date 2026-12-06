@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import { landingPathForRoles } from '~/utils/portal'
 
-definePageMeta({ public: true })
+definePageMeta({ layout: 'auth', public: true })
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -48,70 +48,58 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-    <div class="w-full max-w-md bg-white rounded-xl shadow-sm border border-gray-200 p-8">
-      <h1 class="text-2xl font-semibold text-gray-900 mb-1">
-        Victorious Children SMS
+  <div class="space-y-6">
+    <header>
+      <h1 class="font-display text-h4 text-brand-primary">
+        Victorious Children School
       </h1>
-      <p class="text-sm text-gray-500 mb-6">Sign in to your account</p>
+      <p class="mt-1 text-body-sm text-text-muted">Sign in to your account</p>
+    </header>
 
-      <form v-if="!auth.isAuthenticated" class="space-y-4" @submit.prevent="onSubmit">
-        <div>
-          <label for="email" class="block text-sm font-medium text-gray-700 mb-1">
-            Email
-          </label>
-          <input
-            id="email"
-            v-model="email"
-            type="email"
-            required
-            autocomplete="username"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            placeholder="you@school.edu"
-          >
-        </div>
+    <form v-if="!auth.isAuthenticated" class="space-y-4" @submit.prevent="onSubmit">
+      <VcsInput
+        v-model="email"
+        label="Email"
+        type="email"
+        required
+        autocomplete="username"
+        placeholder="you@school.edu"
+      />
 
-        <div>
-          <label for="password" class="block text-sm font-medium text-gray-700 mb-1">
-            Password
-          </label>
-          <input
-            id="password"
-            v-model="password"
-            type="password"
-            required
-            autocomplete="current-password"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            placeholder="••••••••"
-          >
-        </div>
+      <VcsInput
+        v-model="password"
+        label="Password"
+        type="password"
+        required
+        autocomplete="current-password"
+        placeholder="••••••••"
+      />
 
-        <label class="flex items-center gap-2 text-sm text-gray-600">
-          <input v-model="remember" type="checkbox" class="rounded border-gray-300">
-          Remember me
-        </label>
-
-        <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-
-        <button
-          type="submit"
-          :disabled="pending"
-          class="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+      <label class="flex items-center gap-2 text-body-sm text-text-secondary">
+        <input
+          v-model="remember"
+          type="checkbox"
+          class="h-4 w-4 rounded border-border-strong text-brand-primary focus:ring-brand-primary"
         >
-          {{ pending ? 'Signing in…' : 'Sign in' }}
-        </button>
+        Remember me
+      </label>
 
-        <p class="text-center text-sm">
-          <NuxtLink to="/auth/forgot-password" class="text-blue-600 hover:underline">
-            Forgot your password?
-          </NuxtLink>
-        </p>
-      </form>
+      <p v-if="error" class="text-body-sm text-danger">{{ error }}</p>
 
-      <p v-else class="text-sm text-gray-600">
-        You are already signed in.
-        <NuxtLink to="/dashboard" class="text-blue-600 hover:underline">Go to dashboard</NuxtLink>
+      <VcsButton type="submit" block :loading="pending">
+        {{ pending ? 'Signing in…' : 'Sign in' }}
+      </VcsButton>
+
+      <p class="text-center text-body-sm">
+        <NuxtLink to="/auth/forgot-password" class="text-brand-primary hover:underline">
+          Forgot your password?
+        </NuxtLink>
       </p>
-    </div>
+    </form>
+
+    <p v-else class="text-body-sm text-text-secondary">
+      You are already signed in.
+      <NuxtLink to="/dashboard" class="text-brand-primary hover:underline">Go to dashboard</NuxtLink>
+    </p>
   </div>
 </template>

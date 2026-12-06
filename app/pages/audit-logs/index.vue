@@ -5,7 +5,7 @@ import { AUDIT_LOG_RESOURCES } from '~/shared/schemas'
 import { formatApiError } from '~/utils/errors'
 import type { AuditLogListItem } from '~/shared/types'
 
-definePageMeta({ permissions: ['audit_logs.view'] })
+definePageMeta({ layout: 'staff', permissions: ['audit_logs.view'] })
 
 const auth = useAuthStore()
 const canExport = computed(() => auth.can('reports.export'))
@@ -131,175 +131,156 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Audit logs</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Security and sensitive-operation events across the SMS.
-        </p>
-      </div>
-      <div v-if="canExport" class="flex gap-2">
-        <button
-          class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          @click="exportCsv"
-        >
-          Export CSV
-        </button>
-        <button
-          class="rounded-md border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
-          @click="downloadAuditCert"
-        >
-          Audit certificate (PDF)
-        </button>
-      </div>
-    </div>
+    <VcsPageHeader
+      title="Audit logs"
+      description="Security and sensitive-operation events across the SMS."
+    >
+      <template v-if="canExport" #actions>
+        <VcsButton variant="secondary" @click="exportCsv">Export CSV</VcsButton>
+        <VcsButton @click="downloadAuditCert">Audit certificate (PDF)</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
     <!-- Filters -->
-    <form class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" @submit.prevent="applyFilters">
-      <div>
-        <label class="block text-xs font-medium text-gray-600">Action</label>
-        <input
-          v-model="filters.action"
-          type="text"
-          placeholder="e.g. student.create"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600">Resource</label>
-        <select
-          v-model="filters.resource"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        >
-          <option value="">Any</option>
-          <option v-for="r in AUDIT_LOG_RESOURCES" :key="r" :value="r">{{ r }}</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600">User ID</label>
-        <input
-          v-model="filters.userId"
-          type="text"
-          placeholder="UUID"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm font-mono"
-        />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600">From</label>
-        <input
-          v-model="filters.dateFrom"
-          type="date"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600">To</label>
-        <input
-          v-model="filters.dateTo"
-          type="date"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600">Search</label>
-        <input
-          v-model="filters.search"
-          type="search"
-          placeholder="description / action"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-        />
-      </div>
+    <form
+      class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      @submit.prevent="applyFilters"
+    >
+      <VcsInput
+        v-model="filters.action"
+        label="Action"
+        placeholder="e.g. student.create"
+      />
+      <VcsSelect
+        v-model="filters.resource"
+        label="Resource"
+        :options="[
+          { value: '', label: 'Any' },
+          ...AUDIT_LOG_RESOURCES.map((r) => ({ value: r, label: r })),
+        ]"
+      />
+      <VcsInput
+        v-model="filters.userId"
+        label="User ID"
+        placeholder="UUID"
+      />
+      <VcsInput
+        v-model="filters.dateFrom"
+        label="From"
+        type="date"
+      />
+      <VcsInput
+        v-model="filters.dateTo"
+        label="To"
+        type="date"
+      />
+      <VcsInput
+        v-model="filters.search"
+        label="Search"
+        type="search"
+        placeholder="description / action"
+      />
       <div class="flex gap-2 sm:col-span-2 lg:col-span-3">
-        <button type="submit" class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-          Apply
-        </button>
-        <button type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="resetFilters">
+        <VcsButton type="submit">Apply</VcsButton>
+        <VcsButton type="button" variant="secondary" @click="resetFilters">
           Reset
-        </button>
+        </VcsButton>
       </div>
     </form>
 
     <!-- Table -->
-    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50">
-          <tr>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Timestamp</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">User</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Action</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Resource</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">Description</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">IP</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="loading">
-            <td colspan="6" class="px-4 py-6 text-center text-gray-400">Loading…</td>
-          </tr>
-          <tr v-else-if="rows.length === 0">
-            <td colspan="6" class="px-4 py-6 text-center text-gray-400">No audit entries match the filters.</td>
-          </tr>
-          <template v-else>
-            <template v-for="row in rows" :key="row.id">
-              <tr class="cursor-pointer hover:bg-gray-50" @click="toggleRow(row.id)">
-                <td class="whitespace-nowrap px-4 py-3 text-gray-700">{{ fmtTimestamp(row.createdAt) }}</td>
-                <td class="px-4 py-3">
-                  <div class="font-medium text-gray-900">{{ row.userName ?? 'System / deleted user' }}</div>
-                  <div v-if="row.userEmail" class="text-xs text-gray-500">{{ row.userEmail }}</div>
-                </td>
-                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-gray-700">{{ row.action }}</td>
-                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-gray-700">{{ row.resource }}</td>
-                <td class="px-4 py-3 text-gray-700">{{ row.description ?? '—' }}</td>
-                <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-gray-500">{{ row.ipAddress ?? '—' }}</td>
-              </tr>
-              <tr v-if="expanded.has(row.id)" class="bg-gray-50">
-                <td colspan="6" class="px-4 py-3">
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <div class="text-xs font-medium uppercase text-gray-500">Resource ID</div>
-                      <div class="mt-1 font-mono text-xs text-gray-700">{{ row.resourceId ?? '—' }}</div>
-                    </div>
-                    <div>
-                      <div class="text-xs font-medium uppercase text-gray-500">User agent</div>
-                      <div class="mt-1 text-xs text-gray-700">{{ row.userAgent ?? '—' }}</div>
-                    </div>
-                    <div class="sm:col-span-2">
-                      <div class="text-xs font-medium uppercase text-gray-500">Metadata</div>
-                      <pre class="mt-1 max-h-64 overflow-auto rounded bg-gray-900 p-3 text-xs text-gray-100">{{ prettyMetadata(row.metadata) }}</pre>
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </template>
-        </tbody>
-      </table>
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading audit logs" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="rows.length === 0" flush>
+      <VcsEmptyState
+        title="No audit entries"
+        description="No audit entries match the filters."
+      />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Audit logs</template>
+      <template #header>
+        <tr>
+          <th scope="col">Timestamp</th>
+          <th scope="col">User</th>
+          <th scope="col">Action</th>
+          <th scope="col">Resource</th>
+          <th scope="col">Description</th>
+          <th scope="col">IP</th>
+        </tr>
+      </template>
+      <template v-for="row in rows" :key="row.id">
+        <tr class="cursor-pointer" @click="toggleRow(row.id)">
+          <td class="whitespace-nowrap">{{ fmtTimestamp(row.createdAt) }}</td>
+          <td>
+            <div class="font-medium text-text-primary">
+              {{ row.userName ?? 'System / deleted user' }}
+            </div>
+            <div v-if="row.userEmail" class="text-caption text-text-muted">
+              {{ row.userEmail }}
+            </div>
+          </td>
+          <td class="whitespace-nowrap font-mono text-caption">{{ row.action }}</td>
+          <td class="whitespace-nowrap font-mono text-caption">{{ row.resource }}</td>
+          <td>{{ row.description ?? '—' }}</td>
+          <td class="whitespace-nowrap font-mono text-caption text-text-muted">
+            {{ row.ipAddress ?? '—' }}
+          </td>
+        </tr>
+        <tr v-if="expanded.has(row.id)" class="bg-surface-subtle">
+          <td colspan="6">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <div class="text-label uppercase text-text-secondary">Resource ID</div>
+                <div class="mt-1 font-mono text-caption text-text-primary">
+                  {{ row.resourceId ?? '—' }}
+                </div>
+              </div>
+              <div>
+                <div class="text-label uppercase text-text-secondary">User agent</div>
+                <div class="mt-1 text-caption text-text-primary">
+                  {{ row.userAgent ?? '—' }}
+                </div>
+              </div>
+              <div class="sm:col-span-2">
+                <div class="text-label uppercase text-text-secondary">Metadata</div>
+                <pre class="mt-1 max-h-64 overflow-auto rounded-md bg-neutral-900 p-3 text-caption text-neutral-100">{{ prettyMetadata(row.metadata) }}</pre>
+              </div>
+            </div>
+          </td>
+        </tr>
+      </template>
+    </VcsTable>
 
     <!-- Pagination -->
-    <div v-if="total > 0" class="flex items-center justify-between">
-      <p class="text-sm text-gray-500">
+    <div v-if="total > 0" class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-body-sm text-text-secondary">
         Page {{ page }} of {{ lastPage }} · {{ total }} entries
       </p>
       <div class="flex gap-2">
-        <button
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page <= 1"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 disabled:opacity-40"
           @click="page--; loadAll()"
         >
           Previous
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page >= lastPage"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 disabled:opacity-40"
           @click="page++; loadAll()"
         >
           Next
-        </button>
+        </VcsButton>
       </div>
     </div>
   </div>

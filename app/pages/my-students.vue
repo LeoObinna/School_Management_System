@@ -10,7 +10,7 @@ import { teachersApi } from '~/services/teachers'
 import { formatApiError } from '~/utils/errors'
 import type { TeacherStudentRow } from '~/shared/types'
 
-definePageMeta({ permissions: ['students.view'] })
+definePageMeta({ layout: 'staff', permissions: ['students.view'] })
 
 useHead({ title: 'My Students — Teacher' })
 
@@ -87,114 +87,98 @@ onMounted(load)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">My Students</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Roster of students in the classes you teach.
-      </p>
-    </div>
+    <VcsPageHeader
+      title="My Students"
+      description="Roster of students in the classes you teach."
+    />
 
-    <div class="flex flex-col sm:flex-row gap-3 sm:items-center">
-      <input
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <VcsInput
         v-model="search"
+        label="Search"
         type="search"
         placeholder="Search name or admission number…"
-        class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+        class="flex-1"
         @keydown.enter.prevent="applySearch"
       />
-      <button
-        type="button"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
-        @click="applySearch"
-      >
-        Search
-      </button>
-      <button
-        v-if="search || classId"
-        type="button"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-        @click="clearFilters"
-      >
-        Clear
-      </button>
+      <div class="flex items-center gap-2">
+        <VcsButton @click="applySearch">Search</VcsButton>
+        <VcsButton
+          v-if="search || classId"
+          variant="secondary"
+          @click="clearFilters"
+        >
+          Clear
+        </VcsButton>
+      </div>
     </div>
 
     <div
-      v-if="loading"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
+      v-if="loadError"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
     >
-      Loading students…
+      <span>{{ loadError }}</span>
+      <VcsButton size="sm" variant="ghost" @click="load">Retry</VcsButton>
     </div>
-    <div
-      v-else-if="loadError"
-      class="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700"
-    >
-      {{ loadError }}
-      <button class="ml-2 underline" @click="load">Retry</button>
-    </div>
-    <div
-      v-else-if="!rows.length"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      No students match the current filter.
-    </div>
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
+
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="5" label="Loading students" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="!rows.length" flush>
+      <VcsEmptyState title="No students match the current filter." />
+    </VcsCard>
+    <div v-else class="space-y-3">
+      <VcsTable>
+        <template #caption>My students</template>
+        <template #header>
           <tr>
-            <th class="px-4 py-3 text-left font-medium">Admission #</th>
-            <th class="px-4 py-3 text-left font-medium">Name</th>
-            <th class="px-4 py-3 text-left font-medium">Class</th>
-            <th class="px-4 py-3 text-left font-medium">Section</th>
-            <th class="px-4 py-3 text-left font-medium">Guardian</th>
-            <th class="px-4 py-3 text-left font-medium">Phone</th>
+            <th scope="col">Admission #</th>
+            <th scope="col">Name</th>
+            <th scope="col">Class</th>
+            <th scope="col">Section</th>
+            <th scope="col">Guardian</th>
+            <th scope="col">Phone</th>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="s in rows"
-            :key="s.id"
-            class="hover:bg-gray-50"
-          >
-            <td class="px-4 py-3 text-gray-700">{{ s.admissionNumber }}</td>
-            <td class="px-4 py-3 font-medium text-gray-900">
-              {{ s.firstName }} {{ s.lastName }}
-            </td>
-            <td class="px-4 py-3 text-gray-700">{{ s.className || '—' }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ s.sectionName || '—' }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ s.guardianName || '—' }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ s.guardianPhone || '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
+        </template>
+        <tr v-for="s in rows" :key="s.id">
+          <td class="text-text-secondary">{{ s.admissionNumber }}</td>
+          <td class="font-medium text-text-primary">{{ s.firstName }} {{ s.lastName }}</td>
+          <td class="text-text-secondary">{{ s.className || '—' }}</td>
+          <td class="text-text-secondary">{{ s.sectionName || '—' }}</td>
+          <td class="text-text-secondary">{{ s.guardianName || '—' }}</td>
+          <td class="text-text-secondary">{{ s.guardianPhone || '—' }}</td>
+        </tr>
+      </VcsTable>
 
       <div
-        class="flex items-center justify-between border-t border-gray-200 px-4 py-3 text-sm text-gray-600"
+        class="flex flex-wrap items-center justify-between gap-3 text-body-sm text-text-secondary"
       >
         <p>
           Showing
-          <span class="font-medium text-gray-900">{{ rows.length }}</span>
+          <span class="font-medium text-text-primary">{{ rows.length }}</span>
           of
-          <span class="font-medium text-gray-900">{{ total }}</span>
+          <span class="font-medium text-text-primary">{{ total }}</span>
         </p>
-        <div class="flex gap-2">
-          <button
-            type="button"
-            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm disabled:opacity-50"
+        <div class="flex items-center gap-2">
+          <VcsButton
+            size="sm"
+            variant="secondary"
             :disabled="page <= 1"
             @click="goto(page - 1)"
           >
             Previous
-          </button>
+          </VcsButton>
           <span class="px-2 py-1.5">Page {{ page }} of {{ lastPage }}</span>
-          <button
-            type="button"
-            class="rounded-md border border-gray-300 px-3 py-1.5 text-sm disabled:opacity-50"
+          <VcsButton
+            size="sm"
+            variant="secondary"
             :disabled="page >= lastPage"
             @click="goto(page + 1)"
           >
             Next
-          </button>
+          </VcsButton>
         </div>
       </div>
     </div>

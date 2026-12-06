@@ -3,6 +3,8 @@
  * Account settings (any authenticated user): update display name/phone
  * and change the password. Email and role changes remain admin-managed.
  */
+definePageMeta({ layout: 'staff' })
+
 import { useAuthStore } from '~/stores/auth'
 import { accountApi } from '~/services/account'
 import { formatApiError } from '~/utils/errors'
@@ -74,121 +76,100 @@ async function changePassword() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50">
-    <header class="bg-white border-b border-gray-200">
-      <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4">
-        <NuxtLink :to="homePath" class="text-sm text-indigo-600 hover:underline">
-          ← Back
-        </NuxtLink>
-        <h1 class="text-base font-semibold text-gray-900 sm:text-lg">My account</h1>
-        <span class="hidden truncate text-sm text-gray-500 sm:inline">{{ auth.user?.email }}</span>
-      </div>
-    </header>
+  <div class="space-y-6">
+    <VcsPageHeader title="My account">
+      <template #actions>
+        <VcsButton variant="ghost" size="sm" :to="homePath">← Back</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <main class="mx-auto max-w-3xl px-4 py-8 space-y-6">
-      <section class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <h2 class="text-lg font-medium text-gray-900 mb-1">Profile</h2>
-        <p class="text-sm text-gray-500 mb-4">
-          Your email address and roles are managed by the school administration.
+    <VcsCard title="Profile">
+      <p class="mb-4 text-body-sm text-text-secondary">
+        Your email address and roles are managed by the school administration.
+      </p>
+
+      <form class="space-y-4" @submit.prevent="saveProfile">
+        <VcsInput
+          v-model="profile.name"
+          label="Full name"
+          required
+          :maxlength="150"
+        />
+        <VcsInput
+          v-model="profile.phone"
+          label="Phone"
+          type="tel"
+          :maxlength="50"
+          placeholder="Optional"
+        />
+        <div>
+          <span class="block text-body-sm font-semibold text-text-primary">Email</span>
+          <p class="text-body-sm text-text-secondary">{{ auth.user?.email }}</p>
+        </div>
+
+        <p v-if="profileError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ profileError }}
+        </p>
+        <p v-if="profileMessage" class="rounded-md bg-success/10 p-3 text-body-sm text-success">
+          {{ profileMessage }}
         </p>
 
-        <form class="space-y-4" @submit.prevent="saveProfile">
-          <div>
-            <label for="account-name" class="block text-sm font-medium text-gray-700 mb-1">Full name</label>
-            <input
-              id="account-name"
-              v-model="profile.name"
-              type="text"
-              required
-              maxlength="150"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            >
-          </div>
-          <div>
-            <label for="account-phone" class="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-            <input
-              id="account-phone"
-              v-model="profile.phone"
-              type="tel"
-              maxlength="50"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-              placeholder="Optional"
-            >
-          </div>
-          <div>
-            <span class="block text-sm font-medium text-gray-700 mb-1">Email</span>
-            <p class="text-sm text-gray-600">{{ auth.user?.email }}</p>
-          </div>
+        <VcsButton
+          type="submit"
+          :disabled="profileSaving || !profile.name.trim()"
+          :loading="profileSaving"
+        >
+          {{ profileSaving ? 'Saving…' : 'Save profile' }}
+        </VcsButton>
+      </form>
+    </VcsCard>
 
-          <p v-if="profileError" class="text-sm text-red-600">{{ profileError }}</p>
-          <p v-if="profileMessage" class="text-sm text-green-700">{{ profileMessage }}</p>
+    <VcsCard title="Change password">
+      <p class="mb-4 text-body-sm text-text-secondary">
+        Changing your password signs out every other device.
+      </p>
 
-          <button
-            type="submit"
-            :disabled="profileSaving || !profile.name.trim()"
-            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {{ profileSaving ? 'Saving…' : 'Save profile' }}
-          </button>
-        </form>
-      </section>
+      <form class="space-y-4" @submit.prevent="changePassword">
+        <VcsInput
+          v-model="passwords.currentPassword"
+          label="Current password"
+          type="password"
+          required
+          autocomplete="current-password"
+        />
+        <VcsInput
+          v-model="passwords.password"
+          label="New password"
+          type="password"
+          required
+          :minlength="8"
+          autocomplete="new-password"
+          placeholder="At least 8 characters"
+        />
+        <VcsInput
+          v-model="passwords.passwordConfirmation"
+          label="Confirm new password"
+          type="password"
+          required
+          :minlength="8"
+          autocomplete="new-password"
+        />
 
-      <section class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <h2 class="text-lg font-medium text-gray-900 mb-1">Change password</h2>
-        <p class="text-sm text-gray-500 mb-4">
-          Changing your password signs out every other device.
+        <p v-if="passwordError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ passwordError }}
+        </p>
+        <p v-if="passwordMessage" class="rounded-md bg-success/10 p-3 text-body-sm text-success">
+          {{ passwordMessage }}
         </p>
 
-        <form class="space-y-4" @submit.prevent="changePassword">
-          <div>
-            <label for="current-password" class="block text-sm font-medium text-gray-700 mb-1">Current password</label>
-            <input
-              id="current-password"
-              v-model="passwords.currentPassword"
-              type="password"
-              required
-              autocomplete="current-password"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            >
-          </div>
-          <div>
-            <label for="new-password" class="block text-sm font-medium text-gray-700 mb-1">New password</label>
-            <input
-              id="new-password"
-              v-model="passwords.password"
-              type="password"
-              required
-              minlength="8"
-              autocomplete="new-password"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-              placeholder="At least 8 characters"
-            >
-          </div>
-          <div>
-            <label for="confirm-password" class="block text-sm font-medium text-gray-700 mb-1">Confirm new password</label>
-            <input
-              id="confirm-password"
-              v-model="passwords.passwordConfirmation"
-              type="password"
-              required
-              minlength="8"
-              autocomplete="new-password"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            >
-          </div>
-
-          <p v-if="passwordError" class="text-sm text-red-600">{{ passwordError }}</p>
-          <p v-if="passwordMessage" class="text-sm text-green-700">{{ passwordMessage }}</p>
-
-          <button
-            type="submit"
-            :disabled="passwordSaving"
-            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {{ passwordSaving ? 'Updating…' : 'Update password' }}
-          </button>
-        </form>
-      </section>
-    </main>
+        <VcsButton
+          type="submit"
+          :disabled="passwordSaving"
+          :loading="passwordSaving"
+        >
+          {{ passwordSaving ? 'Updating…' : 'Update password' }}
+        </VcsButton>
+      </form>
+    </VcsCard>
   </div>
 </template>

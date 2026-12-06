@@ -14,7 +14,7 @@ import type {
   StudentStatus,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['students.view'] })
+definePageMeta({ layout: 'staff', permissions: ['students.view'] })
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('students.create'))
@@ -28,6 +28,35 @@ const statusFilter = ref('')
 const classFilter = ref('')
 
 const classes = ref<SchoolClass[]>([])
+
+const studentStatusOptions = [
+  { label: 'Applicant', value: 'applicant' },
+  { label: 'Admitted', value: 'admitted' },
+  { label: 'Enrolled', value: 'enrolled' },
+  { label: 'Active', value: 'active' },
+  { label: 'Graduated', value: 'graduated' },
+  { label: 'Transferred', value: 'transferred' },
+  { label: 'Withdrawn', value: 'withdrawn' },
+  { label: 'Archived', value: 'archived' },
+]
+const statusFilterOptions = [
+  { label: 'All statuses', value: '' },
+  ...studentStatusOptions,
+]
+const genderOptions = [
+  { label: '—', value: '' },
+  { label: 'Male', value: 'male' },
+  { label: 'Female', value: 'female' },
+  { label: 'Other', value: 'other' },
+]
+const classFilterOptions = computed(() => [
+  { label: 'All classes', value: '' },
+  ...classes.value.map((klass) => ({ label: klass.name, value: klass.id })),
+])
+const currentClassOptions = computed(() => [
+  { label: '—', value: '' },
+  ...classes.value.map((klass) => ({ label: klass.name, value: klass.id })),
+])
 
 const modalOpen = ref(false)
 const editing = ref<Student | null>(null)
@@ -199,6 +228,12 @@ const availableParents = computed(() => {
   const linked = new Set(detailParents.value.map((p) => p.parentId))
   return parentCatalog.value.filter((p) => !linked.has(p.id))
 })
+const availableParentOptions = computed(() =>
+  availableParents.value.map((parent) => ({
+    label: `${parent.firstName} ${parent.lastName}`,
+    value: parent.id,
+  })),
+)
 
 onMounted(async () => {
   await refresh()
@@ -220,210 +255,241 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">
-        ← Dashboard
-      </NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">Students</h1>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Students"
+      :description="`${total} student(s). Manage records, guardians, and enrollment history.`"
+    >
+      <template v-if="canCreate" #actions>
+        <VcsButton @click="openCreate">New student</VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <div
+      v-if="error"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
+    >
+      <span>{{ error }}</span>
+      <VcsButton size="sm" variant="ghost" @click="refresh">Retry</VcsButton>
     </div>
 
     <div class="grid gap-6 lg:grid-cols-2">
-      <section>
-        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p class="text-sm text-gray-500">{{ total }} student(s)</p>
-          <button
-            v-if="canCreate"
-            type="button"
-            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            @click="openCreate"
-          >New student</button>
-        </div>
-        <div class="mb-4 flex flex-wrap gap-3">
-          <select v-model="statusFilter" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="refresh">
-            <option value="">All statuses</option>
-            <option value="applicant">Applicant</option>
-            <option value="admitted">Admitted</option>
-            <option value="enrolled">Enrolled</option>
-            <option value="active">Active</option>
-            <option value="graduated">Graduated</option>
-            <option value="transferred">Transferred</option>
-            <option value="withdrawn">Withdrawn</option>
-            <option value="archived">Archived</option>
-          </select>
-          <select v-model="classFilter" class="rounded-md border border-gray-300 px-2 py-1.5 text-sm" @change="refresh">
-            <option value="">All classes</option>
-            <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-          </select>
+      <section class="space-y-4">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="statusFilter"
+            label="Status"
+            :options="statusFilterOptions"
+            @change="refresh"
+          />
+          <VcsSelect
+            v-model="classFilter"
+            label="Class"
+            :options="classFilterOptions"
+            @change="refresh"
+          />
         </div>
 
-        <div v-if="error" class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {{ error }}
-          <button type="button" class="ml-2 underline" @click="refresh">Retry</button>
-        </div>
-
-        <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table class="w-full text-sm">
-            <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                <th class="px-4 py-3">Adm no.</th>
-                <th class="px-4 py-3">Name</th>
-                <th class="px-4 py-3">Status</th>
-                <th v-if="canUpdate || canDelete" class="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-if="loading"><td colspan="4" class="px-4 py-8 text-center text-gray-500">Loading…</td></tr>
-              <tr v-else-if="items.length === 0"><td colspan="4" class="px-4 py-8 text-center text-gray-500">No students.</td></tr>
-              <tr
-                v-for="student in items"
-                v-else
-                :key="student.id"
-                class="cursor-pointer hover:bg-indigo-50"
-                :class="student.id === selectedId ? 'bg-indigo-50' : ''"
-                @click="selectStudent(student.id)"
-              >
-                <td class="px-4 py-3 text-gray-600">{{ student.admissionNumber }}</td>
-                <td class="px-4 py-3 font-medium text-gray-900">{{ student.firstName }} {{ student.lastName }}</td>
-                <td class="px-4 py-3">
-                  <span class="rounded-full px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-700">{{ student.status }}</span>
-                </td>
-                <td v-if="canUpdate || canDelete" class="px-4 py-3 text-right" @click.stop>
-                  <button v-if="canUpdate" type="button" class="mr-3 text-indigo-600 hover:underline" @click="openEdit(student)">Edit</button>
-                  <button v-if="canDelete" type="button" class="text-red-600 hover:underline" @click="archive(student)">Archive</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <VcsCard v-if="loading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="4" label="Loading students" />
+          </div>
+        </VcsCard>
+        <VcsCard v-else-if="items.length === 0" flush>
+          <VcsEmptyState
+            title="No students"
+            description="No student records match the selected filters."
+          />
+        </VcsCard>
+        <VcsTable v-else>
+          <template #caption>Students</template>
+          <template #header>
+            <tr>
+              <th scope="col">Adm no.</th>
+              <th scope="col">Name</th>
+              <th scope="col">Status</th>
+              <th v-if="canUpdate || canDelete" scope="col" class="text-right">Actions</th>
+            </tr>
+          </template>
+          <tr
+            v-for="student in items"
+            :key="student.id"
+            class="cursor-pointer"
+            :class="student.id === selectedId ? 'bg-brand-primary/10' : ''"
+            @click="selectStudent(student.id)"
+          >
+            <td class="text-text-secondary">{{ student.admissionNumber }}</td>
+            <td class="font-medium text-text-primary">
+              {{ student.firstName }} {{ student.lastName }}
+            </td>
+            <td><VcsStatusBadge :status="student.status" /></td>
+            <td v-if="canUpdate || canDelete" class="text-right" @click.stop>
+              <div class="flex flex-wrap justify-end gap-2">
+                <VcsButton
+                  v-if="canUpdate"
+                  size="sm"
+                  variant="ghost"
+                  @click="openEdit(student)"
+                >
+                  Edit
+                </VcsButton>
+                <VcsButton
+                  v-if="canDelete"
+                  size="sm"
+                  variant="danger"
+                  @click="archive(student)"
+                >
+                  Archive
+                </VcsButton>
+              </div>
+            </td>
+          </tr>
+        </VcsTable>
       </section>
 
-      <section>
-        <div v-if="!selectedId" class="flex min-h-[200px] items-center justify-center rounded-lg border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
-          Select a student to view guardians and enrollment history.
-        </div>
-        <div v-else-if="detailLoading" class="rounded-lg border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">Loading…</div>
+      <section class="space-y-4">
+        <VcsCard v-if="!selectedId" flush>
+          <VcsEmptyState
+            title="Select a student"
+            description="Choose a student to view guardians and enrollment history."
+          />
+        </VcsCard>
+        <VcsCard v-else-if="detailLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="text" :count="4" label="Loading student details" />
+          </div>
+        </VcsCard>
         <template v-else>
-          <div class="mb-4 rounded-lg border border-gray-200 bg-white">
-            <div class="border-b border-gray-100 px-4 py-3">
-              <h3 class="text-sm font-semibold text-gray-900">Guardians ({{ detailParents.length }})</h3>
-            </div>
-            <ul class="divide-y divide-gray-100 text-sm">
-              <li v-if="detailParents.length === 0" class="px-4 py-4 text-gray-500">No guardians linked.</li>
-              <li v-for="row in detailParents" :key="row.parentId" class="flex items-center justify-between px-4 py-3">
+          <VcsCard :title="`Guardians (${detailParents.length})`" flush>
+            <ul class="divide-y divide-border-default text-body-sm">
+              <li v-if="detailParents.length === 0" class="px-6 py-4 text-text-muted">
+                No guardians linked.
+              </li>
+              <li
+                v-for="row in detailParents"
+                :key="row.parentId"
+                class="flex items-start justify-between gap-4 px-6 py-4"
+              >
                 <div>
-                  <p class="font-medium text-gray-900">{{ row.parent.firstName }} {{ row.parent.lastName }}</p>
-                  <p class="text-xs text-gray-500">
-                    {{ row.relationship }}
-                    <span v-if="row.isPrimary" class="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-700">primary</span>
-                    <span v-if="row.isEmergencyContact" class="ml-2 rounded bg-orange-100 px-1.5 py-0.5 text-orange-700">emergency</span>
+                  <p class="font-medium text-text-primary">
+                    {{ row.parent.firstName }} {{ row.parent.lastName }}
                   </p>
-                  <p class="text-xs text-gray-400">{{ row.parent.email || row.parent.phone || '—' }}</p>
+                  <div class="mt-1 flex flex-wrap items-center gap-2 text-caption text-text-secondary">
+                    <span>{{ row.relationship }}</span>
+                    <VcsBadge v-if="row.isPrimary" tone="info">Primary</VcsBadge>
+                    <VcsBadge v-if="row.isEmergencyContact" tone="warning">Emergency</VcsBadge>
+                  </div>
+                  <p class="mt-1 text-caption text-text-muted">
+                    {{ row.parent.email || row.parent.phone || '—' }}
+                  </p>
                 </div>
-                <button v-if="canLinkParents" type="button" class="text-xs text-red-600 hover:underline" @click="removeParentLink(row)">Remove</button>
+                <VcsButton
+                  v-if="canLinkParents"
+                  size="sm"
+                  variant="ghost"
+                  @click="removeParentLink(row)"
+                >
+                  Remove
+                </VcsButton>
               </li>
             </ul>
-            <form v-if="canLinkParents" class="flex flex-wrap items-end gap-2 border-t border-gray-100 px-4 py-3" @submit.prevent="addParentLink">
-              <div>
-                <label class="block text-xs text-gray-500">Parent</label>
-                <select v-model="linkParentId" class="min-w-[180px] rounded-md border border-gray-300 px-2 py-1.5 text-sm">
-                  <option value="" disabled>Select a parent</option>
-                  <option v-for="p in availableParents" :key="p.id" :value="p.id">{{ p.firstName }} {{ p.lastName }}</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs text-gray-500">Relationship</label>
-                <input v-model="linkRelationship" class="w-28 rounded-md border border-gray-300 px-2 py-1.5 text-sm" />
-              </div>
-              <label class="inline-flex items-center gap-1 text-xs text-gray-600"><input v-model="linkPrimary" type="checkbox" />Primary</label>
-              <label class="inline-flex items-center gap-1 text-xs text-gray-600"><input v-model="linkEmergency" type="checkbox" />Emergency</label>
-              <button type="submit" :disabled="!linkParentId" class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm text-white hover:bg-indigo-700 disabled:opacity-50">Link</button>
-            </form>
-          </div>
+            <template v-if="canLinkParents" #footer>
+              <form class="space-y-4" @submit.prevent="addParentLink">
+                <div class="grid gap-4 sm:grid-cols-2">
+                  <VcsSelect
+                    v-model="linkParentId"
+                    label="Parent"
+                    :options="availableParentOptions"
+                    placeholder="Select a parent"
+                  />
+                  <VcsInput v-model="linkRelationship" label="Relationship" />
+                </div>
+                <div class="flex flex-wrap items-center gap-4">
+                  <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+                    <input
+                      v-model="linkPrimary"
+                      type="checkbox"
+                      class="h-4 w-4 accent-brand-primary"
+                    >
+                    Primary
+                  </label>
+                  <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+                    <input
+                      v-model="linkEmergency"
+                      type="checkbox"
+                      class="h-4 w-4 accent-brand-primary"
+                    >
+                    Emergency
+                  </label>
+                  <VcsButton type="submit" size="sm" :disabled="!linkParentId">
+                    Link
+                  </VcsButton>
+                </div>
+              </form>
+            </template>
+          </VcsCard>
 
-          <div class="rounded-lg border border-gray-200 bg-white">
-            <div class="border-b border-gray-100 px-4 py-3">
-              <h3 class="text-sm font-semibold text-gray-900">Enrollment history</h3>
-            </div>
-            <ul class="divide-y divide-gray-100 text-sm">
-              <li v-if="detailEnrollments.length === 0" class="px-4 py-4 text-gray-500">No enrollments.</li>
-              <li v-for="row in detailEnrollments" :key="row.id" class="px-4 py-3">
-                <p class="font-medium text-gray-900">{{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span></p>
-                <p class="text-xs text-gray-500">{{ row.sessionName }}<span v-if="row.termName"> · {{ row.termName }}</span> · {{ row.enrollmentDate }} · {{ row.status }}</p>
+          <VcsCard title="Enrollment history" flush>
+            <ul class="divide-y divide-border-default text-body-sm">
+              <li v-if="detailEnrollments.length === 0" class="px-6 py-4 text-text-muted">
+                No enrollments.
+              </li>
+              <li v-for="row in detailEnrollments" :key="row.id" class="px-6 py-4">
+                <p class="font-medium text-text-primary">
+                  {{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span>
+                </p>
+                <p class="mt-1 text-caption text-text-secondary">
+                  {{ row.sessionName }}<span v-if="row.termName"> · {{ row.termName }}</span>
+                  · {{ row.enrollmentDate }} · {{ row.status }}
+                </p>
               </li>
             </ul>
-          </div>
+          </VcsCard>
         </template>
       </section>
     </div>
 
-    <UiBaseModal :open="modalOpen" :title="editing ? 'Edit student' : 'New student'" @close="modalOpen = false">
-      <form class="space-y-3" @submit.prevent="submit">
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Admission number</label>
-            <input v-model="form.admissionNumber" required maxlength="50" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Status</label>
-            <select v-model="form.status" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="applicant">Applicant</option>
-              <option value="admitted">Admitted</option>
-              <option value="enrolled">Enrolled</option>
-              <option value="active">Active</option>
-              <option value="graduated">Graduated</option>
-              <option value="transferred">Transferred</option>
-              <option value="withdrawn">Withdrawn</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
+    <VcsModal
+      :open="modalOpen"
+      :title="editing ? 'Edit student' : 'New student'"
+      size="lg"
+      @close="modalOpen = false"
+    >
+      <form class="space-y-4" @submit.prevent="submit">
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ formError }}
+        </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput
+            v-model="form.admissionNumber"
+            label="Admission number"
+            required
+            :maxlength="50"
+          />
+          <VcsSelect v-model="form.status" label="Status" :options="studentStatusOptions" />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">First name</label>
-            <input v-model="form.firstName" required maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Last name</label>
-            <input v-model="form.lastName" required maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Other names</label>
-            <input v-model="form.otherNames" maxlength="150" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsInput v-model="form.firstName" label="First name" required :maxlength="150" />
+          <VcsInput v-model="form.lastName" label="Last name" required :maxlength="150" />
+          <VcsInput v-model="form.otherNames" label="Other names" :maxlength="150" />
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Gender</label>
-            <select v-model="form.gender" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-              <option value="">—</option>
-              <option value="male">Male</option>
-              <option value="female">Female</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Date of birth</label>
-            <input v-model="form.dateOfBirth" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Enrolled at</label>
-            <input v-model="form.enrolledAt" type="date" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsSelect v-model="form.gender" label="Gender" :options="genderOptions" />
+          <VcsInput v-model="form.dateOfBirth" label="Date of birth" type="date" />
+          <VcsInput v-model="form.enrolledAt" label="Enrolled at" type="date" />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Current class</label>
-          <select v-model="form.currentClassId" class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-            <option value="">—</option>
-            <option v-for="klass in classes" :key="klass.id" :value="klass.id">{{ klass.name }}</option>
-          </select>
-        </div>
+        <VcsSelect
+          v-model="form.currentClassId"
+          label="Current class"
+          :options="currentClassOptions"
+        />
       </form>
       <template #footer>
-        <button type="button" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="modalOpen = false">Cancel</button>
-        <button type="button" :disabled="saving" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60" @click="submit">{{ saving ? 'Saving…' : 'Save' }}</button>
+        <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="saving" @click="submit">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

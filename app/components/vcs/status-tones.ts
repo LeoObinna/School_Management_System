@@ -12,12 +12,16 @@ const TONE_BY_STATUS: Record<string, BadgeTone> = {
   // Positive / completed
   active: 'success',
   approved: 'success',
+  open: 'success',
   completed: 'success',
   enrolled: 'success',
+  graduated: 'success',
   paid: 'success',
+  promoted: 'success',
   present: 'success',
   published: 'success',
   resolved: 'success',
+  verified: 'success',
 
   // In progress / attention
   draft: 'warning',
@@ -25,10 +29,14 @@ const TONE_BY_STATUS: Record<string, BadgeTone> = {
   partially_paid: 'warning',
   pending: 'warning',
   processing: 'warning',
+  repeated: 'warning',
   submitted: 'warning',
 
   // Informational
+  admitted: 'info',
+  applicant: 'info',
   excused: 'info',
+  issued: 'info',
   new: 'info',
   scheduled: 'info',
   unread: 'info',
@@ -37,6 +45,7 @@ const TONE_BY_STATUS: Record<string, BadgeTone> = {
   absent: 'danger',
   failed: 'danger',
   overdue: 'danger',
+  refunded: 'danger',
   rejected: 'danger',
   unpaid: 'danger',
 
@@ -45,6 +54,9 @@ const TONE_BY_STATUS: Record<string, BadgeTone> = {
   closed: 'neutral',
   inactive: 'neutral',
   read: 'neutral',
+  transferred: 'neutral',
+  void: 'neutral',
+  withdrawn: 'neutral',
 }
 
 export function normalizeStatus(status: string): string {

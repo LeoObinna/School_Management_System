@@ -8,7 +8,7 @@ import { contactMessagesApi } from '~/services/contact-messages'
 import { formatApiError } from '~/utils/errors'
 import type { ContactMessage, ContactMessageStatus } from '~/shared/types'
 
-definePageMeta({ permissions: ['contact_messages.view'] })
+definePageMeta({ layout: 'staff', permissions: ['contact_messages.view'] })
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -26,12 +26,6 @@ const STATUS_LABELS: Record<ContactMessageStatus, string> = {
   new: 'New',
   read: 'Read',
   archived: 'Archived',
-}
-
-const STATUS_BADGES: Record<ContactMessageStatus, string> = {
-  new: 'bg-blue-100 text-blue-700',
-  read: 'bg-green-100 text-green-700',
-  archived: 'bg-gray-100 text-gray-600',
 }
 
 async function loadAll() {
@@ -111,203 +105,159 @@ async function setStatus(
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Contact messages</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Messages sent through the public website contact form.
-        </p>
-      </div>
-      <NuxtLink
-        to="/dashboard"
-        class="text-sm text-indigo-600 hover:text-indigo-800"
-      >
-        ← Dashboard
-      </NuxtLink>
-    </div>
+    <VcsPageHeader
+      title="Contact messages"
+      description="Messages sent through the public website contact form."
+    />
 
     <p
       v-if="notice"
-      class="rounded-md bg-green-50 p-3 text-sm text-green-800"
+      class="rounded-md bg-success/10 p-3 text-body-sm text-success"
       @click="notice = null"
     >
       {{ notice }}
     </p>
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
     <!-- Status filter -->
     <div class="flex flex-wrap gap-3">
-      <select
+      <VcsSelect
         v-model="statusFilter"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
-        aria-label="Filter by status"
-      >
-        <option value="">All statuses</option>
-        <option
-          v-for="(label, key) in STATUS_LABELS"
-          :key="key"
-          :value="key"
-        >
-          {{ label }}
-        </option>
-      </select>
+        label="Filter by status"
+        :options="[
+          { label: 'All statuses', value: '' },
+          ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value })),
+        ]"
+        class="w-full sm:w-56"
+      />
     </div>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
-    <div
-      v-else-if="messages.length === 0"
-      class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500"
-    >
-      No contact messages found.
-    </div>
-
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3 font-medium">From</th>
-            <th class="px-4 py-3 font-medium">Subject</th>
-            <th class="px-4 py-3 font-medium">Topic</th>
-            <th class="px-4 py-3 font-medium">Status</th>
-            <th class="px-4 py-3 font-medium">Received</th>
-            <th class="px-4 py-3 font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-for="row in messages" :key="row.id">
-            <td class="px-4 py-3">
-              <p class="font-medium text-gray-900">{{ row.name }}</p>
-              <p class="text-xs text-gray-500">{{ row.email }}</p>
-            </td>
-            <td class="max-w-xs truncate px-4 py-3 text-gray-700">
-              {{ row.subject }}
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ row.department || '—' }}</td>
-            <td class="px-4 py-3">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_BADGES[row.status]"
-              >
-                {{ STATUS_LABELS[row.status] }}
-              </span>
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ fmtDate(row.createdAt) }}</td>
-            <td class="space-x-2 px-4 py-3">
-              <button
-                class="text-indigo-600 hover:text-indigo-800"
-                @click="openDetail(row)"
-              >
-                View
-              </button>
-              <button
-                v-if="row.status !== 'archived'"
-                class="text-gray-600 hover:text-gray-800"
-                :disabled="actionBusy"
-                @click="setStatus(row, 'archived')"
-              >
-                Archive
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading contact messages" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="messages.length === 0" flush>
+      <VcsEmptyState title="No contact messages found." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>Contact messages</template>
+      <template #header>
+        <tr>
+          <th scope="col">From</th>
+          <th scope="col">Subject</th>
+          <th scope="col">Topic</th>
+          <th scope="col">Status</th>
+          <th scope="col">Received</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </template>
+      <tr v-for="row in messages" :key="row.id">
+        <td>
+          <p class="font-medium text-text-primary">{{ row.name }}</p>
+          <p class="text-caption text-text-muted">{{ row.email }}</p>
+        </td>
+        <td class="max-w-xs truncate">{{ row.subject }}</td>
+        <td class="text-text-secondary">{{ row.department || '—' }}</td>
+        <td><VcsStatusBadge :status="row.status" /></td>
+        <td class="text-text-secondary">{{ fmtDate(row.createdAt) }}</td>
+        <td>
+          <div class="flex flex-wrap items-center gap-2">
+            <button class="text-brand-primary hover:underline" @click="openDetail(row)">
+              View
+            </button>
+            <button
+              v-if="row.status !== 'archived'"
+              class="text-text-secondary hover:text-text-primary"
+              :disabled="actionBusy"
+              @click="setStatus(row, 'archived')"
+            >
+              Archive
+            </button>
+          </div>
+        </td>
+      </tr>
+    </VcsTable>
 
     <!-- Pagination -->
     <div
       v-if="total > perPage"
-      class="flex items-center justify-between text-sm text-gray-600"
+      class="flex items-center justify-between text-body-sm text-text-secondary"
     >
       <p>Page {{ page }} of {{ lastPage }} ({{ total }} messages)</p>
-      <div class="space-x-2">
-        <button
-          class="rounded-md border border-gray-300 px-3 py-1 disabled:opacity-50"
+      <div class="flex gap-2">
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page <= 1"
           @click="page--; loadAll()"
         >
           Previous
-        </button>
-        <button
-          class="rounded-md border border-gray-300 px-3 py-1 disabled:opacity-50"
+        </VcsButton>
+        <VcsButton
+          size="sm"
+          variant="secondary"
           :disabled="page >= lastPage"
           @click="page++; loadAll()"
         >
           Next
-        </button>
+        </VcsButton>
       </div>
     </div>
 
     <!-- Detail modal -->
-    <div
-      v-if="detailOpen && detail"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      @click.self="detailOpen = false"
+    <VcsModal
+      :open="detailOpen && !!detail"
+      :title="detail?.subject"
+      size="lg"
+      @close="detailOpen = false"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`Message from ${detail.name}`"
-        class="w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl"
-      >
-        <div class="flex items-start justify-between gap-4">
+      <div v-if="detail" class="space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 class="text-lg font-semibold text-gray-900">
-              {{ detail.subject }}
-            </h2>
-            <p class="mt-1 text-sm text-gray-500">
+            <p class="text-body-sm text-text-secondary">
               From {{ detail.name }} &lt;{{ detail.email }}&gt;
               <span v-if="detail.phone"> · {{ detail.phone }}</span>
               <span v-if="detail.department"> · {{ detail.department }}</span>
             </p>
-            <p class="mt-0.5 text-xs text-gray-400">
+            <p class="mt-0.5 text-caption text-text-muted">
               Received {{ fmtDate(detail.createdAt) }}
             </p>
           </div>
-          <span
-            class="rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="STATUS_BADGES[detail.status]"
-          >
-            {{ STATUS_LABELS[detail.status] }}
-          </span>
+          <VcsStatusBadge :status="detail.status" />
         </div>
 
-        <p class="mt-4 whitespace-pre-line text-sm text-gray-800">
+        <p class="whitespace-pre-line text-body-sm text-text-primary">
           {{ detail.body }}
         </p>
 
-        <div class="mt-6 flex items-center justify-end gap-2">
-          <button
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <VcsButton
             v-if="detail.status === 'archived'"
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+            variant="secondary"
             :disabled="actionBusy"
             @click="setStatus(detail, 'read')"
           >
             Reopen
-          </button>
-          <button
+          </VcsButton>
+          <VcsButton
             v-else
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+            variant="secondary"
             :disabled="actionBusy"
             @click="setStatus(detail, 'archived')"
           >
             Archive
-          </button>
-          <a
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            :href="`mailto:${detail.email}?subject=Re: ${detail.subject}`"
-          >
+          </VcsButton>
+          <VcsButton :href="`mailto:${detail.email}?subject=Re: ${detail.subject}`">
             Reply by email
-          </a>
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
-            @click="detailOpen = false"
-          >
+          </VcsButton>
+          <VcsButton variant="secondary" @click="detailOpen = false">
             Close
-          </button>
+          </VcsButton>
         </div>
       </div>
-    </div>
+    </VcsModal>
   </div>
 </template>

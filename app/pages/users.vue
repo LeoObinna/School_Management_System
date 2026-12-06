@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { RoleListItem, UserListItem } from '~/shared/types'
 
-definePageMeta({ permissions: ['users.view'] })
+definePageMeta({ layout: 'staff', permissions: ['users.view'] })
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('users.create'))
@@ -19,6 +19,10 @@ const search = ref('')
 const roleFilter = ref('')
 const includeInactive = ref(false)
 const allRoles = ref<RoleListItem[]>([])
+const roleOptions = computed(() => [
+  { label: 'All roles', value: '' },
+  ...allRoles.value.map((role) => ({ label: role.name, value: role.slug })),
+])
 
 // --- user modal (create / edit) -------------------------------------------
 const modalOpen = ref(false)
@@ -243,279 +247,217 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline"
-        >← Dashboard</NuxtLink
-      >
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">User accounts</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Login accounts and role assignments. Total: {{ total }}
-      </p>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="User accounts"
+      :description="`Login accounts and role assignments. Total: ${total}`"
+    >
+      <template #actions>
+        <VcsButton v-if="canCreate" @click="openCreate">
+          New user
+        </VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <div class="mb-4 flex flex-wrap items-center gap-3">
-      <input
-        v-model="search"
-        type="search"
-        placeholder="Search by name or email…"
-        class="flex-1 min-w-[200px] rounded-lg border border-gray-300 px-3 py-2 text-sm"
-        @change="refresh"
-      />
-      <select
-        v-model="roleFilter"
-        class="rounded-lg border border-gray-300 px-3 py-2 text-sm"
-        @change="refresh"
-      >
-        <option value="">All roles</option>
-        <option v-for="r in allRoles" :key="r.id" :value="r.slug">
-          {{ r.name }}
-        </option>
-      </select>
-      <label
-        class="inline-flex items-center gap-2 text-sm text-gray-600"
-      >
-        <input
-          v-model="includeInactive"
-          type="checkbox"
-          class="rounded"
+    <VcsCard>
+      <div class="flex flex-wrap items-end gap-4">
+        <VcsInput
+          v-model="search"
+          label="Search"
+          type="search"
+          placeholder="Search by name or email…"
+          class="min-w-0 flex-1 sm:min-w-64"
           @change="refresh"
         />
-        Show inactive
-      </label>
-      <button
-        v-if="canCreate"
-        type="button"
-        class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New user
-      </button>
-    </div>
+        <VcsSelect
+          v-model="roleFilter"
+          label="Role"
+          :options="roleOptions"
+          class="w-full sm:w-48"
+          @change="refresh"
+        />
+        <label class="flex h-11 items-center gap-2 text-body-sm text-text-secondary">
+          <input
+            v-model="includeInactive"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+            @change="refresh"
+          >
+          Show inactive
+        </label>
+      </div>
+    </VcsCard>
 
     <div
       v-if="error"
-      class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      class="flex flex-wrap items-center gap-2 rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
-      {{ error }}
-      <button type="button" class="ml-2 underline" @click="refresh">
+      <span>{{ error }}</span>
+      <VcsButton variant="ghost" size="sm" @click="refresh">
         Retry
-      </button>
+      </VcsButton>
     </div>
 
-    <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-      <table class="w-full text-sm">
-        <thead
-          class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500"
-        >
-          <tr>
-            <th class="px-4 py-3">Name</th>
-            <th class="px-4 py-3">Email</th>
-            <th class="px-4 py-3">Roles</th>
-            <th class="px-4 py-3">Status</th>
-            <th class="px-4 py-3">Last login</th>
-            <th
-              v-if="canUpdate || canDelete"
-              class="px-4 py-3 text-right"
+    <VcsLoadingState
+      v-if="loading"
+      variant="rows"
+      :count="5"
+      label="Loading users"
+    />
+    <VcsCard v-else-if="items.length === 0" flush>
+      <VcsEmptyState title="No users." />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>User accounts</template>
+      <template #header>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">Roles</th>
+          <th scope="col">Status</th>
+          <th scope="col">Last login</th>
+          <th v-if="canUpdate || canDelete" scope="col" class="text-right">
+            Actions
+          </th>
+        </tr>
+      </template>
+      <tr v-for="user in items" :key="user.id">
+        <td class="font-medium text-text-primary">{{ user.name }}</td>
+        <td class="text-text-secondary">{{ user.email }}</td>
+        <td class="text-text-secondary">{{ formatRoles(user.roles) }}</td>
+        <td>
+          <VcsStatusBadge :status="user.isActive ? 'active' : 'inactive'" />
+        </td>
+        <td class="text-text-secondary">{{ formatDate(user.lastLoginAt) }}</td>
+        <td v-if="canUpdate || canDelete">
+          <div class="flex flex-wrap justify-end gap-1">
+            <VcsButton
+              v-if="canUpdate"
+              variant="ghost"
+              size="sm"
+              @click="openEdit(user)"
             >
-              Actions
-            </th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="loading">
-            <td
-              colspan="6"
-              class="px-4 py-8 text-center text-gray-500"
+              Edit
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate"
+              variant="ghost"
+              size="sm"
+              @click="openRoles(user)"
             >
-              Loading…
-            </td>
-          </tr>
-          <tr v-else-if="items.length === 0">
-            <td
-              colspan="6"
-              class="px-4 py-8 text-center text-gray-500"
+              Roles
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate"
+              variant="ghost"
+              size="sm"
+              @click="openReset(user)"
             >
-              No users.
-            </td>
-          </tr>
-          <tr v-for="user in items" v-else :key="user.id">
-            <td class="px-4 py-3 font-medium text-gray-900">
-              {{ user.name }}
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ user.email }}</td>
-            <td class="px-4 py-3 text-gray-600">
-              {{ formatRoles(user.roles) }}
-            </td>
-            <td class="px-4 py-3">
-              <span
-                :class="[
-                  'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                  user.isActive
-                    ? 'bg-green-100 text-green-800'
-                    : 'bg-gray-100 text-gray-700',
-                ]"
-              >
-                {{ user.isActive ? 'Active' : 'Inactive' }}
-              </span>
-            </td>
-            <td class="px-4 py-3 text-gray-600">
-              {{ formatDate(user.lastLoginAt) }}
-            </td>
-            <td
-              v-if="canUpdate || canDelete"
-              class="px-4 py-3 text-right text-xs"
+              Reset password
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate"
+              variant="ghost"
+              size="sm"
+              @click="toggleActive(user)"
             >
-              <button
-                v-if="canUpdate"
-                type="button"
-                class="mr-3 text-indigo-600 hover:underline"
-                @click="openEdit(user)"
-              >
-                Edit
-              </button>
-              <button
-                v-if="canUpdate"
-                type="button"
-                class="mr-3 text-indigo-600 hover:underline"
-                @click="openRoles(user)"
-              >
-                Roles
-              </button>
-              <button
-                v-if="canUpdate"
-                type="button"
-                class="mr-3 text-indigo-600 hover:underline"
-                @click="openReset(user)"
-              >
-                Reset password
-              </button>
-              <button
-                v-if="canUpdate"
-                type="button"
-                class="mr-3 text-amber-600 hover:underline"
-                @click="toggleActive(user)"
-              >
-                {{ user.isActive ? 'Deactivate' : 'Reactivate' }}
-              </button>
-              <button
-                v-if="canDelete"
-                type="button"
-                class="text-red-600 hover:underline"
-                @click="softDelete(user)"
-              >
-                Delete
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+              {{ user.isActive ? 'Deactivate' : 'Reactivate' }}
+            </VcsButton>
+            <VcsButton
+              v-if="canDelete"
+              variant="danger"
+              size="sm"
+              @click="softDelete(user)"
+            >
+              Delete
+            </VcsButton>
+          </div>
+        </td>
+      </tr>
+    </VcsTable>
 
     <!-- Create / edit user modal -->
-    <UiBaseModal
+    <VcsModal
       :open="modalOpen"
       :title="editing ? 'Edit user' : 'New user'"
+      size="lg"
       @close="modalOpen = false"
     >
-      <form class="space-y-3" @submit.prevent="submit">
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+      <form class="space-y-4" @submit.prevent="submit">
+        <p
+          v-if="formError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
           {{ formError }}
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Name</label>
-          <input
-            v-model="form.name"
-            required
-            maxlength="150"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        </p>
+        <VcsInput
+          v-model="form.name"
+          label="Name"
+          required
+          maxlength="150"
+        />
+        <VcsInput
+          v-model="form.email"
+          label="Email"
+          type="email"
+          required
+          maxlength="255"
+        />
+        <VcsInput
+          v-model="form.password"
+          label="Password"
+          type="password"
+          :required="!editing"
+          :description="editing ? 'Leave blank to keep the current password.' : undefined"
+          minlength="8"
+          maxlength="256"
+        />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput v-model="form.phone" label="Phone" maxlength="50" />
+          <VcsSelect
+            v-model="form.gender"
+            label="Gender"
+            :options="[
+              { label: '—', value: '' },
+              { label: 'Male', value: 'male' },
+              { label: 'Female', value: 'female' },
+              { label: 'Other', value: 'other' },
+            ]"
           />
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Email</label>
+        <label class="flex items-center gap-2 text-body-sm text-text-primary">
           <input
-            v-model="form.email"
-            type="email"
-            required
-            maxlength="255"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">
-            Password
-            <span v-if="editing" class="font-normal text-gray-400"
-              >(leave blank to keep current)</span
-            >
-          </label>
-          <input
-            v-model="form.password"
-            type="password"
-            :required="!editing"
-            minlength="8"
-            maxlength="256"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label class="block text-sm font-medium text-gray-700">Phone</label>
-            <input
-              v-model="form.phone"
-              maxlength="50"
-              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700"
-              >Gender</label
-            >
-            <select
-              v-model="form.gender"
-              class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="">—</option>
-              <option value="male">Male</option>
-              <option value="female">Female</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-        </div>
-        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="form.isActive" type="checkbox" class="rounded" />
+            v-model="form.isActive"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+          >
           Active (can log in)
         </label>
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="modalOpen = false"
-        >
+        <VcsButton variant="secondary" @click="modalOpen = false">
           Cancel
-        </button>
-        <button
-          type="button"
-          :disabled="saving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          @click="submit"
-        >
+        </VcsButton>
+        <VcsButton :disabled="saving" :loading="saving" @click="submit">
           {{ saving ? 'Saving…' : 'Save' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Manage roles modal -->
-    <UiBaseModal
+    <VcsModal
       :open="rolesModalOpen"
       :title="rolesTarget ? `Roles — ${rolesTarget.email}` : 'Roles'"
       @close="rolesModalOpen = false"
     >
-      <div class="space-y-2">
-        <div v-if="rolesError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+      <div class="space-y-3">
+        <p
+          v-if="rolesError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
           {{ rolesError }}
-        </div>
-        <p class="text-sm text-gray-500">
+        </p>
+        <p class="text-body-sm text-text-secondary">
           Pick one or more roles. Replaces the user's current set.
         </p>
         <div
@@ -523,84 +465,72 @@ onMounted(async () => {
           :key="role.id"
           class="flex items-start gap-2"
         >
-          <label class="inline-flex items-center gap-2 text-sm text-gray-800">
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
             <input
               v-model="rolesSelected"
               :value="role.id"
               type="checkbox"
-              class="rounded"
-            />
+              class="h-4 w-4 accent-brand-primary"
+            >
             <span class="font-medium">{{ role.name }}</span>
-            <span class="text-gray-400">({{ role.slug }})</span>
+            <span class="text-text-muted">({{ role.slug }})</span>
           </label>
         </div>
       </div>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="rolesModalOpen = false"
-        >
+        <VcsButton variant="secondary" @click="rolesModalOpen = false">
           Cancel
-        </button>
-        <button
-          type="button"
+        </VcsButton>
+        <VcsButton
           :disabled="rolesSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+          :loading="rolesSaving"
           @click="submitRoles"
         >
           {{ rolesSaving ? 'Saving…' : 'Save roles' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Reset password modal -->
-    <UiBaseModal
+    <VcsModal
       :open="resetModalOpen"
       :title="
         resetTarget ? `Reset password — ${resetTarget.email}` : 'Reset password'
       "
       @close="resetModalOpen = false"
     >
-      <div class="space-y-2">
-        <div v-if="resetError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+      <div class="space-y-4">
+        <p
+          v-if="resetError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
           {{ resetError }}
-        </div>
-        <p class="text-sm text-gray-500">
+        </p>
+        <p class="text-body-sm text-text-secondary">
           The user will be signed out of all devices and will need the new
           password to log in again.
         </p>
-        <div>
-          <label class="block text-sm font-medium text-gray-700"
-            >New password</label
-          >
-          <input
-            v-model="resetPassword"
-            type="password"
-            minlength="8"
-            maxlength="256"
-            required
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          />
-        </div>
+        <VcsInput
+          v-model="resetPassword"
+          label="New password"
+          type="password"
+          minlength="8"
+          maxlength="256"
+          required
+        />
       </div>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="resetModalOpen = false"
-        >
+        <VcsButton variant="secondary" @click="resetModalOpen = false">
           Cancel
-        </button>
-        <button
-          type="button"
+        </VcsButton>
+        <VcsButton
           :disabled="resetSaving"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+          :loading="resetSaving"
           @click="submitReset"
         >
           {{ resetSaving ? 'Resetting…' : 'Reset password' }}
-        </button>
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

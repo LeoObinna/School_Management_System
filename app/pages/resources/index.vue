@@ -9,7 +9,7 @@ import type {
   Subject,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['resources.view'] })
+definePageMeta({ layout: 'staff', permissions: ['resources.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('resources.manage'))
@@ -146,138 +146,141 @@ async function removeResource(r: LearningResourceListItem) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Learning resources</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Documents and files shared school-wide or for specific classes.
-        </p>
+    <VcsPageHeader
+      title="Learning resources"
+      description="Documents and files shared school-wide or for specific classes."
+    >
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openUpload">Upload resource</VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <VcsSelect
+        v-model="filters.classId"
+        label="Class"
+        :options="[
+          { label: 'All classes / school-wide', value: '' },
+          ...classes.map((c) => ({ label: c.name, value: c.id })),
+        ]"
+      />
+      <VcsSelect
+        v-model="filters.subjectId"
+        label="Subject"
+        :options="[
+          { label: 'All subjects', value: '' },
+          ...subjects.map((s) => ({ label: s.name, value: s.id })),
+        ]"
+      />
+    </div>
+
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+      {{ loadError }}
+    </p>
+
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="cards" :count="3" label="Loading resources" />
       </div>
-      <button
-        v-if="canManage"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openUpload"
-      >
-        Upload resource
-      </button>
-    </div>
-
-    <div class="flex flex-wrap gap-3">
-      <select v-model="filters.classId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-        <option value="">All classes / school-wide</option>
-        <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <select v-model="filters.subjectId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-        <option value="">All subjects</option>
-        <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
-      </select>
-    </div>
-
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ loadError }}</p>
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
-    <div v-else-if="resources.length === 0" class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-      No resources found.
-    </div>
-
+    </VcsCard>
+    <VcsCard v-else-if="resources.length === 0" flush>
+      <VcsEmptyState title="No resources found." />
+    </VcsCard>
     <ul v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <li
-        v-for="r in resources"
-        :key="r.id"
-        class="flex flex-col rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <h2 class="text-sm font-medium text-gray-900">{{ r.title }}</h2>
-          <span
-            v-if="canManage && !r.isPublished"
-            class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600"
-          >
-            draft
-          </span>
-        </div>
-        <p v-if="r.description" class="mt-1 line-clamp-3 text-sm text-gray-500">{{ r.description }}</p>
-        <p class="mt-2 text-xs text-gray-400">
-          {{ r.className ?? 'School-wide' }}<template v-if="r.subjectName"> · {{ r.subjectName }}</template>
-          · {{ r.fileName }}
-        </p>
-        <div class="mt-3 flex items-center gap-3 text-sm">
-          <a
-            :href="resourcesApi.downloadUrl(r.id)"
-            target="_blank"
-            class="font-medium text-indigo-700 hover:underline"
-          >
-            Download
-          </a>
-          <template v-if="canManage">
-            <button class="text-gray-600 hover:underline" @click="openEdit(r)">Edit</button>
-            <button class="text-red-700 hover:underline" @click="removeResource(r)">Delete</button>
-          </template>
-        </div>
+      <li v-for="r in resources" :key="r.id">
+        <VcsCard class="h-full">
+          <div class="flex items-start justify-between gap-2">
+            <h2 class="text-body-sm font-semibold text-text-primary">{{ r.title }}</h2>
+            <VcsBadge v-if="canManage && !r.isPublished" tone="neutral">
+              draft
+            </VcsBadge>
+          </div>
+          <p v-if="r.description" class="mt-1 line-clamp-3 text-body-sm text-text-secondary">
+            {{ r.description }}
+          </p>
+          <p class="mt-2 text-caption text-text-muted">
+            {{ r.className ?? 'School-wide' }}<template v-if="r.subjectName"> · {{ r.subjectName }}</template>
+            · {{ r.fileName }}
+          </p>
+          <div class="mt-3 flex items-center gap-3 text-body-sm">
+            <a
+              :href="resourcesApi.downloadUrl(r.id)"
+              target="_blank"
+              class="font-medium text-brand-primary hover:underline"
+            >
+              Download
+            </a>
+            <template v-if="canManage">
+              <button class="text-text-secondary hover:underline" @click="openEdit(r)">Edit</button>
+              <button class="text-danger hover:underline" @click="removeResource(r)">Delete</button>
+            </template>
+          </div>
+        </VcsCard>
       </li>
     </ul>
 
-    <UiBaseModal
+    <VcsModal
       :open="modalOpen"
       :title="editing ? 'Edit resource' : 'Upload resource'"
       @close="modalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitForm">
-        <p v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</p>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Title</span>
-          <input v-model="form.title" required maxlength="255" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ formError }}
+        </p>
+        <VcsInput v-model="form.title" label="Title" required maxlength="255" />
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary">Description</span>
+          <textarea
+            v-model="form.description"
+            rows="3"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          />
         </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Description</span>
-          <textarea v-model="form.description" rows="3" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-        </label>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Class (optional)</span>
-            <select v-model="form.classId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">School-wide</option>
-              <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Subject (optional)</span>
-            <select v-model="form.subjectId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">No subject</option>
-              <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </label>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.classId"
+            label="Class (optional)"
+            :options="[
+              { label: 'School-wide', value: '' },
+              ...classes.map((c) => ({ label: c.name, value: c.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="form.subjectId"
+            label="Subject (optional)"
+            :options="[
+              { label: 'No subject', value: '' },
+              ...subjects.map((s) => ({ label: s.name, value: s.id })),
+            ]"
+          />
         </div>
-        <label v-if="!editing" class="block text-sm">
-          <span class="block font-medium text-gray-700">File</span>
+        <label v-if="!editing" class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary">File</span>
           <input
             type="file"
             required
-            class="mt-1 w-full text-sm"
+            class="block w-full text-body-sm text-text-secondary"
             @change="file = ($event.target as HTMLInputElement).files?.[0] ?? null"
-          />
-          <span class="mt-1 block text-xs text-gray-400">
+          >
+          <span class="block text-caption text-text-muted">
             PDF, Office documents, images, text or ZIP · up to 50 MB.
           </span>
         </label>
-        <p v-else class="text-sm text-gray-500">
+        <p v-else class="text-body-sm text-text-muted">
           Replacing the stored file is not supported here; delete and re-upload to change it.
         </p>
-        <label class="flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="form.isPublished" type="checkbox" />
+        <label class="flex items-center gap-2 text-body-sm text-text-primary">
+          <input v-model="form.isPublished" type="checkbox" class="h-4 w-4 accent-brand-primary">
           Published (visible to eligible students)
         </label>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50" @click="modalOpen = false">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            :disabled="saving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            {{ saving ? 'Saving…' : editing ? 'Save changes' : 'Upload' }}
-          </button>
-        </div>
       </form>
-    </UiBaseModal>
+      <template #footer>
+        <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="saving" @click="submitForm">
+          {{ saving ? 'Saving…' : editing ? 'Save changes' : 'Upload' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

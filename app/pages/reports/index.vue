@@ -17,7 +17,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['reports.view'] })
+definePageMeta({ layout: 'staff', permissions: ['reports.view'] })
 
 const auth = useAuthStore()
 const canExport = computed(() => auth.can('reports.export'))
@@ -221,465 +221,462 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">Reports</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        School-wide operational reports and CSV exports.
-      </p>
-    </div>
+    <VcsPageHeader
+      title="Reports"
+      description="School-wide operational reports and CSV exports."
+    >
+      <template #actions>
+        <VcsButton
+          v-if="canDownloadAuditCertificate"
+          size="sm"
+          @click="downloadAuditCert"
+        >
+          Audit certificate (PDF)
+        </VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p
+      v-if="loadError"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+    >
       {{ loadError }}
     </p>
 
-    <!-- Overview cards -->
-    <section v-if="overview" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Students</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.studentsTotal }}</p>
-        <p class="mt-1 text-xs text-gray-500">{{ overview.studentsActive }} active · {{ overview.studentsArchived }} archived</p>
+    <!-- School overview -->
+    <VcsCard v-if="overview" title="School overview">
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <VcsStatCard
+          label="Students"
+          :value="overview.studentsTotal"
+          :hint="`${overview.studentsActive} active · ${overview.studentsArchived} archived`"
+        />
+        <VcsStatCard label="Teachers" :value="overview.teachers" />
+        <VcsStatCard label="Parents" :value="overview.parents" />
+        <VcsStatCard label="Staff" :value="overview.staff" />
+        <VcsStatCard label="Classes" :value="overview.classes" />
+        <VcsStatCard label="Sections" :value="overview.sections" />
+        <VcsStatCard label="Subjects" :value="overview.subjects" />
+        <VcsStatCard
+          label="Events"
+          :value="overview.eventsUpcoming + overview.eventsPast"
+          :hint="`${overview.eventsUpcoming} upcoming`"
+        />
       </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Teachers</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.teachers }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Parents</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.parents }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Staff</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.staff }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Classes</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.classes }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Sections</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.sections }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Subjects</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.subjects }}</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <p class="text-xs font-medium uppercase text-gray-500">Events</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900">{{ overview.eventsUpcoming + overview.eventsPast }}</p>
-        <p class="mt-1 text-xs text-gray-500">{{ overview.eventsUpcoming }} upcoming</p>
-      </div>
-    </section>
 
-    <section v-if="overview" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <h3 class="text-sm font-medium text-gray-900">Enrollments by status</h3>
-        <dl class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-          <div v-for="n in ['active','completed','promoted','repeated','withdrawn']" :key="n">
-            <dt class="text-xs uppercase text-gray-500">{{ n }}</dt>
-            <dd class="font-medium text-gray-900">{{ overview.enrollmentsByStatus[n as keyof typeof overview.enrollmentsByStatus] }}</dd>
-          </div>
-        </dl>
+      <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div>
+          <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Enrollments by status
+          </p>
+          <dl class="grid grid-cols-2 gap-2 text-body-sm sm:grid-cols-3">
+            <div
+              v-for="n in ['active', 'completed', 'promoted', 'repeated', 'withdrawn']"
+              :key="n"
+            >
+              <dt class="text-caption uppercase text-text-muted">{{ n }}</dt>
+              <dd class="font-medium text-text-primary">
+                {{ overview.enrollmentsByStatus[n as keyof typeof overview.enrollmentsByStatus] }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div>
+          <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
+            Announcements by status
+          </p>
+          <dl class="grid grid-cols-2 gap-2 text-body-sm sm:grid-cols-4">
+            <div
+              v-for="n in ['draft', 'scheduled', 'published', 'archived']"
+              :key="n"
+            >
+              <dt class="text-caption uppercase text-text-muted">{{ n }}</dt>
+              <dd class="font-medium text-text-primary">
+                {{ overview.announcementsByStatus[n as keyof typeof overview.announcementsByStatus] }}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
-        <h3 class="text-sm font-medium text-gray-900">Announcements by status</h3>
-        <dl class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-          <div v-for="n in ['draft','scheduled','published','archived']" :key="n">
-            <dt class="text-xs uppercase text-gray-500">{{ n }}</dt>
-            <dd class="font-medium text-gray-900">{{ overview.announcementsByStatus[n as keyof typeof overview.announcementsByStatus] }}</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
+    </VcsCard>
 
     <!-- Expanded financial reports (Phase 14D) -->
     <section v-if="canViewFinanceReports" class="space-y-4">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-semibold text-gray-900">Financial reports</h2>
-          <p class="mt-1 text-sm text-gray-500">
-            Billed, collected and outstanding by fee purpose, class and term
-            (issued / partially paid / paid invoices).
-          </p>
-        </div>
+      <div>
+        <h2 class="text-h5 text-text-primary">Financial reports</h2>
+        <p class="mt-1 text-body-sm text-text-secondary">
+          Billed, collected and outstanding by fee purpose, class and term
+          (issued / partially paid / paid invoices).
+        </p>
       </div>
 
-      <div class="rounded-lg border border-gray-200 bg-white p-4">
+      <VcsCard>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label class="block">
-            <span class="text-xs font-medium uppercase text-gray-500">Session</span>
+            <span class="text-label font-semibold uppercase tracking-wide text-text-muted">
+              Session
+            </span>
             <select
               v-model="financeFilters.sessionId"
-              class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
             >
               <option value="">All sessions</option>
               <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
             </select>
           </label>
           <label class="block">
-            <span class="text-xs font-medium uppercase text-gray-500">Term</span>
+            <span class="text-label font-semibold uppercase tracking-wide text-text-muted">
+              Term
+            </span>
             <select
               v-model="financeFilters.termId"
               :disabled="!financeFilters.sessionId"
-              class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-50"
+              class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 disabled:bg-surface-muted disabled:text-text-muted"
             >
               <option value="">All terms</option>
               <option v-for="t in terms" :key="t.id" :value="t.id">{{ t.name }}</option>
             </select>
           </label>
           <label class="block">
-            <span class="text-xs font-medium uppercase text-gray-500">Class</span>
+            <span class="text-label font-semibold uppercase tracking-wide text-text-muted">
+              Class
+            </span>
             <select
               v-model="financeFilters.classId"
-              class="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
             >
               <option value="">All classes</option>
               <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
             </select>
           </label>
         </div>
-        <p class="mt-2 text-xs text-gray-500">
+        <p class="mt-2 text-caption text-text-muted">
           Term applies to fee-purpose and class breakdowns; class applies to fee-purpose and term breakdowns.
         </p>
-      </div>
+      </VcsCard>
 
-      <p v-if="financeError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+      <p
+        v-if="financeError"
+        class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+      >
         {{ financeError }}
       </p>
-      <p v-if="financeLoading" class="text-sm text-gray-500">Loading financial reports…</p>
 
       <!-- By fee purpose -->
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3">
-          <div>
-            <h3 class="text-sm font-medium text-gray-900">By fee purpose</h3>
-            <p class="mt-1 text-xs text-gray-500">
-              Collected/outstanding are allocated from invoice payments in proportion to each line's share.
-            </p>
-          </div>
-          <div v-if="canExportFinance" class="flex gap-2">
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+      <VcsCard title="By fee purpose">
+        <template #actions>
+          <template v-if="canExportFinance">
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/fee-purposes', 'finance-by-fee-purpose', 'csv')"
             >
               CSV
-            </button>
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+            </VcsButton>
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/fee-purposes', 'finance-by-fee-purpose', 'xlsx')"
             >
               XLSX
-            </button>
+            </VcsButton>
+          </template>
+        </template>
+        <p class="mb-4 text-body-sm text-text-muted">
+          Collected/outstanding are allocated from invoice payments in proportion to each line's share.
+        </p>
+        <VcsCard v-if="financeLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="3" label="Loading financial reports" />
           </div>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Fee purpose</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Lines</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Invoices</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Billed</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Collected</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Outstanding</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-if="feePurposeReport && feePurposeReport.data.length === 0">
-                <td colspan="6" class="px-4 py-4 text-center text-gray-400">No invoices in scope.</td>
-              </tr>
-              <template v-else-if="feePurposeReport">
-                <tr v-for="r in feePurposeReport.data" :key="r.purpose">
-                  <td class="px-4 py-2 text-gray-900">{{ r.purpose }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.lineCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.invoiceCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(r.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(r.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(r.outstanding) }}</td>
-                </tr>
-                <tr class="bg-gray-50 font-medium">
-                  <td class="px-4 py-2 text-gray-900">Total</td>
-                  <td class="px-4 py-2"></td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ feePurposeReport.totals.invoiceCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(feePurposeReport.totals.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(feePurposeReport.totals.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(feePurposeReport.totals.outstanding) }}</td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </VcsCard>
+        <VcsCard
+          v-else-if="!feePurposeReport || feePurposeReport.data.length === 0"
+          flush
+        >
+          <VcsEmptyState title="No invoices in scope." />
+        </VcsCard>
+        <VcsTable v-else>
+          <template #header>
+            <tr>
+              <th scope="col">Fee purpose</th>
+              <th scope="col" class="text-right">Lines</th>
+              <th scope="col" class="text-right">Invoices</th>
+              <th scope="col" class="text-right">Billed</th>
+              <th scope="col" class="text-right">Collected</th>
+              <th scope="col" class="text-right">Outstanding</th>
+            </tr>
+          </template>
+          <tr v-for="r in feePurposeReport.data" :key="r.purpose">
+            <td class="text-text-primary">{{ r.purpose }}</td>
+            <td class="text-right text-text-secondary">{{ r.lineCount }}</td>
+            <td class="text-right text-text-secondary">{{ r.invoiceCount }}</td>
+            <td class="text-right text-text-primary">{{ formatMoney(r.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(r.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(r.outstanding) }}</td>
+          </tr>
+          <tr class="bg-surface-subtle font-medium">
+            <td class="text-text-primary">Total</td>
+            <td></td>
+            <td class="text-right text-text-primary">{{ feePurposeReport.totals.invoiceCount }}</td>
+            <td class="text-right text-text-primary">{{ formatMoney(feePurposeReport.totals.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(feePurposeReport.totals.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(feePurposeReport.totals.outstanding) }}</td>
+          </tr>
+        </VcsTable>
+      </VcsCard>
 
       <!-- By class -->
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3">
-          <h3 class="text-sm font-medium text-gray-900">By class (active enrollment)</h3>
-          <div v-if="canExportFinance" class="flex gap-2">
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+      <VcsCard title="By class (active enrollment)">
+        <template #actions>
+          <template v-if="canExportFinance">
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/by-class', 'finance-by-class', 'csv')"
             >
               CSV
-            </button>
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+            </VcsButton>
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/by-class', 'finance-by-class', 'xlsx')"
             >
               XLSX
-            </button>
+            </VcsButton>
+          </template>
+        </template>
+        <VcsCard v-if="financeLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="3" label="Loading financial reports" />
           </div>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Class</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Invoices</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Students</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Billed</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Collected</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Outstanding</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-if="byClassReport && byClassReport.data.length === 0">
-                <td colspan="6" class="px-4 py-4 text-center text-gray-400">No invoices in scope.</td>
-              </tr>
-              <template v-else-if="byClassReport">
-                <tr v-for="r in byClassReport.data" :key="r.classId ?? 'unassigned'">
-                  <td class="px-4 py-2 text-gray-900">{{ r.className }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.invoiceCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.studentCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(r.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(r.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(r.outstanding) }}</td>
-                </tr>
-                <tr class="bg-gray-50 font-medium">
-                  <td class="px-4 py-2 text-gray-900">Total</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ byClassReport.totals.invoiceCount }}</td>
-                  <td class="px-4 py-2"></td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(byClassReport.totals.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(byClassReport.totals.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(byClassReport.totals.outstanding) }}</td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </VcsCard>
+        <VcsCard
+          v-else-if="!byClassReport || byClassReport.data.length === 0"
+          flush
+        >
+          <VcsEmptyState title="No invoices in scope." />
+        </VcsCard>
+        <VcsTable v-else>
+          <template #header>
+            <tr>
+              <th scope="col">Class</th>
+              <th scope="col" class="text-right">Invoices</th>
+              <th scope="col" class="text-right">Students</th>
+              <th scope="col" class="text-right">Billed</th>
+              <th scope="col" class="text-right">Collected</th>
+              <th scope="col" class="text-right">Outstanding</th>
+            </tr>
+          </template>
+          <tr v-for="r in byClassReport.data" :key="r.classId ?? 'unassigned'">
+            <td class="text-text-primary">{{ r.className }}</td>
+            <td class="text-right text-text-secondary">{{ r.invoiceCount }}</td>
+            <td class="text-right text-text-secondary">{{ r.studentCount }}</td>
+            <td class="text-right text-text-primary">{{ formatMoney(r.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(r.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(r.outstanding) }}</td>
+          </tr>
+          <tr class="bg-surface-subtle font-medium">
+            <td class="text-text-primary">Total</td>
+            <td class="text-right text-text-primary">{{ byClassReport.totals.invoiceCount }}</td>
+            <td></td>
+            <td class="text-right text-text-primary">{{ formatMoney(byClassReport.totals.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(byClassReport.totals.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(byClassReport.totals.outstanding) }}</td>
+          </tr>
+        </VcsTable>
+      </VcsCard>
 
       <!-- By term -->
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3">
-          <h3 class="text-sm font-medium text-gray-900">By term</h3>
-          <div v-if="canExportFinance" class="flex gap-2">
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+      <VcsCard title="By term">
+        <template #actions>
+          <template v-if="canExportFinance">
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/by-term', 'finance-by-term', 'csv')"
             >
               CSV
-            </button>
-            <button
-              class="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50"
+            </VcsButton>
+            <VcsButton
+              size="sm"
+              variant="secondary"
               @click="exportFinance('/reports/finance/by-term', 'finance-by-term', 'xlsx')"
             >
               XLSX
-            </button>
+            </VcsButton>
+          </template>
+        </template>
+        <VcsCard v-if="financeLoading" flush>
+          <div class="p-6">
+            <VcsLoadingState variant="rows" :count="3" label="Loading financial reports" />
           </div>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Term</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Invoices</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Students</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Billed</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Collected</th>
-                <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Outstanding</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr v-if="byTermReport && byTermReport.data.length === 0">
-                <td colspan="6" class="px-4 py-4 text-center text-gray-400">No invoices in scope.</td>
-              </tr>
-              <template v-else-if="byTermReport">
-                <tr v-for="r in byTermReport.data" :key="r.termId ?? 'unassigned'">
-                  <td class="px-4 py-2 text-gray-900">{{ r.termName }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.invoiceCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-500">{{ r.studentCount }}</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(r.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(r.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(r.outstanding) }}</td>
-                </tr>
-                <tr class="bg-gray-50 font-medium">
-                  <td class="px-4 py-2 text-gray-900">Total</td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ byTermReport.totals.invoiceCount }}</td>
-                  <td class="px-4 py-2"></td>
-                  <td class="px-4 py-2 text-right text-gray-900">{{ formatMoney(byTermReport.totals.billed) }}</td>
-                  <td class="px-4 py-2 text-right text-green-700">{{ formatMoney(byTermReport.totals.collected) }}</td>
-                  <td class="px-4 py-2 text-right text-red-700">{{ formatMoney(byTermReport.totals.outstanding) }}</td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </VcsCard>
+        <VcsCard
+          v-else-if="!byTermReport || byTermReport.data.length === 0"
+          flush
+        >
+          <VcsEmptyState title="No invoices in scope." />
+        </VcsCard>
+        <VcsTable v-else>
+          <template #header>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col" class="text-right">Invoices</th>
+              <th scope="col" class="text-right">Students</th>
+              <th scope="col" class="text-right">Billed</th>
+              <th scope="col" class="text-right">Collected</th>
+              <th scope="col" class="text-right">Outstanding</th>
+            </tr>
+          </template>
+          <tr v-for="r in byTermReport.data" :key="r.termId ?? 'unassigned'">
+            <td class="text-text-primary">{{ r.termName }}</td>
+            <td class="text-right text-text-secondary">{{ r.invoiceCount }}</td>
+            <td class="text-right text-text-secondary">{{ r.studentCount }}</td>
+            <td class="text-right text-text-primary">{{ formatMoney(r.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(r.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(r.outstanding) }}</td>
+          </tr>
+          <tr class="bg-surface-subtle font-medium">
+            <td class="text-text-primary">Total</td>
+            <td class="text-right text-text-primary">{{ byTermReport.totals.invoiceCount }}</td>
+            <td></td>
+            <td class="text-right text-text-primary">{{ formatMoney(byTermReport.totals.billed) }}</td>
+            <td class="text-right text-success">{{ formatMoney(byTermReport.totals.collected) }}</td>
+            <td class="text-right text-danger">{{ formatMoney(byTermReport.totals.outstanding) }}</td>
+          </tr>
+        </VcsTable>
+      </VcsCard>
     </section>
 
     <!-- CSV exports -->
-    <section class="rounded-lg border border-gray-200 bg-white p-4">
-      <h3 class="text-sm font-medium text-gray-900">Exports</h3>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <button
+    <VcsCard title="Exports">
+      <div class="flex flex-wrap gap-2">
+        <VcsButton
           v-if="canExport"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+          size="sm"
+          variant="secondary"
           @click="exportAttendance"
         >
           Attendance CSV
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
           v-if="canExport"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+          size="sm"
+          variant="secondary"
           @click="exportEnrollments"
         >
           Enrollments CSV
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
           v-if="canExport"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+          size="sm"
+          variant="secondary"
           @click="exportStudents"
         >
           Student directory CSV
-        </button>
-        <button
+        </VcsButton>
+        <VcsButton
           v-if="canExport && admissions"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+          size="sm"
+          variant="secondary"
           @click="exportAdmissionsPipeline"
         >
           Admissions pipeline CSV
-        </button>
-        <button
-          v-if="canDownloadAuditCertificate"
-          class="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm text-indigo-700 hover:bg-indigo-100"
-          @click="downloadAuditCert"
-        >
-          Audit certificate (PDF)
-        </button>
-        <NuxtLink
+        </VcsButton>
+        <VcsButton
           v-if="auth.can('audit_logs.view')"
+          size="sm"
+          variant="secondary"
           to="/audit-logs"
-          class="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
         >
           Open audit logs →
-        </NuxtLink>
+        </VcsButton>
       </div>
-      <p v-if="!canExport" class="mt-2 text-xs text-gray-500">
+      <p v-if="!canExport" class="mt-3 text-caption text-text-muted">
         CSV export requires the <code class="font-mono">reports.export</code> permission.
       </p>
-    </section>
+    </VcsCard>
 
     <!-- Admissions pipeline -->
-    <section
-      v-if="admissions"
-      class="overflow-hidden rounded-lg border border-gray-200 bg-white"
-    >
-      <div class="border-b border-gray-200 px-4 py-3 flex items-center justify-between">
-        <div>
-          <h3 class="text-sm font-medium text-gray-900">Admissions pipeline</h3>
-          <p class="mt-1 text-xs text-gray-500">
-            {{ admissions.total }} application{{ admissions.total === 1 ? '' : 's' }} across all stages
-          </p>
-        </div>
-      </div>
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50">
+    <VcsCard v-if="admissions" title="Admissions pipeline">
+      <p class="mb-4 text-body-sm text-text-muted">
+        {{ admissions.total }} application{{ admissions.total === 1 ? '' : 's' }} across all stages
+      </p>
+      <VcsCard v-if="admissions.data.length === 0" flush>
+        <VcsEmptyState title="No admissions data in scope." />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #header>
           <tr>
-            <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Stage</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Count</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Share (%)</th>
+            <th scope="col">Stage</th>
+            <th scope="col" class="text-right">Count</th>
+            <th scope="col" class="text-right">Share (%)</th>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="admissions.data.length === 0">
-            <td colspan="3" class="px-4 py-4 text-center text-gray-400">No admissions data in scope.</td>
-          </tr>
-          <template v-else>
-            <tr v-for="row in admissions.data" :key="row.status">
-              <td class="px-4 py-2 text-gray-900">{{ stageLabel(row.status) }}</td>
-              <td class="px-4 py-2 text-right text-gray-900">{{ row.count }}</td>
-              <td class="px-4 py-2 text-right text-gray-500">
-                {{ admissions.total > 0 ? ((row.count / admissions.total) * 100).toFixed(1) : '0.0' }}
-              </td>
-            </tr>
-            <tr class="bg-gray-50 font-medium">
-              <td class="px-4 py-2 text-gray-900">Total</td>
-              <td class="px-4 py-2 text-right text-gray-900">{{ admissions.total }}</td>
-              <td class="px-4 py-2 text-right text-gray-500">100.0</td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </section>
+        </template>
+        <tr v-for="row in admissions.data" :key="row.status">
+          <td class="text-text-primary">{{ stageLabel(row.status) }}</td>
+          <td class="text-right text-text-primary">{{ row.count }}</td>
+          <td class="text-right text-text-secondary">
+            {{ admissions.total > 0 ? ((row.count / admissions.total) * 100).toFixed(1) : '0.0' }}
+          </td>
+        </tr>
+        <tr class="bg-surface-subtle font-medium">
+          <td class="text-text-primary">Total</td>
+          <td class="text-right text-text-primary">{{ admissions.total }}</td>
+          <td class="text-right text-text-secondary">100.0</td>
+        </tr>
+      </VcsTable>
+    </VcsCard>
 
     <!-- Attendance per class -->
-    <section class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-      <div class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-        <h3 class="text-sm font-medium text-gray-900">Attendance by class</h3>
-      </div>
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50">
+    <VcsCard title="Attendance by class">
+      <VcsCard v-if="attendance.length === 0" flush>
+        <VcsEmptyState title="No attendance records in scope." />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #header>
           <tr>
-            <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Class</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Present</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Absent</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Late</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Excused</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Total</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Rate (%)</th>
+            <th scope="col">Class</th>
+            <th scope="col" class="text-right">Present</th>
+            <th scope="col" class="text-right">Absent</th>
+            <th scope="col" class="text-right">Late</th>
+            <th scope="col" class="text-right">Excused</th>
+            <th scope="col" class="text-right">Total</th>
+            <th scope="col" class="text-right">Rate (%)</th>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="attendance.length === 0">
-            <td colspan="7" class="px-4 py-4 text-center text-gray-400">No attendance records in scope.</td>
-          </tr>
-          <tr v-for="r in attendance" v-else :key="r.classId">
-            <td class="px-4 py-2 text-gray-900">{{ r.className }}</td>
-            <td class="px-4 py-2 text-right text-green-700">{{ r.present }}</td>
-            <td class="px-4 py-2 text-right text-red-700">{{ r.absent }}</td>
-            <td class="px-4 py-2 text-right text-yellow-700">{{ r.late }}</td>
-            <td class="px-4 py-2 text-right text-gray-500">{{ r.excused }}</td>
-            <td class="px-4 py-2 text-right text-gray-900">{{ r.total }}</td>
-            <td class="px-4 py-2 text-right font-medium text-gray-900">{{ r.rate }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+        </template>
+        <tr v-for="r in attendance" :key="r.classId">
+          <td class="text-text-primary">{{ r.className }}</td>
+          <td class="text-right text-success">{{ r.present }}</td>
+          <td class="text-right text-danger">{{ r.absent }}</td>
+          <td class="text-right text-warning">{{ r.late }}</td>
+          <td class="text-right text-text-secondary">{{ r.excused }}</td>
+          <td class="text-right text-text-primary">{{ r.total }}</td>
+          <td class="text-right font-medium text-text-primary">{{ r.rate }}</td>
+        </tr>
+      </VcsTable>
+    </VcsCard>
 
     <!-- Enrollments per class x status -->
-    <section class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-      <div class="border-b border-gray-200 px-4 py-3">
-        <h3 class="text-sm font-medium text-gray-900">Enrollments by class × status</h3>
-      </div>
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50">
+    <VcsCard title="Enrollments by class × status">
+      <VcsCard v-if="enrollments.length === 0" flush>
+        <VcsEmptyState title="No enrollments in scope." />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #header>
           <tr>
-            <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Class</th>
-            <th class="px-4 py-2 text-left text-xs font-semibold uppercase text-gray-500">Status</th>
-            <th class="px-4 py-2 text-right text-xs font-semibold uppercase text-gray-500">Count</th>
+            <th scope="col">Class</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Count</th>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="enrollments.length === 0">
-            <td colspan="3" class="px-4 py-4 text-center text-gray-400">No enrollments in scope.</td>
-          </tr>
-          <tr v-for="r in enrollments" v-else :key="`${r.classId}-${r.status}`">
-            <td class="px-4 py-2 text-gray-900">{{ r.className }}</td>
-            <td class="px-4 py-2 font-mono text-xs text-gray-700">{{ r.status }}</td>
-            <td class="px-4 py-2 text-right text-gray-900">{{ r.count }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+        </template>
+        <tr v-for="r in enrollments" :key="`${r.classId}-${r.status}`">
+          <td class="text-text-primary">{{ r.className }}</td>
+          <td class="font-mono text-caption text-text-secondary">{{ r.status }}</td>
+          <td class="text-right text-text-primary">{{ r.count }}</td>
+        </tr>
+      </VcsTable>
+    </VcsCard>
   </div>
 </template>

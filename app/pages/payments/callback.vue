@@ -31,37 +31,35 @@ onMounted(async () => {
 
 <template>
   <div class="mx-auto max-w-lg px-4 py-16">
-    <div
-      class="rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm"
-    >
+    <VcsCard class="text-center">
       <template v-if="state === 'loading'">
-        <h1 class="text-lg font-semibold text-gray-900">
+        <h1 class="text-h5 text-text-primary">
           Confirming your payment…
         </h1>
-        <p class="mt-2 text-sm text-gray-500">
+        <p class="mt-2 text-body-sm text-text-secondary">
           Please wait while we verify the transaction with the payment
           gateway.
         </p>
       </template>
 
       <template v-else-if="state === 'error'">
-        <h1 class="text-lg font-semibold text-red-700">
+        <h1 class="text-h5 text-danger">
           We could not confirm this payment
         </h1>
-        <p class="mt-2 text-sm text-gray-600">{{ errorMessage }}</p>
-        <p class="mt-2 text-sm text-gray-500">
+        <p class="mt-2 text-body-sm text-text-secondary">{{ errorMessage }}</p>
+        <p class="mt-2 text-body-sm text-text-muted">
           If money left your account, the school office can reconcile it —
           quote your payment reference.
         </p>
       </template>
 
       <template v-else-if="result?.verified">
-        <h1 class="text-lg font-semibold text-green-700">Payment confirmed</h1>
-        <p class="mt-2 text-sm text-gray-600">
+        <h1 class="text-h5 text-success">Payment confirmed</h1>
+        <p class="mt-2 text-body-sm text-text-secondary">
           {{ formatMoney(result.payment.amount) }} received on invoice
           {{ result.payment.invoiceNumber }}.
         </p>
-        <p class="mt-1 text-xs text-gray-500">
+        <p class="mt-1 text-caption text-text-muted">
           Reference {{ result.payment.paymentReference }}
           <template v-if="result.payment.receiptNumber">
             · Receipt {{ result.payment.receiptNumber }}
@@ -70,10 +68,10 @@ onMounted(async () => {
       </template>
 
       <template v-else>
-        <h1 class="text-lg font-semibold text-amber-700">
+        <h1 class="text-h5 text-warning">
           Payment not yet confirmed
         </h1>
-        <p class="mt-2 text-sm text-gray-600">
+        <p class="mt-2 text-body-sm text-text-secondary">
           The gateway reports this transaction as
           "{{ result?.gatewayStatus ?? 'pending' }}". If you completed the
           payment, it will reflect shortly — you can safely close this page
@@ -81,12 +79,9 @@ onMounted(async () => {
         </p>
       </template>
 
-      <NuxtLink
-        to="/billing"
-        class="mt-6 inline-block rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-      >
+      <VcsButton to="/billing" class="mt-6">
         Back to my billing
-      </NuxtLink>
-    </div>
+      </VcsButton>
+    </VcsCard>
   </div>
 </template>

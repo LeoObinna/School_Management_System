@@ -16,7 +16,7 @@ import type {
 } from '~/shared/types'
 import type { FeeItemInput } from '~/shared/schemas'
 
-definePageMeta({ permissions: ['fees.view'] })
+definePageMeta({ layout: 'staff', permissions: ['fees.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('fees.manage_structure'))
@@ -257,329 +257,292 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-6 px-4 py-8">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Fee structures</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Templates of fees charged per session and class.
-        </p>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Fee structures"
+      description="Templates of fees charged per session and class."
+    >
+      <template #actions>
+        <VcsButton v-if="canManage" @click="openCreate">
+          New structure
+        </VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <VcsCard flush>
+      <div class="p-4">
+        <div class="sm:max-w-xs">
+          <VcsSelect
+            v-model="sessionFilter"
+            label="Session"
+            :options="sessions.map((s) => ({ value: s.id, label: s.name }))"
+          />
+        </div>
       </div>
-      <button
-        v-if="canManage"
-        class="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New structure
-      </button>
-    </header>
+    </VcsCard>
 
-    <section class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <label class="block text-sm">
-        <span class="text-gray-700">Session</span>
-        <select
-          v-model="sessionFilter"
-          class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm sm:w-64"
-        >
-          <option v-for="s in sessions" :key="s.id" :value="s.id">
-            {{ s.name }}
-          </option>
-        </select>
-      </label>
-    </section>
-
-    <p v-if="loading" class="text-sm text-gray-500">Loading…</p>
+    <VcsLoadingState
+      v-if="loading"
+      variant="rows"
+      :count="3"
+      label="Loading fee structures"
+    />
     <p
       v-else-if="loadError"
-      class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
       {{ loadError }}
     </p>
 
     <div v-else class="space-y-4">
-      <p
-        v-if="structures.length === 0"
-        class="rounded-md bg-gray-50 p-4 text-sm text-gray-600"
-      >
-        No fee structures in this session.
-      </p>
+      <VcsCard v-if="structures.length === 0" flush>
+        <VcsEmptyState title="No fee structures in this session." />
+      </VcsCard>
 
-      <article
-        v-for="s in structures"
-        :key="s.id"
-        class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm"
-      >
-        <header
-          class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-gray-50 px-5 py-3"
-        >
-          <div>
-            <h2 class="font-medium text-gray-900">{{ s.name }}</h2>
-            <p class="text-xs text-gray-500">
-              {{ className(s.classId) }} · {{ s.sessionName }}
-              <span
-                :class="[
-                  'ml-2 rounded-full px-2 py-0.5 text-xs',
-                  s.isActive
-                    ? 'bg-green-100 text-green-700'
-                    : 'bg-gray-200 text-gray-600',
-                ]"
-              >
-                {{ s.isActive ? 'Active' : 'Inactive' }}
-              </span>
-            </p>
-          </div>
-          <button
+      <VcsCard v-for="s in structures" :key="s.id" :title="s.name">
+        <template #actions>
+          <VcsButton
             v-if="canManage"
-            class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+            variant="ghost"
+            size="sm"
             @click="openEdit(s)"
           >
             Edit
-          </button>
-        </header>
-        <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-100 text-sm">
-          <thead class="text-xs uppercase tracking-wide text-gray-500">
-            <tr>
-              <th class="px-5 py-2 text-left">Item</th>
-              <th class="px-5 py-2 text-right">Amount</th>
-              <th class="px-5 py-2 text-center">Optional</th>
-              <th class="px-5 py-2 text-left">Due</th>
-              <th v-if="canManage" class="px-5 py-2"></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-50">
+          </VcsButton>
+        </template>
+
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="text-body-sm text-text-secondary">
+              {{ className(s.classId) }} · {{ s.sessionName }}
+            </p>
+            <VcsStatusBadge :status="s.isActive ? 'Active' : 'Inactive'" />
+          </div>
+
+          <VcsTable>
+            <template #caption>Fee items for {{ s.name }}</template>
+            <template #header>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col" class="text-right">Amount</th>
+                <th scope="col" class="text-center">Optional</th>
+                <th scope="col">Due</th>
+                <th v-if="canManage" scope="col">
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>
+            </template>
+
             <tr v-for="item in s.items" :key="item.id">
-              <td class="px-5 py-2">
-                <div class="font-medium text-gray-900">{{ item.name }}</div>
-                <div v-if="item.description" class="text-xs text-gray-500">
+              <td>
+                <div class="font-medium text-text-primary">{{ item.name }}</div>
+                <div v-if="item.description" class="text-caption text-text-muted">
                   {{ item.description }}
                 </div>
               </td>
-              <td class="px-5 py-2 text-right text-gray-900">
+              <td class="whitespace-nowrap text-right text-text-primary">
                 {{ formatMoney(item.amount) }}
               </td>
-              <td class="px-5 py-2 text-center text-gray-600">
+              <td class="text-center text-text-secondary">
                 {{ item.isOptional ? 'Yes' : 'No' }}
               </td>
-              <td class="px-5 py-2 text-gray-600">
+              <td class="whitespace-nowrap text-text-secondary">
                 {{ item.dueDate ?? '—' }}
               </td>
-              <td v-if="canManage" class="px-5 py-2 text-right">
-                <button
-                  class="mr-3 text-xs text-indigo-600 hover:underline"
-                  @click="openEditItem(s, item)"
-                >
-                  Edit
-                </button>
-                <button
-                  class="text-xs text-red-600 hover:underline"
-                  @click="removeItem(s, item)"
-                >
-                  Delete
-                </button>
+              <td v-if="canManage">
+                <div class="flex flex-wrap justify-end gap-2">
+                  <VcsButton
+                    variant="ghost"
+                    size="sm"
+                    @click="openEditItem(s, item)"
+                  >
+                    Edit
+                  </VcsButton>
+                  <VcsButton
+                    variant="danger"
+                    size="sm"
+                    @click="removeItem(s, item)"
+                  >
+                    Delete
+                  </VcsButton>
+                </div>
               </td>
             </tr>
-          </tbody>
-        </table>
+          </VcsTable>
+
+          <div v-if="canManage">
+            <VcsButton variant="ghost" size="sm" @click="openAddItem(s)">
+              + Add fee item
+            </VcsButton>
+          </div>
         </div>
-        <div
-          v-if="canManage"
-          class="border-t border-gray-100 px-5 py-2"
-        >
-          <button
-            class="text-xs font-medium text-indigo-600 hover:underline"
-            @click="openAddItem(s)"
-          >
-            + Add fee item
-          </button>
-        </div>
-      </article>
+      </VcsCard>
     </div>
 
     <!-- Structure create/edit modal -->
-    <div
-      v-if="editOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      @click.self="editOpen = false"
+    <VcsModal
+      :open="editOpen"
+      :title="editingId ? 'Edit fee structure' : 'New fee structure'"
+      size="lg"
+      @close="editOpen = false"
     >
-      <div class="my-8 w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
-        <h2 class="text-lg font-medium text-gray-900">
-          {{ editingId ? 'Edit fee structure' : 'New fee structure' }}
-        </h2>
-        <div class="mt-4 space-y-4">
-          <label class="block text-sm">
-            <span class="text-gray-700">Name</span>
+      <div class="space-y-4">
+        <VcsInput
+          v-model="form.name"
+          label="Name"
+          placeholder="e.g. First Term Fees"
+        />
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.classId"
+            label="Class (blank = all classes)"
+            :options="[
+              { value: '', label: 'All classes' },
+              ...classes.map((c) => ({ value: c.id, label: c.name })),
+            ]"
+          />
+          <label class="flex items-center gap-2 pt-6 text-body-sm text-text-primary">
             <input
-              v-model="form.name"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              placeholder="e.g. First Term Fees"
+              v-model="form.isActive"
+              type="checkbox"
+              class="h-4 w-4 accent-brand-primary"
             />
+            Active
           </label>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label class="block text-sm">
-              <span class="text-gray-700">Class (blank = all classes)</span>
-              <select
-                v-model="form.classId"
-                class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              >
-                <option value="">All classes</option>
-                <option v-for="c in classes" :key="c.id" :value="c.id">
-                  {{ c.name }}
-                </option>
-              </select>
-            </label>
-            <label class="flex items-center gap-2 pt-6 text-sm text-gray-700">
-              <input v-model="form.isActive" type="checkbox" />
-              Active
-            </label>
-          </div>
-          <label class="block text-sm">
-            <span class="text-gray-700">Description</span>
-            <textarea
-              v-model="form.description"
-              rows="2"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            ></textarea>
-          </label>
+        </div>
+        <label class="block space-y-1.5 text-body-sm font-semibold text-text-primary">
+          <span>Description</span>
+          <textarea
+            v-model="form.description"
+            rows="2"
+            class="block w-full rounded-md border border-border-strong bg-surface px-3.5 py-2 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          ></textarea>
+        </label>
 
-          <fieldset class="rounded-md border border-gray-200 p-3">
-            <legend class="px-1 text-xs font-medium uppercase text-gray-500">
-              Fee items
-            </legend>
-            <div class="space-y-3">
-              <div
-                v-for="(item, idx) in form.items"
-                :key="idx"
-                class="grid grid-cols-12 gap-2"
+        <fieldset class="rounded-md border border-border-default p-3">
+          <legend class="px-1 text-label uppercase text-text-secondary">
+            Fee items
+          </legend>
+          <div class="space-y-3">
+            <div
+              v-for="(item, idx) in form.items"
+              :key="idx"
+              class="grid grid-cols-1 gap-2 border-b border-border-default pb-3 last:border-b-0 last:pb-0 sm:grid-cols-12"
+            >
+              <input
+                v-model="item.name"
+                :aria-label="`Fee item ${idx + 1} name`"
+                placeholder="Item name"
+                class="w-full rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 sm:col-span-3"
+              />
+              <input
+                v-model="item.amount"
+                :aria-label="`Fee item ${idx + 1} amount`"
+                inputmode="decimal"
+                placeholder="Amount"
+                class="w-full rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 sm:col-span-2"
+              />
+              <input
+                v-model="item.dueDate"
+                :aria-label="`Fee item ${idx + 1} due date`"
+                type="date"
+                class="w-full rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 sm:col-span-3"
+              />
+              <label
+                class="flex items-center gap-2 text-body-sm text-text-secondary sm:col-span-2"
               >
                 <input
-                  v-model="item.name"
-                  placeholder="Item name"
-                  class="col-span-4 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  v-model="item.isOptional"
+                  type="checkbox"
+                  class="h-4 w-4 accent-brand-primary"
                 />
-                <input
-                  v-model="item.amount"
-                  inputmode="decimal"
-                  placeholder="Amount"
-                  class="col-span-2 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                />
-                <input
-                  v-model="item.dueDate"
-                  type="date"
-                  class="col-span-3 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-                />
-                <label
-                  class="col-span-2 flex items-center gap-1 text-xs text-gray-600"
-                >
-                  <input v-model="item.isOptional" type="checkbox" />
-                  Optional
-                </label>
-                <button
-                  type="button"
-                  class="col-span-1 text-xs text-red-600 hover:underline"
-                  @click="removeItemRow(idx)"
-                >
-                  Remove
-                </button>
-              </div>
-              <button
+                Optional
+              </label>
+              <VcsButton
                 type="button"
-                class="text-xs font-medium text-indigo-600 hover:underline"
-                @click="addItemRow"
+                variant="danger"
+                size="sm"
+                class="justify-self-start sm:col-span-2 sm:justify-self-end"
+                @click="removeItemRow(idx)"
               >
-                + Add item
-              </button>
+                Remove
+              </VcsButton>
             </div>
-          </fieldset>
+            <VcsButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              @click="addItemRow"
+            >
+              + Add item
+            </VcsButton>
+          </div>
+        </fieldset>
 
-          <p
-            v-if="formError"
-            class="rounded-md bg-red-50 p-2 text-sm text-red-700"
-          >
-            {{ formError }}
-          </p>
-        </div>
-        <div class="mt-6 flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-            @click="editOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            :disabled="saving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            @click="submitForm"
-          >
-            {{ saving ? 'Saving…' : 'Save' }}
-          </button>
-        </div>
+        <p
+          v-if="formError"
+          class="rounded-md bg-danger/10 p-2 text-body-sm text-danger"
+        >
+          {{ formError }}
+        </p>
       </div>
-    </div>
+      <template #footer>
+        <VcsButton variant="secondary" @click="editOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :disabled="saving" :loading="saving" @click="submitForm">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
 
     <!-- Single fee-item modal -->
-    <div
-      v-if="itemModalOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      @click.self="itemModalOpen = false"
+    <VcsModal
+      :open="itemModalOpen"
+      :title="itemEditingId ? 'Edit fee item' : 'Add fee item'"
+      @close="itemModalOpen = false"
     >
-      <div class="my-8 w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-        <h2 class="text-lg font-medium text-gray-900">
-          {{ itemEditingId ? 'Edit fee item' : 'Add fee item' }}
-        </h2>
-        <div class="mt-4 space-y-3">
-          <label class="block text-sm">
-            <span class="text-gray-700">Name</span>
-            <input
-              v-model="itemForm.name"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Amount</span>
-            <input
-              v-model="itemForm.amount"
-              inputmode="decimal"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Due date</span>
-            <input
-              v-model="itemForm.dueDate"
-              type="date"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="flex items-center gap-2 text-sm text-gray-700">
-            <input v-model="itemForm.isOptional" type="checkbox" />
-            Optional fee
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Description</span>
-            <textarea
-              v-model="itemForm.description"
-              rows="2"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            ></textarea>
-          </label>
-        </div>
-        <div class="mt-6 flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-            @click="itemModalOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            :disabled="itemSaving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            @click="submitItem"
-          >
-            {{ itemSaving ? 'Saving…' : 'Save' }}
-          </button>
-        </div>
+      <div class="space-y-3">
+        <VcsInput v-model="itemForm.name" label="Name" />
+        <VcsInput
+          v-model="itemForm.amount"
+          label="Amount"
+          inputmode="decimal"
+        />
+        <VcsInput
+          v-model="itemForm.dueDate"
+          label="Due date"
+          type="date"
+        />
+        <label class="flex items-center gap-2 text-body-sm text-text-primary">
+          <input
+            v-model="itemForm.isOptional"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+          />
+          Optional fee
+        </label>
+        <label class="block space-y-1.5 text-body-sm font-semibold text-text-primary">
+          <span>Description</span>
+          <textarea
+            v-model="itemForm.description"
+            rows="2"
+            class="block w-full rounded-md border border-border-strong bg-surface px-3.5 py-2 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          ></textarea>
+        </label>
       </div>
-    </div>
+      <template #footer>
+        <VcsButton variant="secondary" @click="itemModalOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton
+          :disabled="itemSaving"
+          :loading="itemSaving"
+          @click="submitItem"
+        >
+          {{ itemSaving ? 'Saving…' : 'Save' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

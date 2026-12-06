@@ -16,7 +16,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['assignments.view'] })
+definePageMeta({ layout: 'staff', permissions: ['assignments.view'] })
 
 const auth = useAuthStore()
 const isStaff = computed(() => auth.can('assignments.create'))
@@ -123,17 +123,6 @@ function isOverdue(a: AssignmentListItem) {
       (a.mySubmission.status === 'draft') &&
       new Date(a.dueDate).getTime() < Date.now(),
   )
-}
-
-const STATUS_STYLES: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  scheduled: 'bg-amber-100 text-amber-800',
-  published: 'bg-green-100 text-green-700',
-  archived: 'bg-gray-200 text-gray-600',
-  submitted: 'bg-blue-100 text-blue-800',
-  late: 'bg-amber-100 text-amber-800',
-  graded: 'bg-green-100 text-green-700',
-  returned: 'bg-purple-100 text-purple-800',
 }
 
 // --- Staff: create / edit --------------------------------------------------
@@ -477,39 +466,39 @@ function formatBytes(bytes: number | null | undefined) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">
-          {{ isStaff ? 'Assignments' : 'My Assignments' }}
-        </h1>
-        <p class="mt-1 text-sm text-gray-500">
-          {{
-            isStaff
-              ? 'Set work, attach materials and grade submissions.'
-              : 'Published work for your enrolled classes.'
-          }}
-        </p>
-      </div>
-      <button
-        v-if="isStaff"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New assignment
-      </button>
-    </div>
+    <VcsPageHeader
+      :title="isStaff ? 'Assignments' : 'My Assignments'"
+      :description="
+        isStaff
+          ? 'Set work, attach materials and grade submissions.'
+          : 'Published work for your enrolled classes.'
+      "
+    >
+      <template v-if="isStaff" #actions>
+        <VcsButton @click="openCreate">New assignment</VcsButton>
+      </template>
+    </VcsPageHeader>
 
     <div class="flex flex-wrap gap-3">
-      <select v-model="filters.sessionId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
+      <select
+        v-model="filters.sessionId"
+        class="rounded-md border border-border-strong bg-surface px-3 py-2 text-body-sm text-text-primary"
+      >
         <option value="">All sessions</option>
         <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
       </select>
       <template v-if="isStaff">
-        <select v-model="filters.classId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
+        <select
+          v-model="filters.classId"
+          class="rounded-md border border-border-strong bg-surface px-3 py-2 text-body-sm text-text-primary"
+        >
           <option value="">All classes</option>
           <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
-        <select v-model="filters.status" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
+        <select
+          v-model="filters.status"
+          class="rounded-md border border-border-strong bg-surface px-3 py-2 text-body-sm text-text-primary"
+        >
           <option value="">All statuses</option>
           <option v-for="s in PUBLICATION_STATUSES" :key="s" :value="s">
             {{ s.charAt(0).toUpperCase() + s.slice(1) }}
@@ -518,39 +507,31 @@ function formatBytes(bytes: number | null | undefined) {
       </template>
     </div>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ loadError }}</p>
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ loadError }}</p>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading assignments" />
+      </div>
+    </VcsCard>
 
-    <div v-else-if="assignments.length === 0" class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-      No assignments found.
-    </div>
+    <VcsCard v-else-if="assignments.length === 0" flush>
+      <VcsEmptyState title="No assignments found." />
+    </VcsCard>
 
     <div v-else class="space-y-3">
-      <article
-        v-for="a in assignments"
-        :key="a.id"
-        class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm"
-      >
+      <VcsCard v-for="a in assignments" :key="a.id">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-medium text-gray-900">{{ a.title }}</h2>
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_STYLES[a.status]"
-              >
-                {{ a.status }}
-              </span>
-              <span
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-body font-semibold text-text-primary">{{ a.title }}</h2>
+              <VcsStatusBadge :status="a.status" />
+              <VcsStatusBadge
                 v-if="isStaff === false && a.mySubmission"
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_STYLES[a.mySubmission.status]"
-              >
-                {{ a.mySubmission.status }}
-              </span>
+                :status="a.mySubmission.status"
+              />
             </div>
-            <p class="mt-1 text-sm text-gray-500">
+            <p class="mt-1 text-body-sm text-text-secondary">
               {{ subjectName(a.subjectId) }} · {{ className(a.classId)
               }}<template v-if="a.sectionName"> · {{ a.sectionName }}</template>
               · {{ formatDue(a.dueDate) }}
@@ -559,213 +540,212 @@ function formatBytes(bytes: number | null | undefined) {
               </template>
             </p>
           </div>
-          <div class="flex gap-2">
-            <button
+          <div class="flex flex-wrap gap-2">
+            <VcsButton
               v-if="isStaff"
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+              size="sm"
+              variant="secondary"
               @click="openManage(a)"
             >
               Manage
-            </button>
-            <button
+            </VcsButton>
+            <VcsButton
               v-if="isStaff"
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+              size="sm"
+              variant="secondary"
               @click="openEdit(a)"
             >
               Edit
-            </button>
-            <button
+            </VcsButton>
+            <VcsButton
               v-if="isStaff"
-              class="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50"
+              size="sm"
+              variant="danger"
               @click="removeAssignment(a)"
             >
               Delete
-            </button>
-            <button
+            </VcsButton>
+            <VcsButton
               v-else
-              class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+              size="sm"
               @click="openWork(a)"
             >
               {{ a.mySubmission ? 'View / edit work' : 'Start work' }}
-            </button>
+            </VcsButton>
           </div>
         </div>
         <p
           v-if="!isStaff && isOverdue(a)"
-          class="mt-2 text-xs font-medium text-amber-700"
+          class="mt-2 text-caption font-medium text-warning"
         >
           The due date has passed — submission will be marked late.
         </p>
-      </article>
+      </VcsCard>
     </div>
 
     <!-- Staff: create / edit -->
-    <UiBaseModal
+    <VcsModal
       :open="editOpen"
       :title="editing ? 'Edit assignment' : 'New assignment'"
+      size="md"
       @close="editOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submitForm">
-        <p v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">{{ formError }}</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Session</span>
-            <select v-model="form.sessionId" required class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Term (optional)</span>
-            <select v-model="form.termId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">Whole session</option>
-              <option v-for="t in terms" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Class</span>
-            <select v-model="form.classId" required class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="" disabled>Select class</option>
-              <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Section (optional)</span>
-            <select v-model="form.sectionId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">Whole class</option>
-              <option v-for="s in sectionsForClass" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Subject</span>
-            <select v-model="form.subjectId" required class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="" disabled>Select subject</option>
-              <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Maximum score</span>
-            <input v-model.number="form.maxScore" type="number" min="1" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ formError }}</p>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.sessionId"
+            label="Session"
+            required
+            :options="sessions.map((s) => ({ label: s.name, value: s.id }))"
+          />
+          <VcsSelect
+            v-model="form.termId"
+            label="Term (optional)"
+            :options="[
+              { label: 'Whole session', value: '' },
+              ...terms.map((t) => ({ label: t.name, value: t.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="form.classId"
+            label="Class"
+            required
+            placeholder="Select class"
+            :options="classes.map((c) => ({ label: c.name, value: c.id }))"
+          />
+          <VcsSelect
+            v-model="form.sectionId"
+            label="Section (optional)"
+            :options="[
+              { label: 'Whole class', value: '' },
+              ...sectionsForClass.map((s) => ({ label: s.name, value: s.id })),
+            ]"
+          />
+          <VcsSelect
+            v-model="form.subjectId"
+            label="Subject"
+            required
+            placeholder="Select subject"
+            :options="subjects.map((s) => ({ label: s.name, value: s.id }))"
+          />
+          <label class="block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Maximum score</span>
+            <input
+              v-model.number="form.maxScore"
+              type="number"
+              min="1"
+              class="h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            />
           </label>
         </div>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Title</span>
-          <input v-model="form.title" required maxlength="255" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
+        <VcsInput v-model="form.title" label="Title" required :maxlength="255" />
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary">Instructions</span>
+          <textarea
+            v-model="form.instructions"
+            rows="4"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          />
         </label>
-        <label class="block text-sm">
-          <span class="block font-medium text-gray-700">Instructions</span>
-          <textarea v-model="form.instructions" rows="4" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-        </label>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Due date</span>
-            <input v-model="form.dueLocal" type="datetime-local" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-          </label>
-          <label class="text-sm">
-            <span class="block font-medium text-gray-700">Status</span>
-            <select v-model="form.status" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option v-for="s in PUBLICATION_STATUSES" :key="s" :value="s">{{ s }}</option>
-            </select>
-          </label>
-          <label v-if="form.status === 'scheduled'" class="text-sm sm:col-span-2">
-            <span class="block font-medium text-gray-700">Publish at</span>
-            <input
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput v-model="form.dueLocal" label="Due date" type="datetime-local" />
+          <VcsSelect
+            v-model="form.status"
+            label="Status"
+            :options="PUBLICATION_STATUSES.map((s) => ({ label: s, value: s }))"
+          />
+          <div v-if="form.status === 'scheduled'" class="sm:col-span-2">
+            <VcsInput
               v-model="form.publishLocal"
+              label="Publish at"
               type="datetime-local"
               required
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+              description="Students will see the assignment shortly after this time."
             />
-            <span class="mt-1 block text-xs text-gray-500">
-              Students will see the assignment shortly after this time.
-            </span>
-          </label>
+          </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
-          <button type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50" @click="editOpen = false">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            :disabled="saving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
+          <VcsButton variant="secondary" @click="editOpen = false">Cancel</VcsButton>
+          <VcsButton type="submit" :disabled="saving">
             {{ saving ? 'Saving…' : 'Save assignment' }}
-          </button>
+          </VcsButton>
         </div>
       </form>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Staff: attachments + grading -->
-    <UiBaseModal
+    <VcsModal
       :open="manageOpen"
       :title="managing ? managing.title : 'Manage assignment'"
-      wide
+      size="lg"
       @close="manageOpen = false"
     >
-      <div v-if="manageError" class="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{{ manageError }}</div>
+      <div v-if="manageError" class="mb-4 rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ manageError }}</div>
       <template v-if="managing">
         <section class="mb-6">
-          <h3 class="text-sm font-semibold text-gray-900">Attachments</h3>
-          <ul v-if="managing.attachments.length" class="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200">
+          <h3 class="text-body-sm font-semibold text-text-primary">Attachments</h3>
+          <ul v-if="managing.attachments.length" class="mt-2 divide-y divide-border-default rounded-md border border-border-default">
             <li
               v-for="att in managing.attachments"
               :key="att.id"
-              class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+              class="flex items-center justify-between gap-3 px-3 py-2 text-body-sm"
             >
               <a
                 :href="assignmentsApi.attachmentUrl(managing.id, att.id)"
                 target="_blank"
-                class="text-indigo-700 hover:underline"
+                class="text-brand-primary hover:underline"
               >
                 {{ att.fileName }}
-                <span class="text-xs text-gray-400">({{ formatBytes(att.sizeBytes) }})</span>
+                <span class="text-caption text-text-muted">({{ formatBytes(att.sizeBytes) }})</span>
               </a>
               <button
-                class="text-xs text-red-700 hover:underline"
+                class="text-caption text-danger hover:underline"
                 @click="removeAttachment(att.id)"
               >
                 Remove
               </button>
             </li>
           </ul>
-          <p v-else class="mt-2 text-sm text-gray-500">No attachments yet.</p>
+          <p v-else class="mt-2 text-body-sm text-text-muted">No attachments yet.</p>
           <div class="mt-3 flex items-center gap-2">
             <input
               ref="attachmentInput"
               type="file"
-              class="text-sm"
+              class="text-body-sm"
               @change="attachmentFile = ($event.target as HTMLInputElement).files?.[0] ?? null"
             />
-            <button
+            <VcsButton
+              size="sm"
               :disabled="!attachmentFile || uploading"
-              class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
               @click="uploadAttachment"
             >
               {{ uploading ? 'Uploading…' : 'Upload' }}
-            </button>
+            </VcsButton>
           </div>
         </section>
 
         <section>
-          <h3 class="text-sm font-semibold text-gray-900">
+          <h3 class="text-body-sm font-semibold text-text-primary">
             Submissions ({{ submissions.length }})
           </h3>
-          <div v-if="submissions.length === 0" class="mt-2 text-sm text-gray-500">
+          <div v-if="submissions.length === 0" class="mt-2 text-body-sm text-text-muted">
             No submissions yet.
           </div>
           <ul v-else class="mt-2 space-y-3">
             <li
               v-for="s in submissions"
               :key="s.id"
-              class="rounded-md border border-gray-200 p-3"
+              class="rounded-md border border-border-default p-3"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p class="text-sm font-medium text-gray-900">
+                  <p class="text-body-sm font-medium text-text-primary">
                     {{ s.studentName }}
-                    <span class="text-xs text-gray-400">{{ s.admissionNumber }}</span>
+                    <span class="text-caption text-text-muted">{{ s.admissionNumber }}</span>
                   </p>
-                  <p class="text-xs text-gray-500">
-                    <span class="rounded-full px-2 py-0.5 font-medium" :class="STATUS_STYLES[s.status]">{{ s.status }}</span>
+                  <p class="text-caption text-text-secondary">
+                    <VcsStatusBadge :status="s.status" />
                     <template v-if="s.submittedAt"> · {{ formatDue(s.submittedAt) }}</template>
                   </p>
                 </div>
@@ -773,67 +753,62 @@ function formatBytes(bytes: number | null | undefined) {
                   v-if="s.objectKey"
                   :href="assignmentsApi.submissionFileUrl(managing.id, s.studentId)"
                   target="_blank"
-                  class="text-sm text-indigo-700 hover:underline"
+                  class="text-body-sm text-brand-primary hover:underline"
                 >
                   Download {{ s.fileName }}
                 </a>
               </div>
-              <p v-if="s.textContent" class="mt-2 whitespace-pre-wrap rounded bg-gray-50 p-2 text-sm text-gray-700">{{ s.textContent }}</p>
-              <div v-if="canGrade" class="mt-3 grid grid-cols-1 sm:grid-cols-[120px_1fr_auto] gap-2">
+              <p v-if="s.textContent" class="mt-2 whitespace-pre-wrap rounded bg-surface-subtle p-2 text-body-sm text-text-primary">{{ s.textContent }}</p>
+              <div v-if="canGrade" class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <input
                   :value="gradeDraft[s.id]?.score ?? (s.score ?? '')"
                   type="number"
                   min="0"
                   :max="s.maxScore"
                   :placeholder="`/${s.maxScore}`"
-                  class="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  class="rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary"
                   @input="setGradeScore(s, ($event.target as HTMLInputElement).value)"
                   @focus="ensureGrade(s)"
                 />
                 <input
                   :value="gradeDraft[s.id]?.feedback ?? s.feedback ?? ''"
                   placeholder="Feedback (optional)"
-                  class="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                  class="rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary"
                   @input="setGradeFeedback(s, ($event.target as HTMLInputElement).value)"
                   @focus="ensureGrade(s)"
                 />
-                <button
-                  class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
-                  @click="saveGrade(s)"
-                >
-                  Save grade
-                </button>
+                <VcsButton size="sm" @click="saveGrade(s)">Save grade</VcsButton>
               </div>
             </li>
           </ul>
         </section>
       </template>
-    </UiBaseModal>
+    </VcsModal>
 
     <!-- Student: workspace -->
-    <UiBaseModal
+    <VcsModal
       :open="workOpen"
       :title="workAssignment ? workAssignment.title : 'Your work'"
-      wide
+      size="lg"
       @close="workOpen = false"
     >
-      <div v-if="workError" class="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{{ workError }}</div>
+      <div v-if="workError" class="mb-4 rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ workError }}</div>
       <template v-if="workAssignment">
-        <p class="text-sm text-gray-600">
+        <p class="text-body-sm text-text-secondary">
           {{ subjectName(workAssignment.subjectId) }} · Due {{ formatDue(workAssignment.dueDate) }}
         </p>
-        <p v-if="workAssignment.instructions" class="mt-3 whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-sm text-gray-700">
+        <p v-if="workAssignment.instructions" class="mt-3 whitespace-pre-wrap rounded-md bg-surface-subtle p-3 text-body-sm text-text-primary">
           {{ workAssignment.instructions }}
         </p>
 
         <section v-if="workDetail?.attachments?.length" class="mt-4">
-          <h3 class="text-sm font-semibold text-gray-900">Materials</h3>
-          <ul class="mt-1 space-y-1 text-sm">
+          <h3 class="text-body-sm font-semibold text-text-primary">Materials</h3>
+          <ul class="mt-1 space-y-1 text-body-sm">
             <li v-for="att in workDetail.attachments" :key="att.id">
               <a
                 :href="assignmentsApi.attachmentUrl(workAssignment.id, att.id)"
                 target="_blank"
-                class="text-indigo-700 hover:underline"
+                class="text-brand-primary hover:underline"
               >
                 {{ att.fileName }}
               </a>
@@ -841,61 +816,53 @@ function formatBytes(bytes: number | null | undefined) {
           </ul>
         </section>
 
-        <div v-if="locked" class="mt-4 rounded-md bg-green-50 p-3">
-          <p class="text-sm font-medium text-green-800">
+        <div v-if="locked" class="mt-4 rounded-md bg-success/10 p-3">
+          <p class="text-body-sm font-medium text-success">
             Graded: {{ workSubmission?.score }}/{{ workAssignment.maxScore }}
           </p>
-          <p v-if="workSubmission?.feedback" class="mt-1 whitespace-pre-wrap text-sm text-green-800">
+          <p v-if="workSubmission?.feedback" class="mt-1 whitespace-pre-wrap text-body-sm text-success">
             {{ workSubmission.feedback }}
           </p>
         </div>
 
         <template v-else>
-          <label class="mt-4 block text-sm">
-            <span class="block font-medium text-gray-700">Written work</span>
+          <label class="mt-4 block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Written work</span>
             <textarea
               v-model="workText"
               rows="6"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
+              class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
             />
           </label>
           <div class="mt-3">
-            <p class="text-sm font-medium text-gray-700">File</p>
-            <p v-if="workSubmission?.fileName && !workFile" class="mt-1 flex items-center gap-3 text-sm text-gray-600">
+            <p class="text-body-sm font-medium text-text-primary">File</p>
+            <p v-if="workSubmission?.fileName && !workFile" class="mt-1 flex items-center gap-3 text-body-sm text-text-secondary">
               <a
                 :href="assignmentsApi.mySubmissionFileUrl(workAssignment.id)"
                 target="_blank"
-                class="text-indigo-700 hover:underline"
+                class="text-brand-primary hover:underline"
               >
                 {{ workSubmission.fileName }}
               </a>
-              <button class="text-xs text-red-700 hover:underline" @click="removeMyFile">Remove</button>
+              <button class="text-caption text-danger hover:underline" @click="removeMyFile">Remove</button>
             </p>
             <input
               v-else
               type="file"
-              class="mt-1 text-sm"
+              class="mt-1 text-body-sm"
               @change="workFile = ($event.target as HTMLInputElement).files?.[0] ?? null"
             />
           </div>
           <div class="mt-4 flex justify-end gap-2">
-            <button
-              :disabled="workBusy"
-              class="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-60"
-              @click="saveDraft"
-            >
+            <VcsButton variant="secondary" :disabled="workBusy" @click="saveDraft">
               {{ workBusy ? 'Saving…' : 'Save draft' }}
-            </button>
-            <button
-              :disabled="workBusy"
-              class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-              @click="submitWork"
-            >
+            </VcsButton>
+            <VcsButton :disabled="workBusy" @click="submitWork">
               Submit
-            </button>
+            </VcsButton>
           </div>
         </template>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

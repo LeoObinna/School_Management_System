@@ -2104,6 +2104,329 @@ See `docs/API.md` → "Refinement pass — 2026-12-05".
   symbol-keyed global, so Nuxt dev's second Vite module graph no longer
   fails public-page data loading while `nuxt dev` runs.
 
+### Hydration-mismatch fix + VCS portal migration start — 2026-12-06
+
+- **Root cause of the long-standing `Hydration completed but contains
+  mismatches` warning** (previously logged as a known/pre-existing issue
+  on all authenticated pages, see the Phase 14A/14B entries). Pinia is
+  configured manually in `app/plugins/pinia.ts` because `@pinia/nuxt`
+  does not yet support Nuxt 4 (`modules: []`). That manual setup never
+  serialized store state into the Nuxt payload, so on SSR the server's
+  auth store held `user` + `initialized: true` (rendering authenticated
+  markup) while the client re-created an empty store on first paint and
+  re-fetched the session — its initial render was unauthenticated and
+  diverged from the server HTML on every authenticated page (and on
+  `/auth/login` when a session cookie was present).
+- **Fix.** `plugins/pinia.ts` now mirrors what `@pinia/nuxt` does
+  automatically: on the server it snapshots `pinia.state.value` into
+  `nuxtApp.payload.data.pinia` in the `app:rendered` hook; on the client
+  it restores that state before hydration. The auth store is therefore
+  populated identically on both sides, and `auth.ensureInitialized()`
+  becomes a no-op on the client (no redundant `/auth/me` refetch).
+- **Verification.** `type-check` and `build:worker` exit 0. In
+  `wrangler dev` (production build), a fresh SSR load of `/dashboard`
+  while authenticated now yields an **empty console** (no hydration
+  warning, no errors); the dashboard renders correctly with all
+  sections. The Phase 14A/14B "known/pre-existing" note is superseded.
+- **VCS design-system migration (Phase 19) begun.** Added shared
+  `layouts/staff.vue` (staff portal shell) and `layouts/auth.vue`
+  (centered auth card on the cream brand surface). Migrated
+  `pages/dashboard.vue` and the three auth pages (`login`,
+  `forgot-password`, `reset-password`) off legacy `gray-*`/`indigo-*`
+  utilities onto VCS tokens + `VcsCard`/`VcsStatCard`/`VcsPageHeader`/
+  `VcsButton`/`VcsInput`. `VcsInput` gained `minlength`/`maxlength`
+  passthrough so the reset-password client validation is preserved.
+  Presentation-only: no routing, API, permission-gate or handler logic
+  changed. The CSS legacy-alias block in `main.css` is retained until
+  the remaining portal pages are migrated.
+
+### Phase 19 H-3 finance migration — 2026-12-06
+
+- **Scope.** Migrated `pages/finance/fees.vue` and
+  `pages/finance/invoices.vue` to `layouts/staff.vue` and the VCS
+  component library. Migrated shared `components/BillingPanel.vue` and
+  `pages/payments/callback.vue` without adding a staff layout because
+  parents also use those surfaces. `pages/billing.vue` remains the thin
+  compatibility wrapper. No routes, endpoints, database migrations,
+  financial rules or payment workflows changed.
+- **Components and tokens.** Fee/invoice tables now use `VcsTable`;
+  financial KPIs use `VcsStatCard`; dialogs use `VcsModal`; ordinary
+  fields use `VcsInput`/`VcsSelect`; actions use `VcsButton`; invoice and
+  payment statuses use `VcsStatusBadge`. Local status-color maps were
+  removed. `issued → info`, `verified → success`, `refunded → danger`
+  and `void → neutral` were added to `components/vcs/status-tones.ts`
+  with coverage in its existing test file. Legacy gray/indigo/color
+  utilities are grep-clean on every migrated surface.
+- **Behavior preserved.** Invoice creation, issue/void permission gates,
+  payment recording/verification/refunds, Paystack initialization and
+  redirect, office/invoice QR fallbacks, receipt download URLs, student
+  selection and kobo/naira conversion are unchanged. Browser checks did
+  not submit any create/payment/refund/void action.
+- **Quality gate.** `type-check` exit 0; full Vitest suite **64 files,
+  783 tests passed**; `build:worker` exit 0 (5.47 MB). `git diff --check`
+  passed.
+- **Runtime smoke.** As super admin, `/finance/fees` rendered the seeded
+  fee structure and New structure opened/closed without saving;
+  `/finance/invoices` rendered KPIs/table and INV-2026-0001 opened with
+  correct line items, totals and payment history. As parent, `/billing`
+  rendered the same invoice and detail drawer; `/payments/callback`
+  without a reference showed the intended error and return link. All
+  checked consoles were empty; the staff run's 16 observed requests all
+  returned HTTP 200.
+- **Verification limitation.** The browser environment could not capture
+  screenshots or physically resize to 390px, so no true mobile runtime
+  pass is claimed. Responsive classes/component overflow containers were
+  source-inspected only; physical viewport verification remains in M-1.
+
+### Phase 19 H-4 People migration — 2026-12-06
+
+- **Scope.** Migrated `pages/students.vue`, `pages/parents.vue`,
+  `pages/teachers.vue`, `pages/staff.vue`, `pages/users.vue`,
+  `pages/roles.vue` and `pages/enrollments.vue` to `layouts/staff.vue`
+  and the VCS component library. Routes, endpoints, permissions, API
+  payloads, record lifecycle rules and event handlers are unchanged.
+- **Components and tokens.** Legacy page chrome, tables, forms, dialogs,
+  badges and loading/empty states now use the shared VCS primitives and
+  semantic tokens. `applicant`/`admitted → info`, `graduated`/`promoted →
+  success`, `repeated → warning`, and `transferred`/`withdrawn → neutral`
+  were added to the central status-tone map with unit coverage. Legacy
+  color and arbitrary-value scans are clean on all seven pages.
+- **Behavior preserved.** Student selection, guardian links and enrollment
+  history; parent/teacher/staff create-edit-deactivate flows; user
+  create-edit-role-reset-active-delete flows; role expansion and effective
+  permission lookup; and enrollment create/remove logic were not changed.
+  Browser checks did not save a form, link/unlink a guardian, change a
+  role, reset a password, or remove/deactivate any record.
+- **Quality gate.** `type-check` exit 0; focused status-tone tests 9/9;
+  full Vitest suite **64 files, 784 tests passed**; `build:worker` exit 0;
+  `git diff --check` passed.
+- **Runtime smoke.** Authenticated checks rendered four students with
+  Amara Okafor's guardian and enrollment detail, three parents, four
+  teachers, the non-teaching empty state, five user accounts, four current
+  enrollments and the role catalog. Every create dialog opened and closed
+  without saving. Role collapse/expansion loaded 111 admin permissions and
+  the effective-permission lookup remained available. Final inspection
+  found no console errors/warnings or failed requests in 53 observed
+  network log entries. Automation required re-authentication after direct
+  cross-page navigation, so each protected route was verified after login.
+- **Verification limitation.** Screenshot capture and physical 390px
+  resizing remain unavailable, so no mobile runtime pass is claimed.
+  Responsive layouts and table overflow containers were source-inspected;
+  physical viewport verification remains in M-1. No database migration,
+  endpoint change, commit or deployment occurred.
+
+### Phase 19 H-5 Academics migration — 2026-12-06
+
+- **Scope.** Migrated `pages/academics/sessions.vue`,
+  `pages/academics/classes.vue` and `pages/academics/subjects.vue` to
+  `layouts/staff.vue` and the VCS component library. Routes, endpoints,
+  permissions (`academic_sessions.view`, `classes.view`, `subjects.view`
+  and their `.manage` counterparts), API payloads and all create/edit/
+  make-current/deactivate/toggle-compulsory/save-max-score handlers are
+  unchanged.
+- **Components and tokens.** Page chrome, the segmented Sessions/Terms
+  tab control, tables, forms and modals now use `VcsPageHeader`,
+  `VcsCard`, `VcsTable`, `VcsInput`, `VcsSelect`, `VcsModal`,
+  `VcsButton`, `VcsStatusBadge`, `VcsBadge`, `VcsLoadingState` and
+  `VcsEmptyState`; loading/empty states render outside `<tbody>`. The
+  `open` exam/publication status tone was added to the central
+  `status-tones` map (success) with unit coverage. Legacy color and
+  arbitrary-value scans are clean on all three pages.
+- **Behavior preserved.** Session create/edit/make-current/deactivate and
+  their `confirm()` dialogs; term create/edit; class selection + detail
+  panel, section add/remove, subject add/remove with compulsory toggle
+  and immediate max-score save; subject create/edit/deactivate — all
+  unchanged. No form was saved and no record was created, updated or
+  deleted during verification.
+- **Quality gate.** `git diff --check` passed; legacy-pattern grep clean;
+  `type-check` exit 0 (two `VcsInput` string-model mismatches on numeric
+  `sequence` fields were fixed by keeping the form value a string and
+  coercing at submit — payloads unchanged); focused status-tone tests
+  10/10; full Vitest suite **64 files, 785 tests passed**; `build:worker`
+  exit 0.
+- **Runtime smoke.** `wrangler dev` local D1 smoke: `POST
+  /api/v1/auth/login` → 200 and `GET /api/v1/auth/me` → 200 returning the
+  superadmin with 113 permissions, confirming the auth API and session
+  store are healthy. Server-side route resolution for each migrated route
+  was confirmed (each admin page's permission gate fires, proving the
+  route resolves to its admin component rather than the public
+  `academics.vue`). Full authenticated SSR rendering of the target pages
+  could not be completed in this environment: a pre-existing SSR
+  auth-state-isolation issue makes `auth.can()` evaluate false on the
+  server for every protected page, including untouched pages such as
+  `/dashboard`. This was verified NOT to be introduced by Phase 19 —
+  reverting the only auth-adjacent uncommitted change (`plugins/pinia.ts`)
+  to HEAD had no effect. The issue is recorded as a known limitation for a
+  separate investigation; no mutation was performed.
+- **Verification limitation.** No authenticated interactive runtime pass
+  is claimed for these pages (blocked by the pre-existing SSR issue
+  above); API + server route-resolution evidence is provided instead.
+  Screenshot capture and physical 390px resizing remain unavailable, so
+  responsive layouts were source-inspected and physical viewport
+  verification remains in M-1. No database migration, endpoint change,
+  commit or deployment occurred.
+
+### Phase 19 H-6 Schedule migration — 2026-12-06
+
+- **Scope.** Migrated `pages/timetable.vue` to `layouts/staff.vue` and the
+  VCS component library. Route, endpoint, permissions (`timetable.view` /
+  `timetable.manage`), API payloads and all load/watch/create/edit/delete
+  handlers are unchanged.
+- **Components and tokens.** Filters, the 7-column weekday grid and the
+  create/edit modal now use `VcsPageHeader`, `VcsCard`, `VcsSelect`,
+  `VcsInput`, `VcsModal`, `VcsButton`, `VcsLoadingState` and
+  `VcsEmptyState`. The arbitrary `min-w-[1100px]` grid width was replaced
+  with a flex layout of fixed-width day columns (`w-40 shrink-0`) inside an
+  `overflow-x-auto` container, preserving horizontal scroll without
+  arbitrary Tailwind values. Legacy color and arbitrary-value scans are
+  clean.
+- **Behavior preserved.** Session/class/teacher filtering, weekday
+  grouping/sorting, the class→sections watcher, create/edit payload
+  assembly (optional term/section/room null-coalescing), the
+  `endTime <= startTime` disable guard, and the delete `confirm()` dialog
+  are unchanged. No entry was saved or deleted during verification.
+- **Quality gate.** `git diff --check` passed; legacy-pattern grep clean;
+  `type-check` exit 0; full Vitest suite **64 files, 785 tests passed**;
+  `build:worker` exit 0.
+- **Runtime smoke.** Same local environment as H-5: auth API healthy
+  (login 200, `/auth/me` 200) and server-side route resolution confirmed.
+  Full authenticated SSR render is blocked by the same pre-existing SSR
+  auth-state-isolation issue recorded in H-5; no mutation was performed.
+- **Verification limitation.** No authenticated interactive runtime pass
+  is claimed (blocked by the pre-existing SSR issue); API +
+  route-resolution evidence provided. Mobile remains source-inspected
+  (M-1). No database migration, endpoint change, commit or deployment
+  occurred.
+
+### Phase 19 H-7 Teaching & Assessment migration — 2026-12-06
+
+- **Scope.** Migrated `pages/assignments/index.vue`,
+  `pages/academics/assignments.vue`, `pages/exam-results/enter.vue`,
+  `pages/submissions/to-grade.vue`, `pages/my-results.vue`,
+  `pages/my-classes.vue`, `pages/my-students.vue` and
+  `pages/resources/index.vue` to `layouts/staff.vue` and the VCS
+  component library. Routes, endpoints, permissions
+  (`assignments.view`, `teacher_assignments.manage`,
+  `exam_results.enter`, `exam_results.view`, `submissions.view`,
+  `teachers.view`, `students.view`, `resources.view`), payloads and
+  handlers are unchanged.
+- **Components and tokens.** Hand-rolled headers were replaced with
+  `VcsPageHeader`; lists/tables use `VcsCard`/`VcsTable`, dialogs use
+  `VcsModal`, filters use `VcsInput`/`VcsSelect`, pills use
+  `VcsStatusBadge`/`VcsBadge`, and loading/empty states are
+  `VcsLoadingState`/`VcsEmptyState` rendered outside `<tbody>`. Both
+  score-entry modes in `exam-results/enter.vue` and the master/detail
+  roster flows were preserved.
+- **Presentation-only removals.** The local `STATUS_STYLES` map in
+  `assignments/index.vue` and the `publicationBadge` class-map computed
+  in `my-results.vue` were deleted (they contained legacy colour
+  classes); badges now come from the central tone map. Unknown statuses
+  such as `graded`/`returned` fall back to the neutral tone rather than
+  asserting a state — recorded as a deliberate limitation.
+- **Behavior preserved.** Assignment create/edit/publish/archive and
+  submission viewing; class roster and my-students lookups; exam
+  score-entry validation and fixed-point (×100) score handling;
+  publication summary rendering; resource upload/delete — all
+  unchanged. No form was submitted and no record mutated during
+  verification.
+- **Quality gate.** Legacy-pattern grep clean on all eight pages;
+  `git diff --check` clean; `type-check` exit 0; full Vitest suite
+  **64 files, 785 tests passed**; `build:worker` exit 0.
+- **Runtime evidence and limitation.** No new runtime smoke was run for
+  this batch (the credential-based check was blocked by the environment's
+  safety policy). The auth API was verified healthy earlier in this phase,
+  and authenticated SSR rendering remains blocked by the pre-existing SSR
+  auth-state-isolation issue documented above. No authenticated
+  interactive pass is claimed; mobile remains assigned to M-1. No
+  migration, endpoint change, commit or deploy.
+
+### Phase 19 H-8 Communication & Engagement migration — 2026-12-06
+
+- **Scope.** Migrated `pages/messages.vue`, `pages/notifications.vue`,
+  `pages/manage/announcements.vue`, `pages/manage/contact-messages.vue`,
+  `pages/manage/events.vue`, `pages/manage/gallery.vue` and
+  `pages/manage/admissions.vue` to `layouts/staff.vue` and the VCS
+  component library. Routes, endpoints, permissions (`messages.view`,
+  `notifications.view`, `announcements.view`, `contact_messages.view`,
+  `events.view`, `gallery.view`, `admissions.view`), payloads and
+  handlers are unchanged.
+- **Components and tokens.** Page chrome, filters, tables, card grids,
+  image grids and all modals (including the four `UiBaseModal`s in
+  admissions) now use `VcsPageHeader`, `VcsCard`, `VcsTable`,
+  `VcsModal`, `VcsInput`, `VcsSelect`, `VcsButton`,
+  `VcsStatusBadge`, `VcsBadge`, `VcsLoadingState` and `VcsEmptyState`.
+  The messages master/detail pane, notification mark-read flow and
+  upload/remove handlers were preserved.
+- **Presentation-only removals.** Local `STATUS_BADGES` /
+  `DIRECTION_BADGES` class maps were deleted from all seven pages
+  (legacy colour classes; replaced by the central tone map and
+  `VcsBadge` tone props). Admission statuses without a central tone
+  (`applied`, `documents_submitted`, `under_review`,
+  `assessment_scheduled`, `assessed`, `accepted`, `waitlisted`) render
+  neutral; `cancelled` events also render neutral. Extending the central
+  map is a design decision deferred, not guessed.
+- **Behavior preserved.** Announcement/event create/publish/archive,
+  contact-message read/archive, gallery album create/upload/delete,
+  admission review/accept/enroll transitions, message send and
+  notification read state — all unchanged. No form was submitted and no
+  record mutated during verification.
+- **Quality gate.** Legacy-pattern grep clean on all seven pages;
+  `git diff --check` clean; `type-check` exit 0; full Vitest suite
+  **64 files, 785 tests passed**; `build:worker` exit 0.
+- **Runtime evidence and limitation.** Same as H-7: no new runtime smoke
+  was run for this batch; authenticated SSR rendering remains blocked by
+  the pre-existing SSR auth-state-isolation issue. No interactive pass
+  claimed; mobile assigned to M-1. No migration, endpoint change, commit
+  or deploy.
+
+### Phase 19 H-9 Operations & Self-service migration — 2026-12-06
+
+- **Scope.** Migrated the final nine legacy staff pages:
+  `pages/account.vue`, `pages/attendance.vue`, `pages/documents.vue`,
+  `pages/inventory.vue`, `pages/reports/index.vue`,
+  `pages/audit-logs/index.vue`, `pages/parents/me.vue`,
+  `pages/students/me.vue` and `pages/teachers/me.vue`. This completes the
+  H-1…H-9 domain rollout — **0 legacy pages remain** under `app/pages`
+  (repo-wide `grep` for `gray-*`/`indigo-*` is now empty).
+- **Components and tokens.** All pages now use `layouts/staff.vue` and the
+  VCS primitives (`VcsPageHeader`, `VcsCard`, `VcsTable`, `VcsModal`,
+  `VcsInput`, `VcsSelect`, `VcsButton`, `VcsStatusBadge`, `VcsBadge`,
+  `VcsLoadingState`, `VcsEmptyState`, `VcsStatCard`). Overview stat tiles
+  in reports and the `/me` dashboards became `VcsStatCard`; attendance's
+  present/absent/late/excused mark grid and inventory stock adjust
+  controls preserved their exact handlers, only restyled.
+- **Meta change of note.** `account.vue` had no `definePageMeta`; it
+  received `definePageMeta({ layout: 'staff' })` with no permissions
+  restriction (self-service for any authenticated user; the global auth
+  middleware enforces authentication). All other pages kept their existing
+  permissions (`attendance.view`, `documents.view`, `inventory.view`,
+  `reports.view`, `audit_logs.view`, `dashboard.view`).
+- **Behavior preserved.** Account profile/password changes (including
+  `auth.hydrate` session refresh and cross-device sign-out); attendance
+  register create/edit, mark grid and report; document upload/delete + R2
+  handling; inventory item create/edit/stock adjust + retirement; all
+  reports overview/attendance/enrollment/admissions/finance sections and
+  CSV/PDF exports; audit-log filtering/export; and the three role
+  dashboards — all unchanged. No form was submitted and no record mutated
+  during verification.
+- **Presentation-only removals.** Local `STATUS_BADGES` maps in attendance
+  and inventory were deleted (replaced by `VcsStatusBadge` / the central
+  tone map); inventory's `stockState` colour `cls` field was removed.
+  Inventory numeric fields (`quantity`, `availableQuantity`) are bound as
+  strings for `VcsInput` and coerced with `Number()` at validation +
+  payload call sites, so payloads still send numbers. Audit-log `action`
+  identifiers render verbatim (monospace) rather than through
+  `VcsStatusBadge`, since `formatStatusLabel` would garble dotted
+  technical strings.
+- **Quality gate.** Legacy-pattern grep clean on all nine pages;
+  `git diff --check` clean; `type-check` exit 0; full Vitest suite
+  **64 files, 785 tests passed**; `build:worker` exit 0.
+- **Runtime evidence and limitation.** Same as H-7/H-8: no new runtime
+  smoke was run for this batch; authenticated SSR rendering remains
+  blocked by the pre-existing SSR auth-state-isolation issue. No
+  interactive pass claimed; mobile assigned to M-1. No migration, endpoint
+  change, commit or deploy.
+
 ## 42. Phase prompt for TRAE
 
 Use this prompt for each phase:

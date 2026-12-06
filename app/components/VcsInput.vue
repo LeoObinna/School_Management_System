@@ -22,6 +22,8 @@ const props = withDefaults(
     placeholder?: string
     autocomplete?: string
     inputmode?: 'text' | 'email' | 'tel' | 'numeric' | 'decimal' | 'search'
+    minlength?: number | string
+    maxlength?: number | string
     disabled?: boolean
     readonly?: boolean
   }>(),
@@ -60,6 +62,8 @@ const describedBy = computed(() =>
       :placeholder="placeholder"
       :autocomplete="autocomplete"
       :inputmode="inputmode"
+      :minlength="minlength"
+      :maxlength="maxlength"
       :required="required"
       :disabled="disabled"
       :readonly="readonly"

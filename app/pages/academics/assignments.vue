@@ -11,7 +11,7 @@ import type {
   TeacherSubjectDetail,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['teacher_assignments.manage'] })
+definePageMeta({ layout: 'staff', permissions: ['teacher_assignments.manage'] })
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -218,235 +218,201 @@ onMounted(loadBaseData)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline">
-        ← Dashboard
-      </NuxtLink>
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">
-        Teacher assignments
-      </h1>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader title="Teacher assignments">
+      <template #actions>
+        <VcsButton @click="openCreate">New assignment</VcsButton>
+      </template>
+    </VcsPageHeader>
 
     <div
       v-if="loadError"
-      class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
     >
-      {{ loadError }}
-      <button type="button" class="ml-2 underline" @click="loadBaseData">Retry</button>
+      <span>{{ loadError }}</span>
+      <VcsButton size="sm" variant="ghost" @click="loadBaseData">Retry</VcsButton>
     </div>
 
     <!-- Teacher capabilities -->
-    <section class="mb-8 rounded-lg border border-gray-200 bg-white p-4">
-      <h2 class="mb-3 text-sm font-semibold text-gray-900">
-        Teacher subjects
-      </h2>
+    <VcsCard title="Teacher subjects">
       <div class="flex flex-wrap items-end gap-3">
-        <div>
-          <label class="block text-xs text-gray-500">Teacher</label>
-          <select
-            v-model="capabilityTeacherId"
-            class="min-w-[220px] rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-          >
-            <option value="" disabled>Select a teacher</option>
-            <option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">
-              {{ teacher.name }} ({{ teacher.staffNumber }})
-            </option>
-          </select>
-        </div>
-        <form class="flex items-end gap-2" @submit.prevent="addCapability">
-          <div>
-            <label class="block text-xs text-gray-500">Add subject</label>
-            <select
-              v-model="newCapabilitySubjectId"
-              :disabled="!capabilityTeacherId"
-              class="min-w-[200px] rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-50"
-            >
-              <option value="" disabled>Select a subject</option>
-              <option v-for="subject in availableCapabilitySubjects" :key="subject.id" :value="subject.id">
-                {{ subject.name }}
-              </option>
-            </select>
-          </div>
-          <button
+        <VcsSelect
+          v-model="capabilityTeacherId"
+          label="Teacher"
+          placeholder="Select a teacher"
+          :options="
+            teachers.map((teacher) => ({
+              label: `${teacher.name} (${teacher.staffNumber})`,
+              value: teacher.id,
+            }))
+          "
+          class="w-full sm:w-64"
+        />
+        <form class="flex flex-wrap items-end gap-2" @submit.prevent="addCapability">
+          <VcsSelect
+            v-model="newCapabilitySubjectId"
+            label="Add subject"
+            placeholder="Select a subject"
+            :disabled="!capabilityTeacherId"
+            :options="
+              availableCapabilitySubjects.map((subject) => ({
+                label: subject.name,
+                value: subject.id,
+              }))
+            "
+            class="w-full sm:w-56"
+          />
+          <VcsButton
             type="submit"
             :disabled="!capabilityTeacherId || !newCapabilitySubjectId"
-            class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-          >Add</button>
+          >
+            Add
+          </VcsButton>
         </form>
       </div>
 
       <div v-if="capabilityTeacherId" class="mt-4">
-        <p v-if="capabilityLoading" class="text-sm text-gray-500">Loading…</p>
-        <div v-else-if="teacherSubjects.length === 0" class="text-sm text-gray-500">
+        <p v-if="capabilityLoading" class="text-body-sm text-text-muted">Loading…</p>
+        <p v-else-if="teacherSubjects.length === 0" class="text-body-sm text-text-muted">
           This teacher has no subjects yet.
-        </div>
+        </p>
         <ul v-else class="flex flex-wrap gap-2">
           <li
             v-for="row in teacherSubjects"
             :key="row.subjectId"
-            class="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-sm text-indigo-800"
+            class="inline-flex items-center gap-2 rounded-full bg-brand-primary/10 px-3 py-1 text-body-sm text-brand-primary"
           >
             {{ row.subject.name }}
             <button
               type="button"
               aria-label="Remove subject"
-              class="text-indigo-500 hover:text-red-600"
+              class="text-brand-primary hover:text-danger"
               @click="removeCapability(row)"
             >✕</button>
           </li>
         </ul>
       </div>
-    </section>
+    </VcsCard>
 
     <!-- Assignments for session -->
-    <section class="rounded-lg border border-gray-200 bg-white">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
-        <div class="flex items-center gap-3">
-          <h2 class="text-sm font-semibold text-gray-900">Assignments</h2>
-          <select
-            v-model="sessionId"
-            class="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
-            @change="loadAssignments"
-          >
-            <option v-for="session in sessions" :key="session.id" :value="session.id">
-              {{ session.name }}
-            </option>
-          </select>
-        </div>
-        <button
-          type="button"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          @click="openCreate"
-        >New assignment</button>
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <h2 class="text-h5 text-text-primary">Assignments</h2>
+        <VcsSelect
+          v-model="sessionId"
+          label="Session"
+          :options="sessions.map((session) => ({ label: session.name, value: session.id }))"
+          class="w-full sm:w-56"
+          @change="loadAssignments"
+        />
       </div>
 
-      <div class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead class="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+      <VcsCard v-if="loading" flush>
+        <div class="p-6">
+          <VcsLoadingState variant="rows" :count="3" label="Loading assignments" />
+        </div>
+      </VcsCard>
+      <VcsCard v-else-if="assignments.length === 0" flush>
+        <VcsEmptyState title="No assignments for this session." />
+      </VcsCard>
+      <VcsTable v-else>
+        <template #caption>Teacher assignments</template>
+        <template #header>
           <tr>
-            <th class="px-4 py-3">Teacher</th>
-            <th class="px-4 py-3">Class / section</th>
-            <th class="px-4 py-3">Subject</th>
-            <th class="px-4 py-3">Primary</th>
-            <th class="px-4 py-3"></th>
+            <th scope="col">Teacher</th>
+            <th scope="col">Class / section</th>
+            <th scope="col">Subject</th>
+            <th scope="col">Primary</th>
+            <th scope="col" class="text-right"><span class="sr-only">Actions</span></th>
           </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="loading">
-            <td colspan="5" class="px-4 py-8 text-center text-gray-500">Loading…</td>
-          </tr>
-          <tr v-else-if="assignments.length === 0">
-            <td colspan="5" class="px-4 py-8 text-center text-gray-500">
-              No assignments for this session.
-            </td>
-          </tr>
-          <tr v-for="row in assignments" v-else :key="row.id">
-            <td class="px-4 py-3 font-medium text-gray-900">{{ row.teacherName }}</td>
-            <td class="px-4 py-3 text-gray-600">
-              {{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span>
-            </td>
-            <td class="px-4 py-3 text-gray-600">{{ row.subjectName }}</td>
-            <td class="px-4 py-3">
-              <span
-                v-if="row.isPrimaryTeacher"
-                class="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700"
-              >Primary</span>
-            </td>
-            <td class="px-4 py-3 text-right">
-              <button
-                type="button"
-                class="text-xs text-red-600 hover:underline"
-                @click="removeAssignment(row)"
-              >Remove</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      </div>
-    </section>
+        </template>
+        <tr v-for="row in assignments" :key="row.id">
+          <td class="font-medium text-text-primary">{{ row.teacherName }}</td>
+          <td class="text-text-secondary">
+            {{ row.className }}<span v-if="row.sectionName"> / {{ row.sectionName }}</span>
+          </td>
+          <td class="text-text-secondary">{{ row.subjectName }}</td>
+          <td>
+            <VcsBadge v-if="row.isPrimaryTeacher" tone="success">Primary</VcsBadge>
+          </td>
+          <td class="text-right">
+            <VcsButton size="sm" variant="danger" @click="removeAssignment(row)">
+              Remove
+            </VcsButton>
+          </td>
+        </tr>
+      </VcsTable>
+    </div>
 
     <!-- Create modal -->
-    <UiBaseModal
+    <VcsModal
       :open="modalOpen"
       title="New teacher assignment"
       @close="modalOpen = false"
     >
       <form class="space-y-4" @submit.prevent="submit">
-        <div v-if="formError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ formError }}
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Teacher</label>
-          <select
-            v-model="form.teacherId"
-            required
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        </p>
+        <VcsSelect
+          v-model="form.teacherId"
+          label="Teacher"
+          required
+          placeholder="Select a teacher"
+          :options="
+            teachers.map((teacher) => ({
+              label: `${teacher.name} (${teacher.staffNumber})`,
+              value: teacher.id,
+            }))
+          "
+        />
+        <VcsSelect
+          v-model="form.classId"
+          label="Class"
+          required
+          placeholder="Select a class"
+          :options="classes.map((klass) => ({ label: klass.name, value: klass.id }))"
+        />
+        <VcsSelect
+          v-model="form.sectionId"
+          label="Section"
+          description="(optional — whole class if blank)"
+          :options="[
+            { label: 'Whole class', value: '' },
+            ...classSections.map((section) => ({ label: section.name, value: section.id })),
+          ]"
+        />
+        <VcsSelect
+          v-model="form.subjectId"
+          label="Subject"
+          required
+          placeholder="Select a subject offered by this class"
+          :options="
+            offeredSubjects.map((row) => ({
+              label: row.subject.name,
+              value: row.subjectId,
+            }))
+          "
+        />
+        <label class="inline-flex items-center gap-2 text-body-sm text-text-secondary">
+          <input
+            v-model="form.isPrimaryTeacher"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
           >
-            <option value="" disabled>Select a teacher</option>
-            <option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">
-              {{ teacher.name }} ({{ teacher.staffNumber }})
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Class</label>
-          <select
-            v-model="form.classId"
-            required
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option value="" disabled>Select a class</option>
-            <option v-for="klass in classes" :key="klass.id" :value="klass.id">
-              {{ klass.name }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">
-            Section <span class="font-normal text-gray-400">(optional — whole class if blank)</span>
-          </label>
-          <select
-            v-model="form.sectionId"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option value="">Whole class</option>
-            <option v-for="section in classSections" :key="section.id" :value="section.id">
-              {{ section.name }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700">Subject</label>
-          <select
-            v-model="form.subjectId"
-            required
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option value="" disabled>Select a subject offered by this class</option>
-            <option v-for="row in offeredSubjects" :key="row.subjectId" :value="row.subjectId">
-              {{ row.subject.name }}
-            </option>
-          </select>
-        </div>
-        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-          <input v-model="form.isPrimaryTeacher" type="checkbox" class="rounded" />
           Primary teacher for this class/section
         </label>
       </form>
       <template #footer>
-        <button
-          type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-          @click="modalOpen = false"
-        >Cancel</button>
-        <button
-          type="button"
+        <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>
+        <VcsButton
+          :loading="saving"
           :disabled="saving || !form.teacherId || !form.classId || !form.subjectId"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           @click="submit"
-        >{{ saving ? 'Saving…' : 'Create assignment' }}</button>
+        >
+          {{ saving ? 'Saving…' : 'Create assignment' }}
+        </VcsButton>
       </template>
-    </UiBaseModal>
+    </VcsModal>
   </div>
 </template>

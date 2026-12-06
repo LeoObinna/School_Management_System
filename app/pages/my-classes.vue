@@ -11,7 +11,7 @@ import { teachersApi } from '~/services/teachers'
 import { formatApiError } from '~/utils/errors'
 import type { TeacherClassAssignmentDetail } from '~/shared/types'
 
-definePageMeta({ permissions: ['teachers.view'] })
+definePageMeta({ layout: 'staff', permissions: ['teachers.view'] })
 
 useHead({ title: 'My Classes — Teacher' })
 
@@ -37,79 +37,61 @@ onMounted(load)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">My Classes</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Classes, sections and subjects assigned to you this session.
-      </p>
-    </div>
+    <VcsPageHeader
+      title="My Classes"
+      description="Classes, sections and subjects assigned to you this session."
+    />
 
     <div
-      v-if="loading"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
+      v-if="loadError"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-danger/10 p-4 text-body-sm text-danger"
     >
-      Loading your classes…
+      <span>{{ loadError }}</span>
+      <VcsButton size="sm" variant="ghost" @click="load">Retry</VcsButton>
     </div>
-    <div
-      v-else-if="loadError"
-      class="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700"
-    >
-      {{ loadError }}
-      <button class="ml-2 underline" @click="load">Retry</button>
-    </div>
-    <div
-      v-else-if="!rows.length"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      You have no class assignments yet. Contact an administrator if you believe this is an error.
-    </div>
-    <div v-else class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-gray-500 uppercase text-xs">
-          <tr>
-            <th class="px-4 py-3 text-left font-medium">Class</th>
-            <th class="px-4 py-3 text-left font-medium">Section</th>
-            <th class="px-4 py-3 text-left font-medium">Subject</th>
-            <th class="px-4 py-3 text-left font-medium">Session</th>
-            <th class="px-4 py-3 text-left font-medium">Role</th>
-            <th class="px-4 py-3"></th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="row in rows"
-            :key="row.id"
-            class="hover:bg-gray-50"
+
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading your classes" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="!rows.length" flush>
+      <VcsEmptyState
+        title="You have no class assignments yet."
+        description="Contact an administrator if you believe this is an error."
+      />
+    </VcsCard>
+    <VcsTable v-else>
+      <template #caption>My classes</template>
+      <template #header>
+        <tr>
+          <th scope="col">Class</th>
+          <th scope="col">Section</th>
+          <th scope="col">Subject</th>
+          <th scope="col">Session</th>
+          <th scope="col">Role</th>
+          <th scope="col"></th>
+        </tr>
+      </template>
+      <tr v-for="row in rows" :key="row.id">
+        <td class="font-medium text-text-primary">{{ row.className }}</td>
+        <td class="text-text-secondary">{{ row.sectionName || '—' }}</td>
+        <td class="text-text-secondary">{{ row.subjectName }}</td>
+        <td class="text-text-secondary">{{ row.sessionName }}</td>
+        <td>
+          <VcsBadge :tone="row.isPrimaryTeacher ? 'info' : 'neutral'">
+            {{ row.isPrimaryTeacher ? 'Primary' : 'Secondary' }}
+          </VcsBadge>
+        </td>
+        <td class="text-right">
+          <NuxtLink
+            :to="{ path: '/my-students', query: { classId: row.classId } }"
+            class="text-body-sm font-medium text-brand-primary hover:underline"
           >
-            <td class="px-4 py-3 font-medium text-gray-900">{{ row.className }}</td>
-            <td class="px-4 py-3 text-gray-700">
-              {{ row.sectionName || '—' }}
-            </td>
-            <td class="px-4 py-3 text-gray-700">{{ row.subjectName }}</td>
-            <td class="px-4 py-3 text-gray-700">{{ row.sessionName }}</td>
-            <td class="px-4 py-3">
-              <span
-                class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="
-                  row.isPrimaryTeacher
-                    ? 'bg-indigo-100 text-indigo-800'
-                    : 'bg-gray-100 text-gray-700'
-                "
-              >
-                {{ row.isPrimaryTeacher ? 'Primary' : 'Secondary' }}
-              </span>
-            </td>
-            <td class="px-4 py-3 text-right">
-              <NuxtLink
-                :to="{ path: '/my-students', query: { classId: row.classId } }"
-                class="text-indigo-600 hover:underline text-sm"
-              >
-                View roster →
-              </NuxtLink>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+            View roster →
+          </NuxtLink>
+        </td>
+      </tr>
+    </VcsTable>
   </div>
 </template>

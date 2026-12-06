@@ -22,7 +22,7 @@ import type {
 } from '~/shared/types'
 import type { InvoiceCreate } from '~/shared/schemas'
 
-definePageMeta({ permissions: ['invoices.view'] })
+definePageMeta({ layout: 'staff', permissions: ['invoices.view'] })
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('invoices.create'))
@@ -45,6 +45,26 @@ const filters = reactive({
   status: '',
   studentId: '',
 })
+
+const sessionOptions = computed(() =>
+  sessions.value.map((session) => ({ value: session.id, label: session.name })),
+)
+const termFilterOptions = computed(() => [
+  { value: '', label: 'All terms' },
+  ...terms.value.map((term) => ({ value: term.id, label: term.name })),
+])
+const createTermOptions = computed(() => [
+  { value: '', label: 'No term' },
+  ...terms.value.map((term) => ({ value: term.id, label: term.name })),
+])
+const invoiceStatusOptions = INVOICE_STATUSES.map((status) => ({
+  value: status,
+  label: status.replace('_', ' '),
+}))
+const paymentMethodOptions = PAYMENT_METHODS.map((method) => ({
+  value: method,
+  label: method.replace('_', ' '),
+}))
 
 async function loadTerms(sessionId: string) {
   if (!sessionId) {
@@ -109,15 +129,6 @@ onMounted(async () => {
     loadError.value = formatApiError(e)
   }
 })
-
-const STATUS_STYLES: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  issued: 'bg-blue-100 text-blue-800',
-  partially_paid: 'bg-amber-100 text-amber-800',
-  paid: 'bg-green-100 text-green-700',
-  overdue: 'bg-red-100 text-red-700',
-  void: 'bg-gray-200 text-gray-600',
-}
 
 function statusLabel(s: string, overdue: boolean) {
   if (s === 'issued' || s === 'partially_paid') {
@@ -410,271 +421,230 @@ async function refundPayment(paymentId: string) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl space-y-6 px-4 py-8">
-    <header>
-      <h1 class="text-2xl font-semibold text-gray-900">Invoices &amp; payments</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Issue invoices, record and verify payments, issue refunds and receipts.
-      </p>
-    </header>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Invoices & payments"
+      description="Issue invoices, record and verify payments, issue refunds and receipts."
+    />
 
     <!-- Summary cards -->
     <section
       v-if="summary"
       class="grid grid-cols-2 gap-3 sm:grid-cols-4"
     >
-      <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-        <p class="text-xs uppercase tracking-wide text-gray-500">Invoiced</p>
-        <p class="mt-1 text-lg font-semibold text-gray-900">
-          {{ formatMoney(summary.totalInvoiced) }}
-        </p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-        <p class="text-xs uppercase tracking-wide text-gray-500">Collected</p>
-        <p class="mt-1 text-lg font-semibold text-green-700">
-          {{ formatMoney(summary.totalCollected) }}
-        </p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-        <p class="text-xs uppercase tracking-wide text-gray-500">Outstanding</p>
-        <p class="mt-1 text-lg font-semibold text-amber-700">
-          {{ formatMoney(summary.totalOutstanding) }}
-        </p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-        <p class="text-xs uppercase tracking-wide text-gray-500">Refunded</p>
-        <p class="mt-1 text-lg font-semibold text-red-700">
-          {{ formatMoney(summary.totalRefunded) }}
-        </p>
-      </div>
+      <VcsStatCard label="Invoiced" :value="formatMoney(summary.totalInvoiced)" />
+      <VcsStatCard label="Collected" :value="formatMoney(summary.totalCollected)" />
+      <VcsStatCard label="Outstanding" :value="formatMoney(summary.totalOutstanding)" />
+      <VcsStatCard label="Refunded" :value="formatMoney(summary.totalRefunded)" />
     </section>
 
     <!-- Filters -->
-    <section class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+    <VcsCard>
       <div class="flex flex-wrap items-end gap-3">
-        <label class="block text-sm">
-          <span class="text-gray-700">Session</span>
-          <select
-            v-model="filters.sessionId"
-            class="mt-1 w-48 rounded-md border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option v-for="s in sessions" :key="s.id" :value="s.id">
-              {{ s.name }}
-            </option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Term</span>
-          <select
-            v-model="filters.termId"
-            class="mt-1 w-40 rounded-md border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option value="">All terms</option>
-            <option v-for="t in terms" :key="t.id" :value="t.id">
-              {{ t.name }}
-            </option>
-          </select>
-        </label>
-        <label class="block text-sm">
-          <span class="text-gray-700">Status</span>
-          <select
-            v-model="filters.status"
-            class="mt-1 w-40 rounded-md border border-gray-300 px-3 py-2 text-sm"
-          >
-            <option value="">All statuses</option>
-            <option v-for="s in INVOICE_STATUSES" :key="s" :value="s">
-              {{ s.replace('_', ' ') }}
-            </option>
-          </select>
-        </label>
+        <VcsSelect
+          v-model="filters.sessionId"
+          label="Session"
+          :options="sessionOptions"
+          class="w-48"
+        />
+        <VcsSelect
+          v-model="filters.termId"
+          label="Term"
+          :options="termFilterOptions"
+          class="w-40"
+        />
+        <VcsSelect
+          v-model="filters.status"
+          label="Status"
+          :options="[{ value: '', label: 'All statuses' }, ...invoiceStatusOptions]"
+          class="w-40"
+        />
         <div class="relative w-64">
-          <span class="text-sm text-gray-700">Student</span>
-          <input
+          <VcsInput
             v-model="studentQuery"
+            label="Student"
             placeholder="Search name or admission no"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
           />
           <button
             v-if="filters.studentId"
-            class="absolute right-2 top-8 text-xs text-gray-500 hover:text-gray-800"
+            type="button"
+            class="absolute right-3 top-9 z-10 text-xs text-text-muted hover:text-text-primary"
             @click="clearStudentFilter"
           >
             clear
           </button>
           <div
             v-if="studentResults.length"
-            class="absolute z-10 mt-1 w-full rounded-md border border-gray-200 bg-white shadow-lg"
+            class="absolute z-20 mt-1 w-full rounded-md border border-border-default bg-surface shadow-lg"
           >
             <button
               v-for="s in studentResults"
               :key="s.id"
-              class="block w-full px-3 py-2 text-left text-sm hover:bg-indigo-50"
+              type="button"
+              class="block w-full px-3 py-2 text-left text-sm text-text-primary hover:bg-surface-subtle"
               @click="chooseStudent(s)"
             >
               {{ s.firstName }} {{ s.lastName }} ({{ s.admissionNumber }})
             </button>
           </div>
         </div>
-        <button
+        <VcsButton
           v-if="canCreate"
           :disabled="!filters.studentId"
-          class="ml-auto rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          class="ml-auto"
           @click="openCreate"
         >
           New invoice
-        </button>
+        </VcsButton>
       </div>
       <p
         v-if="canCreate && !filters.studentId"
-        class="mt-2 text-xs text-gray-500"
+        class="mt-2 text-xs text-text-muted"
       >
         Search and select a student to create an invoice.
       </p>
-    </section>
+    </VcsCard>
 
-    <p v-if="loading" class="text-sm text-gray-500">Loading…</p>
+    <VcsLoadingState
+      v-if="loading"
+      variant="rows"
+      :count="5"
+      label="Loading invoices"
+    />
     <p
       v-else-if="loadError"
-      class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-sm text-danger"
     >
       {{ loadError }}
     </p>
 
     <!-- Invoice table -->
-    <section
-      class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm"
-    >
-      <table class="min-w-full divide-y divide-gray-200 text-sm">
-        <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-          <tr>
-            <th class="px-4 py-3 text-left">Invoice</th>
-            <th class="px-4 py-3 text-left">Student</th>
-            <th class="px-4 py-3 text-left">Term</th>
-            <th class="px-4 py-3 text-right">Total</th>
-            <th class="px-4 py-3 text-right">Paid</th>
-            <th class="px-4 py-3 text-right">Balance</th>
-            <th class="px-4 py-3 text-center">Status</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr
-            v-for="inv in invoices"
-            :key="inv.id"
-            class="cursor-pointer hover:bg-indigo-50/40"
-            @click="openDetail(inv)"
-          >
-            <td class="px-4 py-3 font-medium text-indigo-700">
-              {{ inv.invoiceNumber }}
-            </td>
-            <td class="px-4 py-3 text-gray-900">{{ inv.studentName }}</td>
-            <td class="px-4 py-3 text-gray-600">{{ inv.termName ?? '—' }}</td>
-            <td class="px-4 py-3 text-right text-gray-900">
-              {{ formatMoney(inv.total) }}
-            </td>
-            <td class="px-4 py-3 text-right text-gray-700">
-              {{ formatMoney(inv.amountPaid) }}
-            </td>
-            <td class="px-4 py-3 text-right font-medium text-gray-900">
-              {{ formatMoney(inv.balance) }}
-            </td>
-            <td class="px-4 py-3 text-center">
-              <span
-                :class="[
-                  'rounded-full px-2.5 py-0.5 text-xs font-medium',
-                  STATUS_STYLES[statusLabel(inv.status, inv.overdue)] ??
-                    'bg-gray-100 text-gray-700',
-                ]"
-              >
-                {{ statusLabel(inv.status, inv.overdue).replace('_', ' ') }}
-              </span>
-            </td>
-          </tr>
-          <tr v-if="invoices.length === 0">
-            <td colspan="7" class="px-4 py-6 text-center text-sm text-gray-500">
-              No invoices found.
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <VcsTable>
+      <template #caption>Invoices</template>
+      <template #header>
+        <tr>
+          <th>Invoice</th>
+          <th>Student</th>
+          <th>Term</th>
+          <th><span class="block text-right">Total</span></th>
+          <th><span class="block text-right">Paid</span></th>
+          <th><span class="block text-right">Balance</span></th>
+          <th><span class="block text-center">Status</span></th>
+        </tr>
+      </template>
+      <tr
+        v-for="inv in invoices"
+        :key="inv.id"
+        class="cursor-pointer"
+        @click="openDetail(inv)"
+      >
+        <td class="font-medium text-brand-primary">
+          {{ inv.invoiceNumber }}
+        </td>
+        <td class="text-text-primary">{{ inv.studentName }}</td>
+        <td class="text-text-secondary">{{ inv.termName ?? '—' }}</td>
+        <td class="text-right text-text-primary">
+          {{ formatMoney(inv.total) }}
+        </td>
+        <td class="text-right text-text-secondary">
+          {{ formatMoney(inv.amountPaid) }}
+        </td>
+        <td class="text-right font-medium text-text-primary">
+          {{ formatMoney(inv.balance) }}
+        </td>
+        <td class="text-center">
+          <VcsStatusBadge :status="statusLabel(inv.status, inv.overdue)" />
+        </td>
+      </tr>
+      <tr v-if="invoices.length === 0">
+        <td colspan="7">
+          <VcsEmptyState title="No invoices found." />
+        </td>
+      </tr>
+    </VcsTable>
 
     <!-- Detail drawer/modal -->
     <div
       v-if="detailOpen && detailInvoice"
-      class="fixed inset-0 z-40 flex justify-end bg-black/40"
+      class="fixed inset-0 z-40 flex justify-end bg-text-primary/60"
       @click.self="detailOpen = false"
     >
-      <div class="h-full w-full max-w-2xl overflow-y-auto bg-white p-6 shadow-xl">
-        <div class="flex items-start justify-between">
+      <div
+        class="h-full w-full max-w-2xl overflow-y-auto bg-surface p-6 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`Invoice ${detailInvoice.invoiceNumber}`"
+      >
+        <div class="flex items-start justify-between gap-4">
           <div>
-            <h2 class="text-lg font-semibold text-gray-900">
+            <h2 class="text-h5 text-text-primary">
               {{ detailInvoice.invoiceNumber }}
             </h2>
-            <p class="text-sm text-gray-500">
+            <p class="text-sm text-text-secondary">
               {{ detailInvoice.studentName }} ·
               {{ detailInvoice.admissionNumber }} ·
               {{ detailInvoice.termName ?? 'No term' }}
             </p>
           </div>
-          <button
-            class="text-gray-400 hover:text-gray-700"
+          <VcsButton
+            variant="ghost"
+            size="sm"
+            class="w-9 px-0"
+            aria-label="Close invoice details"
             @click="detailOpen = false"
           >
             ✕
-          </button>
+          </VcsButton>
         </div>
 
         <p
           v-if="detailError"
-          class="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-700"
+          class="mt-3 rounded-md bg-danger/10 p-2 text-sm text-danger"
         >
           {{ detailError }}
         </p>
 
         <!-- Items -->
-        <div class="overflow-x-auto">
-        <table class="mt-4 min-w-full divide-y divide-gray-200 text-sm">
-          <thead class="text-xs uppercase tracking-wide text-gray-500">
+        <VcsTable class="mt-4">
+          <template #caption>Invoice line items</template>
+          <template #header>
             <tr>
-              <th class="py-2 text-left">Description</th>
-              <th class="py-2 text-right">Qty</th>
-              <th class="py-2 text-right">Unit</th>
-              <th class="py-2 text-right">Total</th>
+              <th>Description</th>
+              <th><span class="block text-right">Qty</span></th>
+              <th><span class="block text-right">Unit</span></th>
+              <th><span class="block text-right">Total</span></th>
             </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100">
-            <tr v-for="item in detailInvoice.items" :key="item.id">
-              <td class="py-2 text-gray-900">{{ item.description }}</td>
-              <td class="py-2 text-right text-gray-700">{{ item.quantity }}</td>
-              <td class="py-2 text-right text-gray-700">
-                {{ formatMoney(item.unitAmount) }}
-              </td>
-              <td class="py-2 text-right text-gray-900">
-                {{ formatMoney(item.lineTotal) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        </div>
+          </template>
+          <tr v-for="item in detailInvoice.items" :key="item.id">
+            <td class="text-text-primary">{{ item.description }}</td>
+            <td class="text-right text-text-secondary">{{ item.quantity }}</td>
+            <td class="text-right text-text-secondary">
+              {{ formatMoney(item.unitAmount) }}
+            </td>
+            <td class="text-right text-text-primary">
+              {{ formatMoney(item.lineTotal) }}
+            </td>
+          </tr>
+        </VcsTable>
 
-        <dl class="mt-4 ml-auto max-w-xs space-y-1 text-sm">
+        <dl class="ml-auto mt-4 max-w-xs space-y-1 text-sm text-text-primary">
           <div class="flex justify-between">
-            <dt class="text-gray-500">Subtotal</dt>
+            <dt class="text-text-muted">Subtotal</dt>
             <dd>{{ formatMoney(detailInvoice.subtotal) }}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-gray-500">Discount</dt>
+            <dt class="text-text-muted">Discount</dt>
             <dd>-{{ formatMoney(detailInvoice.discount) }}</dd>
           </div>
           <div class="flex justify-between">
-            <dt class="text-gray-500">Tax</dt>
+            <dt class="text-text-muted">Tax</dt>
             <dd>{{ formatMoney(detailInvoice.tax) }}</dd>
           </div>
-          <div class="flex justify-between border-t pt-1 font-medium">
+          <div class="flex justify-between border-t border-border-default pt-1 font-medium">
             <dt>Total</dt>
             <dd>{{ formatMoney(detailInvoice.total) }}</dd>
           </div>
-          <div class="flex justify-between text-green-700">
+          <div class="flex justify-between text-success">
             <dt>Paid</dt>
             <dd>{{ formatMoney(detailInvoice.amountPaid) }}</dd>
           </div>
@@ -686,38 +656,40 @@ async function refundPayment(paymentId: string) {
 
         <!-- Actions -->
         <div class="mt-5 flex flex-wrap gap-2">
-          <button
+          <VcsButton
             v-if="canUpdate && detailInvoice.status === 'draft'"
+            variant="secondary"
+            size="sm"
             :disabled="busy"
-            class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             @click="issueInvoice(detailInvoice)"
           >
             Issue
-          </button>
-          <button
+          </VcsButton>
+          <VcsButton
             v-if="
               canRecord &&
               ['issued', 'partially_paid'].includes(detailInvoice.status) &&
               detailInvoice.balance > 0
             "
+            size="sm"
             :disabled="busy"
-            class="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
             @click="openPayment(detailInvoice)"
           >
             Record payment
-          </button>
-          <button
+          </VcsButton>
+          <VcsButton
             v-if="
               canUpdate &&
               ['draft', 'issued'].includes(detailInvoice.status) &&
               detailInvoice.amountPaid === 0
             "
+            variant="danger"
+            size="sm"
             :disabled="busy"
-            class="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
             @click="voidInvoice(detailInvoice)"
           >
             Void
-          </button>
+          </VcsButton>
         </div>
 
         <!-- Per-invoice bank-transfer QR (Phase 15); 404s without bank details -->
@@ -732,7 +704,7 @@ async function refundPayment(paymentId: string) {
           <img
             :src="financeApi.invoiceQrUrl(detailInvoice.id)"
             alt="Invoice bank-transfer QR code"
-            class="h-28 w-28 rounded border border-gray-200"
+            class="h-28 w-28 rounded border border-border-default"
             loading="lazy"
             title="Bank-transfer details + amount due"
             @error="invoiceQrFailed = true"
@@ -740,12 +712,12 @@ async function refundPayment(paymentId: string) {
         </div>
 
         <!-- Payments -->
-        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-gray-500">
+        <h3 class="mt-6 text-sm font-semibold uppercase tracking-wide text-text-muted">
           Payments
         </h3>
         <div
           v-if="detailInvoice.payments.length === 0"
-          class="mt-2 text-sm text-gray-500"
+          class="mt-2 text-sm text-text-muted"
         >
           No payments recorded.
         </div>
@@ -753,28 +725,17 @@ async function refundPayment(paymentId: string) {
           <li
             v-for="p in detailInvoice.payments"
             :key="p.id"
-            class="flex flex-wrap items-center justify-between rounded-md border border-gray-200 px-3 py-2 text-sm"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-default px-3 py-2 text-sm"
           >
             <div>
-              <p class="font-medium text-gray-900">
+              <p class="font-medium text-text-primary">
                 {{ formatMoney(p.amount) }}
-                <span
-                  :class="[
-                    'ml-2 rounded-full px-2 py-0.5 text-xs',
-                    p.status === 'verified'
-                      ? 'bg-green-100 text-green-700'
-                      : p.status === 'refunded'
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-amber-100 text-amber-800',
-                  ]"
-                >
-                  {{ p.status }}
-                </span>
+                <VcsStatusBadge :status="p.status" class="ml-2" />
               </p>
-              <p class="text-xs text-gray-500">
+              <p class="text-xs text-text-muted">
                 {{ p.paymentReference }} · {{ p.method.replace('_', ' ') }}
               </p>
-              <p v-if="p.receiptNumber" class="text-xs text-indigo-700">
+              <p v-if="p.receiptNumber" class="text-xs text-brand-primary">
                 Receipt {{ p.receiptNumber }}
               </p>
             </div>
@@ -782,22 +743,24 @@ async function refundPayment(paymentId: string) {
               <a
                 v-if="p.receiptNumber"
                 :href="`/api/v1/payments/${p.id}/receipt/download`"
-                class="text-xs font-medium text-indigo-600 hover:underline"
+                class="text-xs font-medium text-brand-primary hover:underline"
               >
                 Receipt PDF
               </a>
               <button
                 v-if="canVerify && p.status === 'pending'"
+                type="button"
                 :disabled="busy"
-                class="text-xs font-medium text-blue-600 hover:underline disabled:opacity-50"
+                class="text-xs font-medium text-brand-primary hover:underline disabled:opacity-50"
                 @click="verifyPayment(p.id)"
               >
                 Verify
               </button>
               <button
                 v-if="canRefund && p.status === 'verified'"
+                type="button"
                 :disabled="busy"
-                class="text-xs font-medium text-red-600 hover:underline disabled:opacity-50"
+                class="text-xs font-medium text-danger hover:underline disabled:opacity-50"
                 @click="refundPayment(p.id)"
               >
                 Refund
@@ -809,261 +772,215 @@ async function refundPayment(paymentId: string) {
     </div>
 
     <!-- Create invoice modal -->
-    <div
-      v-if="createOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      @click.self="createOpen = false"
+    <VcsModal
+      :open="createOpen"
+      title="New invoice"
+      size="lg"
+      @close="createOpen = false"
     >
-      <div class="my-12 w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
-        <div class="flex items-start justify-between">
-          <div>
-            <h2 class="text-lg font-medium text-gray-900">New invoice</h2>
-            <p v-if="selectedStudent" class="text-sm text-gray-500">
-              {{ selectedStudent.firstName }} {{ selectedStudent.lastName }}
-              ({{ selectedStudent.admissionNumber }})
-            </p>
-          </div>
-          <button
-            class="text-gray-400 hover:text-gray-700"
-            @click="createOpen = false"
-          >
-            ✕
-          </button>
+      <p v-if="selectedStudent" class="text-sm text-text-secondary">
+        {{ selectedStudent.firstName }} {{ selectedStudent.lastName }}
+        ({{ selectedStudent.admissionNumber }})
+      </p>
+
+      <p
+        v-if="createError"
+        class="mt-3 rounded-md bg-danger/10 p-2 text-sm text-danger"
+      >
+        {{ createError }}
+      </p>
+
+      <div class="mt-4 space-y-4 text-sm">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <VcsSelect
+            v-model="createForm.termId"
+            label="Term"
+            :options="createTermOptions"
+          />
+          <label class="block text-body-sm font-semibold text-text-primary">
+            <span>Issue date</span>
+            <input
+              v-model="createForm.issueDate"
+              type="date"
+              class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+          </label>
+          <label class="block text-body-sm font-semibold text-text-primary">
+            <span>Due date</span>
+            <input
+              v-model="createForm.dueDate"
+              type="date"
+              class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+          </label>
         </div>
 
-        <p
-          v-if="createError"
-          class="mt-3 rounded-md bg-red-50 p-2 text-sm text-red-700"
+        <label class="block text-body-sm font-semibold text-text-primary">
+          <span>Notes</span>
+          <textarea
+            v-model="createForm.notes"
+            rows="2"
+            class="mt-1.5 w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          ></textarea>
+        </label>
+
+        <label class="block text-body-sm font-semibold text-text-primary">
+          <span>Bill from fee structure</span>
+          <select
+            :value="createForm.feeStructureId"
+            class="mt-1.5 h-11 w-full rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            @change="onStructureChange"
+          >
+            <option value="">— Custom line items —</option>
+            <option v-for="s in structures" :key="s.id" :value="s.id">
+              {{ s.name }} · {{ s.className ?? 'All classes' }}
+            </option>
+          </select>
+        </label>
+
+        <!-- Fee structure items -->
+        <div
+          v-if="selectedStructure"
+          class="rounded-md border border-border-default p-3"
         >
-          {{ createError }}
-        </p>
-
-        <div class="mt-4 space-y-4 text-sm">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label class="block">
-              <span class="text-gray-700">Term</span>
-              <select
-                v-model="createForm.termId"
-                class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-              >
-                <option value="">No term</option>
-                <option v-for="t in terms" :key="t.id" :value="t.id">
-                  {{ t.name }}
-                </option>
-              </select>
-            </label>
-            <label class="block">
-              <span class="text-gray-700">Issue date</span>
-              <input
-                v-model="createForm.issueDate"
-                type="date"
-                class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-              />
-            </label>
-            <label class="block">
-              <span class="text-gray-700">Due date</span>
-              <input
-                v-model="createForm.dueDate"
-                type="date"
-                class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-              />
-            </label>
-          </div>
-
-          <label class="block">
-            <span class="text-gray-700">Notes</span>
-            <textarea
-              v-model="createForm.notes"
-              rows="2"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-            ></textarea>
-          </label>
-
-          <label class="block">
-            <span class="text-gray-700">Bill from fee structure</span>
-            <select
-              :value="createForm.feeStructureId"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2"
-              @change="onStructureChange"
+          <p class="text-xs font-normal text-text-muted">
+            Required items are included automatically; tick optional items
+            to add them.
+          </p>
+          <ul class="mt-2 space-y-1">
+            <li
+              v-for="item in selectedStructure.items"
+              :key="item.id"
+              class="flex items-center justify-between gap-2"
             >
-              <option value="">— Custom line items —</option>
-              <option v-for="s in structures" :key="s.id" :value="s.id">
-                {{ s.name }} · {{ s.className ?? 'All classes' }}
-              </option>
-            </select>
-          </label>
-
-          <!-- Fee structure items -->
-          <div
-            v-if="selectedStructure"
-            class="rounded-md border border-gray-200 p-3"
-          >
-            <p class="text-xs text-gray-500">
-              Required items are included automatically; tick optional items
-              to add them.
-            </p>
-            <ul class="mt-2 space-y-1">
-              <li
-                v-for="item in selectedStructure.items"
-                :key="item.id"
-                class="flex items-center justify-between gap-2"
-              >
-                <label class="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    class="rounded border-gray-300"
-                    :checked="
-                      !item.isOptional ||
-                      createForm.selectedFeeItemIds.includes(item.id)
-                    "
-                    :disabled="!item.isOptional"
-                    @change="toggleFeeItem(item.id)"
-                  />
-                  <span class="text-gray-900">{{ item.name }}</span>
-                  <span
-                    :class="[
-                      'rounded-full px-2 py-0.5 text-xs',
-                      item.isOptional
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-gray-100 text-gray-500',
-                    ]"
-                  >
-                    {{ item.isOptional ? 'optional' : 'required' }}
-                  </span>
-                </label>
-                <span class="text-gray-700">
-                  {{ formatMoney(item.amount) }}
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Manual line items -->
-          <div v-else class="space-y-2">
-            <p class="text-xs text-gray-500">
-              Add one or more custom line items (amounts in naira).
-            </p>
-            <div
-              v-for="(row, i) in createForm.manualItems"
-              :key="i"
-              class="flex items-center gap-2"
-            >
-              <input
-                v-model="row.description"
-                placeholder="Description"
-                class="flex-1 rounded-md border border-gray-300 px-3 py-2"
-              />
-              <input
-                v-model.number="row.quantity"
-                type="number"
-                min="1"
-                step="1"
-                aria-label="Quantity"
-                class="w-16 rounded-md border border-gray-300 px-2 py-2"
-              />
-              <input
-                v-model="row.unitAmount"
-                inputmode="decimal"
-                placeholder="₦ amount"
-                aria-label="Unit amount in naira"
-                class="w-32 rounded-md border border-gray-300 px-2 py-2"
-              />
-              <button
-                type="button"
-                class="rounded-md border border-gray-300 px-2 py-2 text-gray-500 hover:bg-gray-50"
-                @click="removeManualRow(i)"
-              >
-                ✕
-              </button>
-            </div>
-            <button
-              type="button"
-              class="text-sm font-medium text-indigo-600 hover:underline"
-              @click="addManualRow"
-            >
-              + Add line item
-            </button>
-          </div>
+              <label class="flex items-center gap-2 font-normal">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-border-strong text-brand-primary focus:ring-brand-primary/25"
+                  :checked="
+                    !item.isOptional ||
+                    createForm.selectedFeeItemIds.includes(item.id)
+                  "
+                  :disabled="!item.isOptional"
+                  @change="toggleFeeItem(item.id)"
+                >
+                <span class="text-text-primary">{{ item.name }}</span>
+                <VcsBadge
+                  :tone="item.isOptional ? 'warning' : 'neutral'"
+                  pill
+                >
+                  {{ item.isOptional ? 'optional' : 'required' }}
+                </VcsBadge>
+              </label>
+              <span class="text-text-secondary">
+                {{ formatMoney(item.amount) }}
+              </span>
+            </li>
+          </ul>
         </div>
 
-        <div class="mt-6 flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-            @click="createOpen = false"
+        <!-- Manual line items -->
+        <div v-else class="space-y-2">
+          <p class="text-xs font-normal text-text-muted">
+            Add one or more custom line items (amounts in naira).
+          </p>
+          <div
+            v-for="(row, i) in createForm.manualItems"
+            :key="i"
+            class="flex items-center gap-2"
           >
-            Cancel
-          </button>
-          <button
-            :disabled="creating"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            @click="submitInvoice"
-          >
-            {{ creating ? 'Creating…' : 'Create invoice' }}
-          </button>
+            <input
+              v-model="row.description"
+              placeholder="Description"
+              aria-label="Line item description"
+              class="h-11 min-w-0 flex-1 rounded-md border border-border-strong bg-surface px-3.5 text-body font-normal text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+            <input
+              v-model.number="row.quantity"
+              type="number"
+              min="1"
+              step="1"
+              aria-label="Quantity"
+              class="h-11 w-16 rounded-md border border-border-strong bg-surface px-2 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+            <input
+              v-model="row.unitAmount"
+              inputmode="decimal"
+              placeholder="₦ amount"
+              aria-label="Unit amount in naira"
+              class="h-11 w-32 rounded-md border border-border-strong bg-surface px-2 text-body font-normal text-text-primary placeholder:text-text-muted focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+            <VcsButton
+              variant="ghost"
+              size="sm"
+              class="w-9 shrink-0 px-0"
+              :aria-label="`Remove line item ${i + 1}`"
+              @click="removeManualRow(i)"
+            >
+              ✕
+            </VcsButton>
+          </div>
+          <VcsButton variant="ghost" size="sm" @click="addManualRow">
+            + Add line item
+          </VcsButton>
         </div>
       </div>
-    </div>
+
+      <template #footer>
+        <VcsButton variant="secondary" @click="createOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :disabled="creating" @click="submitInvoice">
+          {{ creating ? 'Creating…' : 'Create invoice' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
 
     <!-- Record payment modal -->
-    <div
-      v-if="paymentModalOpen"
-      class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      @click.self="paymentModalOpen = false"
+    <VcsModal
+      :open="paymentModalOpen"
+      title="Record payment"
+      @close="paymentModalOpen = false"
     >
-      <div class="my-12 w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-        <h2 class="text-lg font-medium text-gray-900">Record payment</h2>
-        <div class="mt-4 space-y-3">
-          <label class="block text-sm">
-            <span class="text-gray-700">Amount</span>
-            <input
-              v-model="paymentForm.amount"
-              inputmode="decimal"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Method</span>
-            <select
-              v-model="paymentForm.method"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option v-for="m in PAYMENT_METHODS" :key="m" :value="m">
-                {{ m.replace('_', ' ') }}
-              </option>
-            </select>
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Notes</span>
-            <textarea
-              v-model="paymentForm.notes"
-              rows="2"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            ></textarea>
-          </label>
-          <label
-            v-if="canVerify"
-            class="flex items-center gap-2 text-sm text-gray-700"
+      <div class="space-y-4">
+        <VcsInput
+          v-model="paymentForm.amount"
+          label="Amount"
+          inputmode="decimal"
+        />
+        <VcsSelect
+          v-model="paymentForm.method"
+          label="Method"
+          :options="paymentMethodOptions"
+        />
+        <label class="block text-body-sm font-semibold text-text-primary">
+          <span>Notes</span>
+          <textarea
+            v-model="paymentForm.notes"
+            rows="2"
+            class="mt-1.5 w-full rounded-md border border-border-strong bg-surface px-3.5 py-2.5 text-body font-normal text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+          ></textarea>
+        </label>
+        <label
+          v-if="canVerify"
+          class="flex items-center gap-2 text-sm text-text-secondary"
+        >
+          <input
+            v-model="paymentForm.verifyImmediately"
+            type="checkbox"
+            class="h-4 w-4 rounded border-border-strong text-brand-primary focus:ring-brand-primary/25"
           >
-            <input v-model="paymentForm.verifyImmediately" type="checkbox" />
-            Verify immediately (issue receipt)
-          </label>
-        </div>
-        <div class="mt-6 flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-            @click="paymentModalOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            :disabled="busy"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-            @click="submitPayment"
-          >
-            {{ busy ? 'Saving…' : 'Record' }}
-          </button>
-        </div>
+          Verify immediately (issue receipt)
+        </label>
       </div>
-    </div>
+      <template #footer>
+        <VcsButton variant="secondary" @click="paymentModalOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :disabled="busy" @click="submitPayment">
+          {{ busy ? 'Saving…' : 'Record' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

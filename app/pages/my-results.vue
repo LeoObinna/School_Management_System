@@ -11,7 +11,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['exam_results.view'] })
+definePageMeta({ layout: 'staff', permissions: ['exam_results.view'] })
 
 const auth = useAuthStore()
 const isStaff = computed(
@@ -114,18 +114,6 @@ async function loadData() {
   }
 }
 
-const publicationBadge = computed(() => {
-  const status = summary.value?.publicationStatus
-  if (!status) return null
-  const styles: Record<string, string> = {
-    draft: 'bg-gray-100 text-gray-700',
-    submitted: 'bg-blue-100 text-blue-800',
-    approved: 'bg-amber-100 text-amber-800',
-    published: 'bg-green-100 text-green-700',
-  }
-  return { label: status, class: styles[status] ?? 'bg-gray-100 text-gray-700' }
-})
-
 const visibleReportCard = computed(() =>
   reportCards.value.find(
     (c) =>
@@ -185,97 +173,87 @@ const showEmptyState = computed(
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-6 px-4 py-8">
-    <header>
-      <h1 class="text-2xl font-semibold text-gray-900">My results</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Published exam results and report cards for the selected term.
-      </p>
-    </header>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="My results"
+      description="Published exam results and report cards for the selected term."
+    />
 
-    <p v-if="ctxLoading" class="text-sm text-gray-500">Loading…</p>
+    <VcsCard v-if="ctxLoading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="2" label="Loading results" />
+      </div>
+    </VcsCard>
     <p
       v-else-if="ctxError"
-      class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
       {{ ctxError }}
     </p>
 
-    <div v-else-if="!isStaff && !isParent && !isStudent" class="rounded-md bg-amber-50 p-4 text-sm text-amber-800">
+    <div
+      v-else-if="!isStaff && !isParent && !isStudent"
+      class="rounded-md bg-warning/10 p-4 text-body-sm text-warning"
+    >
       Your account is not linked to a student profile. Please contact the
       school office if you expected to see results here.
     </div>
 
     <template v-else>
       <!-- Filters -->
-      <section class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <VcsCard>
         <div class="flex flex-wrap items-end gap-3">
-          <label v-if="isParent" class="block text-sm">
-            <span class="text-gray-700">Child</span>
-            <select
-              v-model="selectedStudentId"
-              class="mt-1 w-56 rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option
-                v-for="child in ctx?.children ?? []"
-                :key="child.id"
-                :value="child.id"
-              >
-                {{ child.name }} ({{ child.admissionNumber ?? '—' }})
-              </option>
-            </select>
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Session</span>
-            <select
-              v-model="currentSessionId"
-              class="mt-1 w-56 rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option v-for="s in sessions" :key="s.id" :value="s.id">
-                {{ s.name }}
-              </option>
-            </select>
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Term</span>
-            <select
-              v-model="selectedTermId"
-              class="mt-1 w-56 rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option v-for="t in terms" :key="t.id" :value="t.id">
-                {{ t.name }}
-              </option>
-            </select>
-          </label>
-          <span
-            v-if="publicationBadge"
-            :class="[
-              'ml-auto rounded-full px-3 py-1 text-xs font-medium',
-              publicationBadge.class,
-            ]"
-          >
-            {{ publicationBadge.label }}
-          </span>
+          <VcsSelect
+            v-if="isParent"
+            v-model="selectedStudentId"
+            label="Child"
+            class="w-full sm:w-56"
+            :options="(ctx?.children ?? []).map((child) => ({
+              label: child.name + ' (' + (child.admissionNumber ?? '—') + ')',
+              value: child.id,
+            }))"
+          />
+          <VcsSelect
+            v-model="currentSessionId"
+            label="Session"
+            class="w-full sm:w-56"
+            :options="sessions.map((s) => ({ label: s.name, value: s.id }))"
+          />
+          <VcsSelect
+            v-model="selectedTermId"
+            label="Term"
+            class="w-full sm:w-56"
+            :options="terms.map((t) => ({ label: t.name, value: t.id }))"
+          />
+          <VcsStatusBadge
+            v-if="summary?.publicationStatus"
+            :status="summary?.publicationStatus ?? ''"
+            class="ml-auto"
+          />
         </div>
-      </section>
+      </VcsCard>
 
-      <p v-if="loadingData" class="text-sm text-gray-500">Loading results…</p>
+      <VcsCard v-if="loadingData" flush>
+        <div class="p-6">
+          <VcsLoadingState variant="rows" :count="2" label="Loading results" />
+        </div>
+      </VcsCard>
       <p
         v-else-if="dataError"
-        class="rounded-md bg-red-50 p-3 text-sm text-red-700"
+        class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
       >
         {{ dataError }}
       </p>
 
       <template v-else-if="summary">
         <!-- Summary -->
-        <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <VcsCard>
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <h2 class="text-base font-medium text-gray-900">
+              <h2 class="text-h5 text-text-primary">
                 {{ summary.studentName }}
               </h2>
-              <p class="text-xs text-gray-500">
+              <p class="text-caption text-text-muted">
                 {{ summary.admissionNumber }} · {{ summary.className ?? '—' }} ·
                 {{ summary.sessionName }}
                 <template v-if="summary.termName">
@@ -283,123 +261,108 @@ const showEmptyState = computed(
                 </template>
               </p>
             </div>
-            <dl class="grid grid-cols-3 gap-4 text-right text-sm">
+            <dl class="grid grid-cols-3 gap-4 text-right text-body-sm">
               <div>
-                <dt class="text-xs text-gray-500">Total</dt>
-                <dd class="font-medium text-gray-900">
+                <dt class="text-caption text-text-muted">Total</dt>
+                <dd class="font-medium text-text-primary">
                   {{ summary.totalScore ?? '—' }}
                 </dd>
               </div>
               <div>
-                <dt class="text-xs text-gray-500">Average</dt>
-                <dd class="font-medium text-gray-900">
+                <dt class="text-caption text-text-muted">Average</dt>
+                <dd class="font-medium text-text-primary">
                   {{ summary.averageScore ?? '—' }}%
                 </dd>
               </div>
               <div>
-                <dt class="text-xs text-gray-500">Grade</dt>
-                <dd class="font-medium text-gray-900">
+                <dt class="text-caption text-text-muted">Grade</dt>
+                <dd class="font-medium text-text-primary">
                   {{ summary.overallGrade ?? '—' }}
                 </dd>
               </div>
             </dl>
           </div>
-        </section>
+        </VcsCard>
 
         <!-- Subject results -->
-        <section
-          v-if="summary.subjects.length"
-          class="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm"
-        >
-          <table class="min-w-full divide-y divide-gray-200 text-sm">
-            <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-              <tr>
-                <th class="px-4 py-3 text-left">Subject</th>
-                <th class="px-4 py-3 text-right">Assessment</th>
-                <th class="px-4 py-3 text-right">Exam</th>
-                <th class="px-4 py-3 text-right">Total</th>
-                <th class="px-4 py-3 text-right">%</th>
-                <th class="px-4 py-3 text-right">Grade</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-              <tr
-                v-for="subject in summary.subjects"
-                :key="subject.subjectId"
-                class="hover:bg-gray-50"
+        <VcsTable v-if="summary.subjects.length">
+          <template #caption>Subject results</template>
+          <template #header>
+            <tr>
+              <th scope="col">Subject</th>
+              <th scope="col" class="text-right">Assessment</th>
+              <th scope="col" class="text-right">Exam</th>
+              <th scope="col" class="text-right">Total</th>
+              <th scope="col" class="text-right">%</th>
+              <th scope="col" class="text-right">Grade</th>
+            </tr>
+          </template>
+          <tr
+            v-for="subject in summary.subjects"
+            :key="subject.subjectId"
+          >
+            <td>
+              <div class="font-medium text-text-primary">
+                {{ subject.subjectName }}
+              </div>
+              <div
+                v-if="subject.subjectCode"
+                class="text-caption text-text-muted"
               >
-                <td class="px-4 py-3">
-                  <div class="font-medium text-gray-900">
-                    {{ subject.subjectName }}
-                  </div>
-                  <div
-                    v-if="subject.subjectCode"
-                    class="text-xs text-gray-500"
-                  >
-                    {{ subject.subjectCode }}
-                  </div>
-                </td>
-                <td class="px-4 py-3 text-right text-gray-700">
-                  {{ subject.assessmentScores.reduce(
-                    (acc, s) => acc + Number(s.score), 0) }} /
-                  {{ subject.assessmentScores.reduce(
-                    (acc, s) => acc + Number(s.maxScore), 0) }}
-                </td>
-                <td class="px-4 py-3 text-right text-gray-700">
-                  {{ subject.examScores.reduce(
-                    (acc, s) => acc + Number(s.score), 0) }} /
-                  {{ subject.examScores.reduce(
-                    (acc, s) => acc + Number(s.maxScore), 0) }}
-                </td>
-                <td class="px-4 py-3 text-right font-medium text-gray-900">
-                  {{ subject.totalScore }} / {{ subject.maxScore }}
-                </td>
-                <td class="px-4 py-3 text-right text-gray-900">
-                  {{ subject.percentage }}%
-                </td>
-                <td class="px-4 py-3 text-right font-medium text-gray-900">
-                  {{ subject.grade ?? '—' }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+                {{ subject.subjectCode }}
+              </div>
+            </td>
+            <td class="text-right text-text-secondary">
+              {{ subject.assessmentScores.reduce(
+                (acc, s) => acc + Number(s.score), 0) }} /
+              {{ subject.assessmentScores.reduce(
+                (acc, s) => acc + Number(s.maxScore), 0) }}
+            </td>
+            <td class="text-right text-text-secondary">
+              {{ subject.examScores.reduce(
+                (acc, s) => acc + Number(s.score), 0) }} /
+              {{ subject.examScores.reduce(
+                (acc, s) => acc + Number(s.maxScore), 0) }}
+            </td>
+            <td class="text-right font-medium text-text-primary">
+              {{ subject.totalScore }} / {{ subject.maxScore }}
+            </td>
+            <td class="text-right text-text-primary">
+              {{ subject.percentage }}%
+            </td>
+            <td class="text-right font-medium text-text-primary">
+              {{ subject.grade ?? '—' }}
+            </td>
+          </tr>
+        </VcsTable>
 
         <!-- Report card -->
-        <section
-          v-if="visibleReportCard"
-          class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm"
-        >
-          <div class="flex items-baseline justify-between">
-            <h2 class="text-base font-medium text-gray-900">Report card</h2>
-            <span
-              class="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700"
-            >
-              Published
-            </span>
-          </div>
-          <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <VcsCard v-if="visibleReportCard" title="Report card">
+          <template #actions>
+            <VcsStatusBadge status="published" />
+          </template>
+          <dl class="grid grid-cols-2 gap-3 text-body-sm sm:grid-cols-4">
             <div>
-              <dt class="text-xs text-gray-500">Total</dt>
-              <dd class="font-medium text-gray-900">
+              <dt class="text-caption text-text-muted">Total</dt>
+              <dd class="font-medium text-text-primary">
                 {{ visibleReportCard.totalScore ?? '—' }}
               </dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">Average</dt>
-              <dd class="font-medium text-gray-900">
+              <dt class="text-caption text-text-muted">Average</dt>
+              <dd class="font-medium text-text-primary">
                 {{ visibleReportCard.averageScore ?? '—' }}%
               </dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">Grade</dt>
-              <dd class="font-medium text-gray-900">
+              <dt class="text-caption text-text-muted">Grade</dt>
+              <dd class="font-medium text-text-primary">
                 {{ visibleReportCard.overallGrade ?? '—' }}
               </dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">Published</dt>
-              <dd class="font-medium text-gray-900">
+              <dt class="text-caption text-text-muted">Published</dt>
+              <dd class="font-medium text-text-primary">
                 {{ visibleReportCard.publishedAt
                   ? new Date(visibleReportCard.publishedAt).toLocaleDateString()
                   : '—' }}
@@ -408,41 +371,38 @@ const showEmptyState = computed(
           </dl>
           <div
             v-if="visibleReportCard.attendanceSummary"
-            class="mt-3 text-sm text-gray-700"
+            class="mt-3 text-body-sm text-text-secondary"
           >
             <span class="font-medium">Attendance:</span>
             {{ visibleReportCard.attendanceSummary }}
           </div>
           <div
             v-if="visibleReportCard.teacherRemark"
-            class="mt-3 text-sm text-gray-700"
+            class="mt-3 text-body-sm text-text-secondary"
           >
             <span class="font-medium">Teacher's remark:</span>
             {{ visibleReportCard.teacherRemark }}
           </div>
           <div
             v-if="visibleReportCard.principalRemark"
-            class="mt-2 text-sm text-gray-700"
+            class="mt-2 text-body-sm text-text-secondary"
           >
             <span class="font-medium">Principal's remark:</span>
             {{ visibleReportCard.principalRemark }}
           </div>
-        </section>
+        </VcsCard>
 
         <p
           v-else-if="summary.publicationStatus === 'published'"
-          class="rounded-md bg-amber-50 p-3 text-sm text-amber-800"
+          class="rounded-md bg-warning/10 p-3 text-body-sm text-warning"
         >
           Results are published, but no report card has been generated yet.
         </p>
       </template>
 
-      <p
-        v-else-if="showEmptyState"
-        class="rounded-md bg-gray-50 p-4 text-sm text-gray-600"
-      >
-        No published results found for the selected term.
-      </p>
+      <VcsCard v-else-if="showEmptyState" flush>
+        <VcsEmptyState title="No published results found for the selected term." />
+      </VcsCard>
     </template>
   </div>
 </template>

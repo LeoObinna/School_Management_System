@@ -17,7 +17,7 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ permissions: ['exams.view'] })
+definePageMeta({ layout: 'staff', permissions: ['exams.view'] })
 
 const auth = useAuthStore()
 const isAdmin = computed(
@@ -44,6 +44,35 @@ const publications = ref<ResultPublicationDetail[]>([])
 const filters = reactive({ sessionId: '', classId: '', status: '' })
 const currentSessionId = ref('')
 const firstTermId = ref('')
+
+const sessionOptions = computed(() => [
+  { label: 'All sessions', value: '' },
+  ...sessions.value.map((s) => ({ label: s.name, value: s.id })),
+])
+const classOptions = computed(() => [
+  { label: 'All classes', value: '' },
+  ...classes.value.map((c) => ({ label: c.name, value: c.id })),
+])
+const statusFilterOptions = computed(() => [
+  { label: 'All statuses', value: '' },
+  ...EXAM_STATUSES.map((s) => ({
+    label: s.charAt(0).toUpperCase() + s.slice(1),
+    value: s,
+  })),
+])
+const formClassOptions = computed(() =>
+  classes.value.map((c) => ({ label: c.name, value: c.id })),
+)
+const formTermOptions = computed(() => [
+  { label: 'No term', value: '' },
+  ...terms.value.map((t) => ({ label: t.name, value: t.id })),
+])
+const formStatusOptions = computed(() =>
+  EXAM_STATUSES.map((s) => ({ label: s, value: s })),
+)
+const subjectOptions = computed(() =>
+  subjects.value.map((s) => ({ label: s.name, value: s.id })),
+)
 
 async function loadBase() {
   loading.value = true
@@ -132,15 +161,6 @@ onMounted(loadBase)
 
 function className(id: string) {
   return classes.value.find((c) => c.id === id)?.name ?? '—'
-}
-
-const STATUS_STYLES: Record<string, string> = {
-  open: 'bg-green-100 text-green-700',
-  closed: 'bg-gray-100 text-gray-700',
-  draft: 'bg-gray-100 text-gray-700',
-  submitted: 'bg-blue-100 text-blue-800',
-  approved: 'bg-amber-100 text-amber-800',
-  published: 'bg-green-100 text-green-700',
 }
 
 // --- Create / edit exam --------------------------------------------------
@@ -349,327 +369,310 @@ async function publishReport() {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Exams & Results</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          Configure exams, enter scores and publish class results.
-        </p>
-      </div>
-      <button
-        v-if="isAdmin"
-        class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openCreate"
-      >
-        New exam
-      </button>
+    <VcsPageHeader
+      title="Exams &amp; Results"
+      description="Configure exams, enter scores and publish class results."
+    >
+      <template v-if="isAdmin" #actions>
+        <VcsButton @click="openCreate">New exam</VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <VcsSelect v-model="filters.sessionId" label="Session" :options="sessionOptions" />
+      <VcsSelect v-model="filters.classId" label="Class" :options="classOptions" />
+      <VcsSelect
+        v-model="filters.status"
+        label="Status"
+        :options="statusFilterOptions"
+      />
     </div>
 
-    <div class="flex flex-wrap gap-3">
-      <select v-model="filters.sessionId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-        <option value="">All sessions</option>
-        <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.name }}</option>
-      </select>
-      <select v-model="filters.classId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-        <option value="">All classes</option>
-        <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <select v-model="filters.status" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-        <option value="">All statuses</option>
-        <option v-for="s in EXAM_STATUSES" :key="s" :value="s">
-          {{ s.charAt(0).toUpperCase() + s.slice(1) }}
-        </option>
-      </select>
-    </div>
-
-    <p v-if="loadError" class="rounded-md bg-red-50 p-3 text-sm text-red-700">
+    <p
+      v-if="loadError"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+    >
       {{ loadError }}
     </p>
 
-    <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
-
-    <div v-else-if="exams.length === 0" class="rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-500">
-      No exams found for the selected filters.
-    </div>
-
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="rows" :count="3" label="Loading exams" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="exams.length === 0" flush>
+      <VcsEmptyState
+        title="No exams found"
+        description="No exams match the selected filters."
+      />
+    </VcsCard>
     <div v-else class="space-y-3">
       <article
         v-for="e in exams"
         :key="e.id"
-        class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm"
+        class="rounded-lg border border-border-default bg-surface p-5 shadow-sm"
       >
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-medium text-gray-900">{{ e.name }}</h2>
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="STATUS_STYLES[e.status]"
-              >
-                {{ e.status }}
-              </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-base font-semibold text-text-primary">{{ e.name }}</h2>
+              <VcsStatusBadge :status="e.status" />
             </div>
-            <p class="mt-1 text-xs text-gray-500">
+            <p class="mt-1 text-caption text-text-muted">
               {{ e.className }} · {{ e.sessionName }}
               <span v-if="e.termName"> · {{ e.termName }}</span>
               · {{ e.subjectCount }} subject(s)
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              @click="toggleExamStatus(e)"
+            <VcsButton
               v-if="isAdmin"
+              size="sm"
+              variant="secondary"
+              @click="toggleExamStatus(e)"
             >
               {{ e.status === 'open' ? 'Close' : 'Open' }}
-            </button>
-            <button
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              @click="openEdit(e)"
+            </VcsButton>
+            <VcsButton
               v-if="isAdmin"
+              size="sm"
+              variant="ghost"
+              @click="openEdit(e)"
             >
               Edit
-            </button>
-            <button
-              class="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-              @click="openManage(e)"
-            >
-              Manage subjects & scores
-            </button>
+            </VcsButton>
+            <VcsButton size="sm" variant="primary" @click="openManage(e)">
+              Manage subjects &amp; scores
+            </VcsButton>
           </div>
         </div>
       </article>
     </div>
 
     <!-- Result publications panel -->
-    <section v-if="isAdmin || canSubmit" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-      <h2 class="text-base font-medium text-gray-900">Result publications</h2>
-      <p class="mt-1 text-xs text-gray-500">
+    <VcsCard
+      v-if="isAdmin || canSubmit"
+      title="Result publications"
+    >
+      <template #actions>
+        <span class="text-caption text-text-muted">
+          Submit → approve → publish
+        </span>
+      </template>
+      <p class="text-body-sm text-text-secondary">
         Submit a class's results for approval, then approve and publish.
       </p>
-      <div v-if="publications.length === 0" class="mt-3 text-sm text-gray-500">
+      <div v-if="publications.length === 0" class="mt-3 text-body-sm text-text-muted">
         No publications for the current session/term.
       </div>
       <ul v-else class="mt-3 space-y-2">
         <li
           v-for="pub in publications"
           :key="pub.id"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-100 p-3"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3"
         >
           <div>
-            <p class="text-sm font-medium text-gray-900">
+            <p class="text-body-sm font-medium text-text-primary">
               {{ pub.className }}
               <span v-if="pub.sectionName"> · {{ pub.sectionName }}</span>
             </p>
-            <p class="text-xs text-gray-500">
+            <p class="text-caption text-text-muted">
               {{ pub.sessionName }} · {{ pub.termName }}
             </p>
           </div>
-          <div class="flex items-center gap-2">
-            <span
-              class="rounded-full px-2 py-0.5 text-xs font-medium"
-              :class="STATUS_STYLES[pub.status]"
-            >
-              {{ pub.status }}
-            </span>
-            <button
+          <div class="flex flex-wrap items-center gap-2">
+            <VcsStatusBadge :status="pub.status" />
+            <VcsButton
               v-if="pub.status === 'draft' && (canSubmit || isAdmin)"
-              class="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+              size="sm"
+              variant="secondary"
               @click="submitPub(pub)"
             >
               Submit
-            </button>
-            <button
+            </VcsButton>
+            <VcsButton
               v-if="pub.status === 'submitted' && canApprove"
-              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+              size="sm"
+              variant="gold"
               @click="approvePub(pub)"
             >
               Approve
-            </button>
-            <button
+            </VcsButton>
+            <VcsButton
               v-if="pub.status === 'approved' && canPublish"
-              class="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700"
+              size="sm"
+              variant="primary"
               @click="publishPub(pub)"
             >
               Publish
-            </button>
+            </VcsButton>
           </div>
         </li>
       </ul>
-    </section>
+    </VcsCard>
 
     <!-- Report card generator -->
-    <section v-if="canGenerateReport" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-      <h2 class="text-base font-medium text-gray-900">Generate report card</h2>
-      <p class="mt-1 text-xs text-gray-500">
+    <VcsCard v-if="canGenerateReport" title="Generate report card">
+      <p class="text-body-sm text-text-secondary">
         Compute and (optionally) publish a student's report card from
         stored assessment + exam scores.
       </p>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <input
+      <div class="mt-4 flex flex-wrap gap-2">
+        <VcsInput
           v-model="reportStudentId"
+          label="Student UUID"
           placeholder="Student UUID"
-          class="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          class="flex-1"
         />
-        <button
-          class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-          @click="generateReport"
-          :disabled="reportBusy"
-        >
+        <VcsButton :loading="reportBusy" @click="generateReport">
           {{ reportBusy ? 'Generating…' : 'Generate' }}
-        </button>
+        </VcsButton>
       </div>
-      <p v-if="reportError" class="mt-2 text-sm text-red-700">{{ reportError }}</p>
-      <div v-if="reportCard" class="mt-4 rounded-md border border-gray-200 p-4">
-        <p class="text-sm font-medium text-gray-900">
+      <p v-if="reportError" class="mt-2 text-body-sm text-danger">
+        {{ reportError }}
+      </p>
+      <div
+        v-if="reportCard"
+        class="mt-4 rounded-md border border-border-default p-4"
+      >
+        <p class="text-body-sm font-medium text-text-primary">
           {{ reportCard.studentName }} ({{ reportCard.admissionNumber }})
         </p>
-        <p class="text-xs text-gray-500">
+        <p class="text-caption text-text-muted">
           {{ reportCard.className }} · {{ reportCard.termName }}
         </p>
-        <p class="mt-2 text-sm">
+        <p class="mt-2 text-body-sm text-text-secondary">
           Total: {{ reportCard.totalScore ?? '—' }} ·
           Average: {{ reportCard.averageScore ?? '—' }}% ·
           Grade: {{ reportCard.overallGrade ?? '—' }}
         </p>
-        <button
+        <VcsButton
           v-if="reportCard.status !== 'published' && canPublish"
-          class="mt-3 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700"
+          size="sm"
+          class="mt-3"
           @click="publishReport"
         >
           Publish
-        </button>
+        </VcsButton>
       </div>
-    </section>
+    </VcsCard>
 
     <!-- Create / edit exam modal -->
-    <div
-      v-if="editOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      @click.self="editOpen = false"
+    <VcsModal
+      :open="editOpen"
+      :title="editing ? 'Edit exam' : 'New exam'"
+      @close="editOpen = false"
     >
-      <div class="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-        <h3 class="text-lg font-medium text-gray-900">
-          {{ editing ? 'Edit exam' : 'New exam' }}
-        </h3>
-        <p v-if="formError" class="mt-2 text-sm text-red-700">{{ formError }}</p>
-        <div class="mt-4 space-y-3">
-          <label class="block text-sm">
-            <span class="text-gray-700">Class</span>
-            <select v-model="form.classId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">Select class</option>
-              <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Term</span>
-            <select v-model="form.termId" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option value="">No term</option>
-              <option v-for="t in terms" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </label>
-          <label class="block text-sm">
-            <span class="text-gray-700">Name</span>
-            <input v-model="form.name" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-          </label>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label class="block text-sm">
-              <span class="text-gray-700">Start date</span>
-              <input v-model="form.startDate" type="date" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-            </label>
-            <label class="block text-sm">
-              <span class="text-gray-700">End date</span>
-              <input v-model="form.endDate" type="date" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2" />
-            </label>
-          </div>
-          <label class="block text-sm">
-            <span class="text-gray-700">Status</span>
-            <select v-model="form.status" class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2">
-              <option v-for="s in EXAM_STATUSES" :key="s" :value="s">{{ s }}</option>
-            </select>
-          </label>
+      <form class="space-y-4" @submit.prevent="submitForm">
+        <p
+          v-if="formError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ formError }}
+        </p>
+        <VcsSelect
+          v-model="form.classId"
+          label="Class"
+          :options="formClassOptions"
+          placeholder="Select class"
+          required
+        />
+        <VcsSelect
+          v-model="form.termId"
+          label="Term"
+          :options="formTermOptions"
+        />
+        <VcsInput v-model="form.name" label="Name" required />
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsInput v-model="form.startDate" label="Start date" type="date" />
+          <VcsInput v-model="form.endDate" label="End date" type="date" />
         </div>
-        <div class="mt-6 flex justify-end gap-2">
-          <button class="rounded-md border border-gray-300 px-4 py-2 text-sm" @click="editOpen = false">
-            Cancel
-          </button>
-          <button
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            :disabled="saving"
-            @click="submitForm"
-          >
-            {{ saving ? 'Saving…' : 'Save' }}
-          </button>
-        </div>
-      </div>
-    </div>
+        <VcsSelect
+          v-model="form.status"
+          label="Status"
+          :options="formStatusOptions"
+        />
+      </form>
+      <template #footer>
+        <VcsButton variant="secondary" @click="editOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :loading="saving" @click="submitForm">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
 
     <!-- Manage exam subjects + scores modal -->
-    <div
-      v-if="manageOpen && managing"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      @click.self="manageOpen = false"
+    <VcsModal
+      :open="manageOpen && !!managing"
+      :title="managing ? `${managing.name} · ${className(managing.classId)}` : ''"
+      size="lg"
+      @close="manageOpen = false"
     >
-      <div class="w-full max-w-3xl rounded-lg bg-white p-6 shadow-xl">
-        <h3 class="text-lg font-medium text-gray-900">
-          {{ managing.name }} · {{ className(managing.classId) }}
-        </h3>
-        <p v-if="manageError" class="mt-2 text-sm text-red-700">{{ manageError }}</p>
+      <div class="space-y-6">
+        <p
+          v-if="manageError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ manageError }}
+        </p>
 
-        <div class="mt-4">
-          <h4 class="text-sm font-medium text-gray-900">Exam subjects</h4>
+        <section>
+          <h4 class="text-body-sm font-semibold text-text-primary">Exam subjects</h4>
           <ul class="mt-2 space-y-1">
             <li
-              v-for="s in managing.subjects"
+              v-for="s in managing?.subjects ?? []"
               :key="s.subjectId"
-              class="flex items-center justify-between rounded-md border border-gray-100 p-2 text-sm"
+              class="flex items-center justify-between rounded-md border border-border-default p-2 text-body-sm"
             >
-              <span>
+              <span class="text-text-primary">
                 {{ s.subjectName }}
-                <span class="text-xs text-gray-500">/ max {{ s.maxScore }}</span>
+                <span class="text-caption text-text-muted">/ max {{ s.maxScore }}</span>
               </span>
-              <button
+              <VcsButton
                 v-if="isAdmin"
-                class="text-xs text-red-600 hover:underline"
+                size="sm"
+                variant="ghost"
                 @click="removeSubject(s.subjectId)"
               >
                 Remove
-              </button>
+              </VcsButton>
             </li>
           </ul>
-          <div v-if="isAdmin" class="mt-2 flex flex-wrap gap-2">
-            <select v-model="subjectForm.subjectId" class="rounded-md border border-gray-300 px-3 py-2 text-sm">
-              <option value="">Add subject…</option>
-              <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-            <input v-model="subjectForm.maxScore" placeholder="Max score" class="w-32 rounded-md border border-gray-300 px-3 py-2 text-sm" />
-            <input v-model="subjectForm.examDate" type="date" class="rounded-md border border-gray-300 px-3 py-2 text-sm" />
-            <button class="rounded-md bg-indigo-600 px-3 py-2 text-sm text-white hover:bg-indigo-700" @click="addSubject">
-              Add
-            </button>
+          <div v-if="isAdmin" class="mt-3 flex flex-wrap items-end gap-2">
+            <VcsSelect
+              v-model="subjectForm.subjectId"
+              label="Subject"
+              :options="subjectOptions"
+              placeholder="Add subject…"
+            />
+            <VcsInput
+              v-model="subjectForm.maxScore"
+              label="Max score"
+              placeholder="100"
+            />
+            <VcsInput v-model="subjectForm.examDate" label="Exam date" type="date" />
+            <VcsButton @click="addSubject">Add</VcsButton>
           </div>
-        </div>
+        </section>
 
-        <div v-if="canEnterScores" class="mt-6">
-          <h4 class="text-sm font-medium text-gray-900">Score entry</h4>
-          <p class="mt-1 text-xs text-gray-500">
+        <section v-if="canEnterScores">
+          <h4 class="text-body-sm font-semibold text-text-primary">Score entry</h4>
+          <p class="mt-1 text-caption text-text-muted">
             Use the dedicated score-entry page to enter assessment and exam
             scores against your class roster.
           </p>
-          <NuxtLink
-            to="/exam-results/enter"
-            class="mt-2 inline-block rounded-md bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700"
-          >
+          <VcsButton class="mt-2" variant="secondary" to="/exam-results/enter">
             Open score entry →
-          </NuxtLink>
-        </div>
-
-        <div class="mt-6 flex justify-end">
-          <button class="rounded-md border border-gray-300 px-4 py-2 text-sm" @click="manageOpen = false">
-            Close
-          </button>
-        </div>
+          </VcsButton>
+        </section>
       </div>
-    </div>
+      <template #footer>
+        <VcsButton variant="secondary" @click="manageOpen = false">
+          Close
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>

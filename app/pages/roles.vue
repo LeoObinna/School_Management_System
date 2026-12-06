@@ -4,7 +4,7 @@ import { usersApi, rolesApi } from '~/services/users'
 import { formatApiError } from '~/utils/errors'
 import type { RoleDetail, RoleListItem, UserDetail } from '~/shared/types'
 
-definePageMeta({ permissions: ['roles.view'] })
+definePageMeta({ layout: 'staff', permissions: ['roles.view'] })
 
 const auth = useAuthStore()
 
@@ -83,165 +83,158 @@ onMounted(loadRoles)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl px-4 py-8">
-    <div class="mb-6">
-      <NuxtLink to="/dashboard" class="text-sm text-indigo-600 hover:underline"
-        >← Dashboard</NuxtLink
-      >
-      <h1 class="mt-1 text-2xl font-semibold text-gray-900">
-        Roles &amp; permissions
-      </h1>
-      <p class="mt-1 text-sm text-gray-500">
-        Read-only view of the system's 5 roles and their permission grants.
-        Role definitions are seeded and not editable here.
-      </p>
-    </div>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Roles & permissions"
+      description="Read-only view of the system's 5 roles and their permission grants. Role definitions are seeded and not editable here."
+    />
 
-    <div
+    <p
       v-if="error"
-      class="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
       {{ error }}
-    </div>
+    </p>
 
-    <section class="mb-8 space-y-3">
-      <h2 class="text-lg font-medium text-gray-900">System roles</h2>
-      <div v-if="loading" class="text-sm text-gray-500">Loading…</div>
+    <section class="space-y-3">
+      <h2 class="text-h5 text-text-primary">System roles</h2>
+      <VcsLoadingState
+        v-if="loading"
+        variant="rows"
+        :count="3"
+        label="Loading roles"
+      />
+      <VcsCard v-else-if="roles.length === 0" flush>
+        <VcsEmptyState title="No roles." />
+      </VcsCard>
       <div v-else class="space-y-3">
-        <div
-          v-for="role in roles"
-          :key="role.id"
-          class="rounded-lg border border-gray-200 bg-white"
-        >
-          <button
-            type="button"
-            class="flex w-full items-center justify-between px-4 py-3 text-left"
-            @click="toggleExpand(role)"
-          >
+        <VcsCard v-for="role in roles" :key="role.id">
+          <div class="flex items-start justify-between gap-4">
             <div>
-              <p class="font-medium text-gray-900">
+              <p class="flex flex-wrap items-center gap-2 font-medium text-text-primary">
                 {{ role.name }}
-                <span
-                  v-if="role.isSystem"
-                  class="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-gray-500"
-                  >system</span
-                >
+                <VcsBadge v-if="role.isSystem" pill>system</VcsBadge>
               </p>
-              <p class="text-xs text-gray-500">
+              <p class="mt-1 text-caption text-text-muted">
                 {{ role.slug }} · {{ role.permissionCount }} permission{{
                   role.permissionCount === 1 ? '' : 's'
                 }}
               </p>
             </div>
-            <span class="text-gray-400">{{
-              expanded[role.id] ? '▲' : '▼'
-            }}</span>
-          </button>
+            <VcsButton
+              variant="ghost"
+              size="sm"
+              :aria-expanded="Boolean(expanded[role.id])"
+              @click="toggleExpand(role)"
+            >
+              {{ expanded[role.id] ? 'Collapse' : 'Expand' }}
+            </VcsButton>
+          </div>
+
           <div
             v-if="expanded[role.id]"
-            class="border-t border-gray-100 px-4 py-3"
+            class="mt-4 border-t border-border-default pt-4"
           >
-            <p v-if="role.description" class="mb-3 text-sm text-gray-600">
+            <p
+              v-if="role.description"
+              class="mb-4 text-body-sm text-text-secondary"
+            >
               {{ role.description }}
             </p>
             <div
-              v-for="group in permissionsByGroup(
-                roleDetailsCache[role.id],
-              )"
+              v-for="group in permissionsByGroup(roleDetailsCache[role.id])"
               :key="group.group"
-              class="mb-3"
+              class="mb-4 last:mb-0"
             >
-              <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              <p class="mb-2 text-label uppercase text-text-secondary">
                 {{ group.group }}
               </p>
-              <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
+              <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 <li
                   v-for="p in group.items"
                   :key="p.slug"
-                  class="text-sm text-gray-700"
+                  class="text-body-sm text-text-primary"
                 >
-                  <code class="text-xs text-gray-500">{{ p.slug }}</code>
+                  <code class="text-caption text-text-muted">{{ p.slug }}</code>
                   <span class="ml-1">— {{ p.name }}</span>
                 </li>
               </ul>
             </div>
-            <p
+            <VcsLoadingState
               v-if="!roleDetailsCache[role.id]"
-              class="text-sm text-gray-400"
-            >
-              Loading permissions…
-            </p>
+              variant="text"
+              :count="2"
+              label="Loading permissions"
+            />
           </div>
-        </div>
+        </VcsCard>
       </div>
     </section>
 
-    <section
+    <VcsCard
       v-if="auth.can('users.view')"
-      class="rounded-lg border border-gray-200 bg-white p-6"
+      title="Effective permissions lookup"
     >
-      <h2 class="mb-2 text-lg font-medium text-gray-900">
-        Effective permissions lookup
-      </h2>
-      <p class="mb-3 text-sm text-gray-500">
+      <p class="mb-4 text-body-sm text-text-secondary">
         Paste a user id to view their effective roles and permission slugs.
       </p>
-      <form class="flex items-end gap-2" @submit.prevent="lookup">
-        <div class="flex-1">
-          <label class="block text-sm font-medium text-gray-700"
-            >User id</label
-          >
-          <input
-            v-model="lookupId"
-            type="text"
-            placeholder="e.g. 3f1b…"
-            class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono"
-          />
-        </div>
-        <button
+      <form
+        class="flex flex-col gap-3 sm:flex-row sm:items-end"
+        @submit.prevent="lookup"
+      >
+        <VcsInput
+          v-model="lookupId"
+          label="User id"
+          type="text"
+          placeholder="e.g. 3f1b…"
+          class="flex-1"
+        />
+        <VcsButton
           type="submit"
           :disabled="lookupLoading"
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+          :loading="lookupLoading"
         >
           {{ lookupLoading ? 'Looking up…' : 'Look up' }}
-        </button>
+        </VcsButton>
       </form>
 
-      <div
+      <p
         v-if="lookupError"
-        class="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700"
+        class="mt-4 rounded-md bg-danger/10 p-3 text-body-sm text-danger"
       >
         {{ lookupError }}
-      </div>
+      </p>
 
-      <div v-if="lookupResult" class="mt-4 space-y-2">
-        <div class="text-sm">
-          <span class="text-gray-500">User:</span>
-          <span class="ml-1 font-medium text-gray-900">{{
-            lookupResult.name
-          }}</span>
-          <span class="ml-1 text-gray-500">({{ lookupResult.email }})</span>
+      <div v-if="lookupResult" class="mt-4 space-y-3">
+        <div class="text-body-sm">
+          <span class="text-text-muted">User:</span>
+          <span class="ml-1 font-medium text-text-primary">
+            {{ lookupResult.name }}
+          </span>
+          <span class="ml-1 text-text-secondary">
+            ({{ lookupResult.email }})
+          </span>
         </div>
-        <div class="text-sm">
-          <span class="text-gray-500">Roles:</span>
-          <span class="ml-1 text-gray-900">{{
-            lookupResult.roles.join(', ') || '—'
-          }}</span>
+        <div class="text-body-sm">
+          <span class="text-text-muted">Roles:</span>
+          <span class="ml-1 text-text-primary">
+            {{ lookupResult.roles.join(', ') || '—' }}
+          </span>
         </div>
         <div>
-          <p class="text-sm text-gray-500">
+          <p class="text-body-sm text-text-secondary">
             Permissions ({{ lookupResult.permissions.length }}):
           </p>
-          <div class="mt-1 flex flex-wrap gap-1">
-            <span
+          <div class="mt-2 flex flex-wrap gap-1">
+            <VcsBadge
               v-for="p in lookupResult.permissions"
               :key="p"
-              class="inline-flex rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700"
-              >{{ p }}</span
             >
+              {{ p }}
+            </VcsBadge>
           </div>
         </div>
       </div>
-    </section>
+    </VcsCard>
   </div>
 </template>

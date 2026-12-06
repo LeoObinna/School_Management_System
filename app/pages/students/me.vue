@@ -4,7 +4,7 @@ import { studentsApi } from '~/services/students'
 import { formatApiError } from '~/utils/errors'
 import type { StudentSelf } from '~/shared/types'
 
-definePageMeta({ permissions: ['dashboard.view'] })
+definePageMeta({ layout: 'staff', permissions: ['dashboard.view'] })
 
 useHead({ title: 'My Dashboard — Student' })
 
@@ -30,181 +30,161 @@ onMounted(load)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">My Dashboard</h1>
-      <p class="mt-1 text-sm text-gray-500">{{ auth.user?.name ?? '' }}</p>
-    </div>
+    <VcsPageHeader
+      title="My Dashboard"
+      :description="auth.user?.name ?? ''"
+    />
 
-    <div
-      v-if="loading"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      Loading your dashboard…
-    </div>
+    <VcsCard flush v-if="loading">
+      <div class="p-6">
+        <VcsLoadingState
+          variant="cards"
+          :count="3"
+          label="Loading your dashboard"
+        />
+      </div>
+    </VcsCard>
     <div
       v-else-if="loadError"
-      class="rounded-md border border-red-200 bg-red-50 p-6 text-sm text-red-700"
+      class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
     >
-      {{ loadError }}
+      <span>{{ loadError }}</span>
       <button class="ml-2 underline" @click="load">Retry</button>
     </div>
-    <div
-      v-else-if="!me"
-      class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600"
-    >
-      Your account is not linked to a student profile. Contact an administrator if you believe this is an error.
-    </div>
+    <VcsCard v-else-if="!me">
+      <p class="text-body-sm text-text-secondary">
+        Your account is not linked to a student profile. Contact an administrator if you believe this is an error.
+      </p>
+    </VcsCard>
     <div v-else class="space-y-6">
       <!-- Profile card -->
-      <section
-        class="bg-white rounded-lg shadow p-6 flex items-center gap-4"
-      >
-        <div
-          class="h-16 w-16 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xl font-bold"
-        >
-          {{ (me.profile.firstName[0] ?? '') + (me.profile.lastName[0] ?? '') }}
+      <VcsCard>
+        <div class="flex items-center gap-4">
+          <div
+            class="h-16 w-16 shrink-0 rounded-full bg-brand-primary text-text-inverse flex items-center justify-center text-xl font-bold"
+          >
+            {{ (me.profile.firstName[0] ?? '') + (me.profile.lastName[0] ?? '') }}
+          </div>
+          <div class="flex-1">
+            <h2 class="text-xl font-semibold text-text-primary">
+              {{ me.profile.firstName }} {{ me.profile.lastName }}
+            </h2>
+            <p class="text-sm text-text-secondary">
+              Admission #{{ me.profile.admissionNumber }}
+            </p>
+            <p v-if="me.activeEnrollment" class="text-sm text-text-secondary">
+              {{ me.activeEnrollment.className
+              }}<span v-if="me.activeEnrollment.sectionName">
+                — {{ me.activeEnrollment.sectionName }}</span
+              >
+              · {{ me.activeEnrollment.sessionName }}
+            </p>
+          </div>
+          <div class="text-right">
+            <p class="text-2xl font-bold text-brand-primary">
+              {{ me.todayTimetable.length }}
+            </p>
+            <p class="text-xs uppercase tracking-wide text-text-muted">
+              Period{{ me.todayTimetable.length === 1 ? '' : 's' }} today
+            </p>
+          </div>
         </div>
-        <div class="flex-1">
-          <h2 class="text-xl font-semibold text-gray-900">
-            {{ me.profile.firstName }} {{ me.profile.lastName }}
-          </h2>
-          <p class="text-sm text-gray-600">
-            Admission #{{ me.profile.admissionNumber }}
-          </p>
-          <p v-if="me.activeEnrollment" class="text-sm text-gray-600">
-            {{ me.activeEnrollment.className
-            }}<span v-if="me.activeEnrollment.sectionName">
-              — {{ me.activeEnrollment.sectionName }}</span
-            >
-            · {{ me.activeEnrollment.sessionName }}
-          </p>
-        </div>
-        <div class="text-right">
-          <p class="text-2xl font-bold text-indigo-600">
-            {{ me.todayTimetable.length }}
-          </p>
-          <p class="text-xs uppercase tracking-wide text-gray-500">
-            Period{{ me.todayTimetable.length === 1 ? '' : 's' }} today
-          </p>
-        </div>
-      </section>
+      </VcsCard>
 
       <!-- Quick stats -->
-      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <NuxtLink
-          to="/timetable"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-indigo-600">
-            {{ me.todayTimetable.length }}
-          </p>
-          <p class="text-sm text-gray-700 mt-1">Today's Periods</p>
+      <section class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <NuxtLink to="/timetable">
+          <VcsStatCard
+            label="Today's Periods"
+            :value="me.todayTimetable.length"
+          />
         </NuxtLink>
-        <NuxtLink
-          to="/my/assignments"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-indigo-600">
-            {{ me.pendingAssignments.length }}
-          </p>
-          <p class="text-sm text-gray-700 mt-1">Pending Assignments</p>
+        <NuxtLink to="/my/assignments">
+          <VcsStatCard
+            label="Pending Assignments"
+            :value="me.pendingAssignments.length"
+          />
         </NuxtLink>
-        <NuxtLink
-          to="/my-results"
-          class="bg-white rounded-lg shadow p-6 hover:shadow-md transition"
-        >
-          <p class="text-3xl font-bold text-indigo-600">Results</p>
-          <p class="text-sm text-gray-700 mt-1">View published results</p>
+        <NuxtLink to="/my-results">
+          <VcsStatCard label="View published results" value="Results" />
         </NuxtLink>
       </section>
 
       <!-- Today's timetable -->
-      <section
-        v-if="me.todayTimetable.length"
-        class="bg-white rounded-lg shadow p-6"
-      >
-        <h3 class="text-lg font-semibold text-gray-900 mb-4">
-          Today's Timetable
-        </h3>
-        <ul class="divide-y divide-gray-200">
+      <VcsCard v-if="me.todayTimetable.length" title="Today's Timetable">
+        <ul class="divide-y divide-border-default">
           <li
             v-for="entry in me.todayTimetable"
             :key="entry.id"
-            class="py-2 flex justify-between"
+            class="flex justify-between py-2"
           >
             <div>
-              <p class="font-medium text-gray-900">
+              <p class="font-medium text-text-primary">
                 {{ entry.className
                 }}<span v-if="entry.sectionName"> — {{ entry.sectionName }}</span>
               </p>
-              <p class="text-sm text-gray-600">
+              <p class="text-sm text-text-secondary">
                 {{ entry.subjectName
                 }}<span v-if="entry.teacherName"> · {{ entry.teacherName }}</span>
               </p>
             </div>
-            <p class="text-sm text-gray-500">
+            <p class="text-sm text-text-muted">
               {{ entry.startTime }} – {{ entry.endTime }}
             </p>
           </li>
         </ul>
-      </section>
+      </VcsCard>
 
       <!-- Pending assignments -->
-      <section
+      <VcsCard
         v-if="me.pendingAssignments.length"
-        class="bg-white rounded-lg shadow p-6"
+        title="Pending Assignments"
       >
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-lg font-semibold text-gray-900">
-            Pending Assignments
-          </h3>
+        <template #actions>
           <NuxtLink
             to="/my/assignments"
-            class="text-sm text-indigo-600 hover:underline"
+            class="text-sm text-brand-primary hover:underline"
           >
             View all →
           </NuxtLink>
-        </div>
-        <ul class="divide-y divide-gray-200">
+        </template>
+        <ul class="divide-y divide-border-default">
           <li
             v-for="a in me.pendingAssignments"
             :key="a.id"
-            class="py-2 flex justify-between"
+            class="flex justify-between py-2"
           >
             <div>
-              <p class="font-medium text-gray-900">{{ a.title }}</p>
-              <p class="text-sm text-gray-600">
+              <p class="font-medium text-text-primary">{{ a.title }}</p>
+              <p class="text-sm text-text-secondary">
                 {{ a.className }} · {{ a.subjectName }}
               </p>
             </div>
-            <p class="text-sm text-gray-500">
+            <p class="text-sm text-text-muted">
               Due {{ a.dueDate ?? '—' }}
             </p>
           </li>
         </ul>
-      </section>
+      </VcsCard>
 
       <!-- Recent announcements -->
-      <section
+      <VcsCard
         v-if="me.recentAnnouncements.length"
-        class="bg-white rounded-lg shadow p-6"
+        title="Recent Announcements"
       >
-        <h3 class="text-lg font-semibold text-gray-900 mb-4">
-          Recent Announcements
-        </h3>
         <ul class="space-y-3">
           <li
             v-for="ann in me.recentAnnouncements"
             :key="ann.id"
-            class="border-l-4 border-indigo-500 pl-3"
+            class="border-l-4 border-brand-primary pl-3"
           >
-            <p class="font-medium text-gray-900">{{ ann.title }}</p>
-            <p class="text-xs text-gray-500">
+            <p class="font-medium text-text-primary">{{ ann.title }}</p>
+            <p class="text-xs text-text-muted">
               {{ ann.authorName ?? 'School' }} · {{ ann.createdAt }}
             </p>
           </li>
         </ul>
-      </section>
+      </VcsCard>
     </div>
   </div>
 </template>

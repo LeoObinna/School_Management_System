@@ -5,7 +5,7 @@ import { formatApiError } from '~/utils/errors'
 import type { DocumentListItem } from '~/shared/types'
 import type { DocumentVisibility } from '~/shared/schemas'
 
-definePageMeta({ permissions: ['documents.view'] })
+definePageMeta({ layout: 'staff', permissions: ['documents.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('documents.manage'))
@@ -196,278 +196,205 @@ async function removeDocument(doc: DocumentListItem) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-semibold text-gray-900">Documents</h1>
-        <p class="mt-1 text-sm text-gray-500">
-          School policies, letters, certificates and other staff documents
-        </p>
-      </div>
-      <button
-        v-if="canManage"
-        class="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-        @click="openUpload"
-      >
-        Upload document
-      </button>
-    </header>
+  <div class="space-y-6">
+    <VcsPageHeader
+      title="Documents"
+      description="School policies, letters, certificates and other staff documents"
+    >
+      <template v-if="canManage" #actions>
+        <VcsButton @click="openUpload">Upload document</VcsButton>
+      </template>
+    </VcsPageHeader>
 
-    <p v-if="notice" class="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+    <p v-if="notice" class="rounded-md bg-warning/10 p-3 text-body-sm text-warning">
       {{ notice }}
     </p>
 
     <!-- Filters -->
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex-1 min-w-[200px]">
-        <input
-          v-model="search"
-          type="search"
-          placeholder="Search by title or description…"
-          class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-          @keydown.enter="loadDocuments"
-        />
-      </div>
-      <select
+    <div class="flex flex-wrap items-end gap-3">
+      <VcsInput
+        v-model="search"
+        label="Search"
+        type="search"
+        placeholder="Search by title or description…"
+        class="flex-1"
+        @keydown.enter="loadDocuments"
+      />
+      <VcsSelect
         v-model="visibilityFilter"
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm"
+        label="Visibility"
+        :options="[
+          { label: 'All visibility', value: '' },
+          { label: 'All staff', value: 'staff' },
+          { label: 'Admins only', value: 'admin' },
+        ]"
         @change="loadDocuments"
-      >
-        <option value="">All visibility</option>
-        <option value="staff">All staff</option>
-        <option value="admin">Admins only</option>
-      </select>
-      <button
-        class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        @click="loadDocuments"
-      >
-        Refresh
-      </button>
+      />
+      <VcsButton variant="secondary" @click="loadDocuments">Refresh</VcsButton>
     </div>
 
-    <p v-if="loadError" class="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+    <p v-if="loadError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
       {{ loadError }}
     </p>
 
     <!-- List -->
-    <div
-      v-if="loading"
-      class="rounded-lg border border-gray-200 bg-white p-6 text-center text-sm text-gray-500"
-    >
-      Loading documents…
-    </div>
-    <div
-      v-else-if="documents.length === 0"
-      class="rounded-lg border border-dashed border-gray-300 bg-white p-10 text-center"
-    >
-      <p class="text-sm text-gray-500">
-        No documents yet.
-        <button
-          v-if="canManage"
-          class="font-medium text-indigo-600 hover:underline"
-          @click="openUpload"
-        >
-          Upload the first one
-        </button>
-      </p>
-    </div>
+    <VcsCard v-if="loading" flush>
+      <div class="p-6">
+        <VcsLoadingState variant="cards" :count="3" label="Loading documents" />
+      </div>
+    </VcsCard>
+    <VcsCard v-else-if="documents.length === 0" flush>
+      <VcsEmptyState title="No documents yet.">
+        <template v-if="canManage" #action>
+          <VcsButton @click="openUpload">Upload the first one</VcsButton>
+        </template>
+      </VcsEmptyState>
+    </VcsCard>
     <div v-else class="space-y-3">
-      <div
-        v-for="doc in documents"
-        :key="doc.id"
-        class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm"
-      >
+      <VcsCard v-for="doc in documents" :key="doc.id">
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0">
-            <h3 class="truncate font-medium text-gray-900">{{ doc.title }}</h3>
-            <p v-if="doc.description" class="mt-1 text-sm text-gray-600">
+            <h3 class="truncate font-medium text-text-primary">{{ doc.title }}</h3>
+            <p v-if="doc.description" class="mt-1 text-body-sm text-text-secondary">
               {{ doc.description }}
             </p>
-            <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+            <div
+              class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-muted"
+            >
               <span>{{ doc.fileName }}</span>
               <span v-if="doc.category">· {{ doc.category }}</span>
               <span>· {{ fmtBytes(doc.sizeBytes) }}</span>
               <span>· {{ fmtDate(doc.createdAt) }}</span>
               <span v-if="doc.createdByName">· by {{ doc.createdByName }}</span>
             </div>
-            <span
-              class="mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium"
-              :class="
-                doc.visibility === 'admin'
-                  ? 'bg-red-50 text-red-700'
-                  : 'bg-indigo-50 text-indigo-700'
-              "
-            >
-              {{ visibilityLabel(doc.visibility) }}
-            </span>
+            <div class="mt-2">
+              <VcsStatusBadge :status="visibilityLabel(doc.visibility)" />
+            </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex shrink-0 items-center gap-3 text-body-sm">
             <a
               :href="downloadUrl(doc.id)"
               target="_blank"
               rel="noopener"
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              class="font-medium text-brand-primary hover:underline"
             >
               Download
             </a>
-            <button
-              v-if="canManage"
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              @click="openEdit(doc)"
-            >
-              Edit
-            </button>
-            <button
-              v-if="canManage"
-              class="rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
-              @click="removeDocument(doc)"
-            >
-              Delete
-            </button>
+            <template v-if="canManage">
+              <button
+                class="text-text-secondary hover:underline"
+                @click="openEdit(doc)"
+              >
+                Edit
+              </button>
+              <button class="text-danger hover:underline" @click="removeDocument(doc)">
+                Delete
+              </button>
+            </template>
           </div>
         </div>
-      </div>
+      </VcsCard>
     </div>
 
     <!-- Upload modal -->
-    <UiBaseModal
-      :open="uploadOpen"
-      title="Upload document"
-      @close="uploadOpen = false"
-    >
+    <VcsModal :open="uploadOpen" title="Upload document" @close="uploadOpen = false">
       <div class="space-y-4">
-        <label class="block">
-          <span class="block text-sm font-medium text-gray-700">Title *</span>
-          <input
-            v-model="uploadForm.title"
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-          />
-        </label>
-        <label class="block">
-          <span class="block text-sm font-medium text-gray-700">Description</span>
+        <p
+          v-if="uploadError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ uploadError }}
+        </p>
+        <VcsInput v-model="uploadForm.title" label="Title" required maxlength="255" />
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary"
+            >Description</span
+          >
           <textarea
             v-model="uploadForm.description"
             rows="2"
             maxlength="5000"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
           />
         </label>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label class="block">
-            <span class="block text-sm font-medium text-gray-700">Category</span>
-            <input
-              v-model="uploadForm.category"
-              maxlength="100"
-              placeholder="e.g. Policy, Certificate"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="block">
-            <span class="block text-sm font-medium text-gray-700">Visibility</span>
-            <select
-              v-model="uploadForm.visibility"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="staff">All staff</option>
-              <option value="admin">Admins only</option>
-            </select>
-          </label>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput
+            v-model="uploadForm.category"
+            label="Category"
+            maxlength="100"
+            placeholder="e.g. Policy, Certificate"
+          />
+          <VcsSelect
+            v-model="uploadForm.visibility"
+            label="Visibility"
+            :options="[
+              { label: 'All staff', value: 'staff' },
+              { label: 'Admins only', value: 'admin' },
+            ]"
+          />
         </div>
-        <label class="block">
-          <span class="block text-sm font-medium text-gray-700">File *</span>
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary">File *</span>
           <input
             type="file"
-            class="mt-1 block w-full text-sm"
+            class="block w-full text-body-sm text-text-secondary"
             @change="onFileChange"
           />
-          <span class="mt-1 block text-xs text-gray-500">
+          <span class="block text-caption text-text-muted">
             PDF, Office documents, images and text, up to 25 MB
           </span>
         </label>
-        <p v-if="uploadError" class="text-sm text-red-700">{{ uploadError }}</p>
-        <div class="flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            @click="uploadOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            :disabled="uploading"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-            @click="submitUpload"
-          >
-            {{ uploading ? 'Uploading…' : 'Upload' }}
-          </button>
-        </div>
       </div>
-    </UiBaseModal>
+      <template #footer>
+        <VcsButton variant="secondary" @click="uploadOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="uploading" @click="submitUpload">
+          {{ uploading ? 'Uploading…' : 'Upload' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
 
     <!-- Edit metadata modal -->
-    <UiBaseModal
-      :open="editOpen"
-      title="Edit document"
-      @close="editOpen = false"
-    >
+    <VcsModal :open="editOpen" title="Edit document" @close="editOpen = false">
       <div class="space-y-4">
-        <label class="block">
-          <span class="block text-sm font-medium text-gray-700">Title *</span>
-          <input
-            v-model="editForm.title"
-            maxlength="255"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-          />
-        </label>
-        <label class="block">
-          <span class="block text-sm font-medium text-gray-700">Description</span>
+        <p
+          v-if="editError"
+          class="rounded-md bg-danger/10 p-3 text-body-sm text-danger"
+        >
+          {{ editError }}
+        </p>
+        <VcsInput v-model="editForm.title" label="Title" required maxlength="255" />
+        <label class="block space-y-1.5">
+          <span class="block text-body-sm font-semibold text-text-primary"
+            >Description</span
+          >
           <textarea
             v-model="editForm.description"
             rows="2"
             maxlength="5000"
-            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+            class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
           />
         </label>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label class="block">
-            <span class="block text-sm font-medium text-gray-700">Category</span>
-            <input
-              v-model="editForm.category"
-              maxlength="100"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            />
-          </label>
-          <label class="block">
-            <span class="block text-sm font-medium text-gray-700">Visibility</span>
-            <select
-              v-model="editForm.visibility"
-              class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              <option value="staff">All staff</option>
-              <option value="admin">Admins only</option>
-            </select>
-          </label>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <VcsInput v-model="editForm.category" label="Category" maxlength="100" />
+          <VcsSelect
+            v-model="editForm.visibility"
+            label="Visibility"
+            :options="[
+              { label: 'All staff', value: 'staff' },
+              { label: 'Admins only', value: 'admin' },
+            ]"
+          />
         </div>
-        <p class="text-xs text-gray-500">
+        <p class="text-body-sm text-text-muted">
           To replace the file itself, delete this document and upload a new one.
         </p>
-        <p v-if="editError" class="text-sm text-red-700">{{ editError }}</p>
-        <div class="flex justify-end gap-2">
-          <button
-            class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            @click="editOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            :disabled="saving"
-            class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-            @click="saveEdit"
-          >
-            {{ saving ? 'Saving…' : 'Save' }}
-          </button>
-        </div>
       </div>
-    </UiBaseModal>
+      <template #footer>
+        <VcsButton variant="secondary" @click="editOpen = false">Cancel</VcsButton>
+        <VcsButton :loading="saving" @click="saveEdit">
+          {{ saving ? 'Saving…' : 'Save' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
   </div>
 </template>
