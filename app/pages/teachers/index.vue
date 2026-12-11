@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { peopleApi } from '~/services/people'
+import { usersApi } from '~/services/users'
 import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
-import type { Teacher } from '~/shared/types'
+import type { Teacher, UserListItem } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['teachers.view'] })
 
@@ -18,6 +19,28 @@ const auth = useAuthStore()
 const canCreate = computed(() => auth.can('teachers.create'))
 const canUpdate = computed(() => auth.can('teachers.update'))
 const canDelete = computed(() => auth.can('teachers.delete'))
+const canLinkAccount = computed(() => auth.can('users.view'))
+
+/** Teachers need a linked login account for the teacher portal. */
+const accountOptions = ref<Array<{ label: string; value: string }>>([
+  { label: '— Not linked —', value: '' },
+])
+
+async function loadAccountOptions() {
+  if (!canLinkAccount.value || accountOptions.value.length > 1) return
+  try {
+    const res = await usersApi.listUsers({ perPage: 100, isActive: true })
+    accountOptions.value = [
+      { label: '— Not linked —', value: '' },
+      ...res.data.map((user: UserListItem) => ({
+        label: `${user.name} <${user.email}>`,
+        value: user.id,
+      })),
+    ]
+  } catch {
+    // Optional picker; the record form still works without it.
+  }
+}
 
 const { items, total, loading, error, load } = usePaginated<Teacher>(peopleApi.listTeachers)
 const includeInactive = ref(false)
@@ -37,6 +60,7 @@ const form = reactive({
   qualification: '',
   specialization: '',
   hiredAt: '',
+  userId: '',
 })
 
 async function refresh() {
@@ -46,7 +70,8 @@ async function refresh() {
 function openCreate() {
   editing.value = null
   formError.value = null
-  Object.assign(form, { staffNumber: '', firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', qualification: '', specialization: '', hiredAt: '' })
+  Object.assign(form, { staffNumber: '', firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', qualification: '', specialization: '', hiredAt: '', userId: '' })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -64,7 +89,9 @@ function openEdit(teacher: Teacher) {
     qualification: teacher.qualification ?? '',
     specialization: teacher.specialization ?? '',
     hiredAt: teacher.hiredAt ?? '',
+    userId: teacher.userId ?? '',
   })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -83,6 +110,11 @@ async function submit() {
       ...(form.qualification ? { qualification: form.qualification } : {}),
       ...(form.specialization ? { specialization: form.specialization } : {}),
       ...(form.hiredAt ? { hiredAt: form.hiredAt } : {}),
+      ...(form.userId
+        ? { userId: form.userId }
+        : editing.value
+          ? { userId: null }
+          : {}),
     }
     if (editing.value) {
       await peopleApi.updateTeacher(editing.value.id, body)
@@ -208,6 +240,12 @@ onMounted(refresh)
           <VcsInput v-model="form.specialization" label="Specialization" :maxlength="255" />
         </div>
         <VcsInput v-model="form.hiredAt" label="Hired at" type="date" />
+        <VcsSelect
+          v-if="canLinkAccount"
+          v-model="form.userId"
+          label="Login account"
+          :options="accountOptions"
+        />
       </form>
       <template #footer>
         <VcsButton variant="secondary" @click="modalOpen = false">Cancel</VcsButton>

@@ -50,6 +50,18 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
   }
 
+  // Role portals are not interchangeable: a student opening the parent or
+  // teacher portal is redirected to their own home (admins may inspect
+  // every portal).
+  const portalMatch = to.path.match(/^\/portal\/(student|parent|teacher)(?:\/|$)/)
+  if (portalMatch && auth.isAuthenticated) {
+    const expected = portalMatch[1] as 'student' | 'parent' | 'teacher'
+    const isAdmin = auth.hasRole('admin', 'super_admin')
+    if (!auth.hasRole(expected) && !isAdmin) {
+      return navigateTo(landingPathForRoles(auth.roles))
+    }
+  }
+
   const required = Array.isArray(to.meta.permissions)
     ? (to.meta.permissions as string[])
     : []

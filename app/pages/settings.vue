@@ -4,7 +4,7 @@ import { schoolSettingsApi } from '~/services/school-settings'
 import { formatApiError } from '~/utils/errors'
 import type { SchoolSettings } from '~/shared/types'
 
-definePageMeta({ permissions: ['school.settings.view'] })
+definePageMeta({ layout: 'staff', permissions: ['school.settings.view'] })
 
 const auth = useAuthStore()
 const canUpdate = computed(() => auth.can('school.settings.update'))

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { peopleApi } from '~/services/people'
+import { usersApi } from '~/services/users'
 import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
-import type { Parent } from '~/shared/types'
+import type { Parent, UserListItem } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['parents.view'] })
 
@@ -17,6 +18,33 @@ const genderOptions = [
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('parents.create'))
 const canUpdate = computed(() => auth.can('parents.update'))
+const canLinkAccount = computed(() => auth.can('users.view'))
+
+/**
+ * Login-account picker. Guardians need a linked user account before they
+ * can sign in to the parent portal, so admins choose one here (created
+ * from Login accounts if it does not exist yet).
+ */
+const accountOptions = ref<Array<{ label: string; value: string }>>([
+  { label: '— Not linked —', value: '' },
+])
+
+async function loadAccountOptions() {
+  if (!canLinkAccount.value || accountOptions.value.length > 1) return
+  try {
+    const res = await usersApi.listUsers({ perPage: 100, isActive: true })
+    accountOptions.value = [
+      { label: '— Not linked —', value: '' },
+      ...res.data.map((user: UserListItem) => ({
+        label: `${user.name} <${user.email}>`,
+        value: user.id,
+      })),
+    ]
+  } catch {
+    // The picker is optional; keep the record form usable if the list
+    // endpoint is unavailable.
+  }
+}
 
 const { items, total, loading, error, load } = usePaginated<Parent>(peopleApi.listParents)
 const includeInactive = ref(false)
@@ -34,6 +62,7 @@ const form = reactive({
   gender: '',
   occupation: '',
   address: '',
+  userId: '',
 })
 
 async function refresh() {
@@ -43,7 +72,8 @@ async function refresh() {
 function openCreate() {
   editing.value = null
   formError.value = null
-  Object.assign(form, { firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', occupation: '', address: '' })
+  Object.assign(form, { firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', occupation: '', address: '', userId: '' })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -59,7 +89,9 @@ function openEdit(parent: Parent) {
     gender: parent.gender ?? '',
     occupation: parent.occupation ?? '',
     address: parent.address ?? '',
+    userId: parent.userId ?? '',
   })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -76,6 +108,12 @@ async function submit() {
       ...(form.gender ? { gender: form.gender as 'male' | 'female' | 'other' } : {}),
       ...(form.occupation ? { occupation: form.occupation } : {}),
       ...(form.address ? { address: form.address } : {}),
+      // An empty picker clears the link on edit; it is omitted on create.
+      ...(form.userId
+        ? { userId: form.userId }
+        : editing.value
+          ? { userId: null }
+          : {}),
     }
     if (editing.value) {
       await peopleApi.updateParent(editing.value.id, body)
@@ -202,6 +240,12 @@ onMounted(refresh)
           <VcsSelect v-model="form.gender" label="Gender" :options="genderOptions" />
         </div>
         <VcsInput v-model="form.occupation" label="Occupation" :maxlength="150" />
+        <VcsSelect
+          v-if="canLinkAccount"
+          v-model="form.userId"
+          label="Login account"
+          :options="accountOptions"
+        />
         <label class="block space-y-1.5">
           <span class="block text-body-sm font-semibold text-text-primary">Address</span>
           <textarea

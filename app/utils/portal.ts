@@ -23,6 +23,39 @@ export const PORTAL_HOMES: Record<PortalRole, string> = {
   student: '/portal/student',
 }
 
+/** Human label for the portal shell header. */
+export const PORTAL_ROLE_LABELS: Record<PortalRole, string> = {
+  teacher: 'Teacher portal',
+  parent: 'Parent portal',
+  student: 'Student portal',
+}
+
+/** Portal-scoped navigation (only surfaces the role may use). */
+export const PORTAL_NAV: Record<
+  PortalRole,
+  Array<{ to: string; label: string }>
+> = {
+  student: [
+    { to: '/portal/student', label: 'Dashboard' },
+    { to: '/portal/student/resources', label: 'Resources' },
+    { to: '/portal/student/enrollment', label: 'Enrollment' },
+  ],
+  parent: [
+    { to: '/portal/parent', label: 'Dashboard' },
+    { to: '/portal/parent/attendance', label: 'Attendance' },
+    { to: '/portal/parent/fees', label: 'Fees' },
+    { to: '/portal/parent/report-cards', label: 'Report cards' },
+    { to: '/portal/parent/messages', label: 'Messages' },
+  ],
+  teacher: [
+    { to: '/portal/teacher', label: 'Dashboard' },
+    { to: '/portal/teacher/attendance', label: 'Attendance' },
+    { to: '/portal/teacher/scores', label: 'Scores' },
+    { to: '/portal/teacher/lesson-notes', label: 'Notes' },
+    { to: '/portal/teacher/performance', label: 'Performance' },
+  ],
+}
+
 const STAFF_ROLES: RoleSlug[] = ['super_admin', 'admin']
 
 /**

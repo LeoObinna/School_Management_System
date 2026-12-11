@@ -4,7 +4,7 @@ import { teachersApi } from '~/services/teachers'
 import { formatApiError } from '~/utils/errors'
 import type { TeacherSelf } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['dashboard.view'] })
+definePageMeta({ layout: 'default', public: false, permissions: ['dashboard.view'] })
 
 useHead({ title: 'My Dashboard — Teacher' })
 

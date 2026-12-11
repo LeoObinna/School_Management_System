@@ -3,8 +3,6 @@
  * Account settings (any authenticated user): update display name/phone
  * and change the password. Email and role changes remain admin-managed.
  */
-definePageMeta({ layout: 'staff' })
-
 import { useAuthStore } from '~/stores/auth'
 import { accountApi } from '~/services/account'
 import { formatApiError } from '~/utils/errors'

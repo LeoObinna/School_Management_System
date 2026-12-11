@@ -11,7 +11,7 @@ import type {
   TeacherSubjectDetail,
 } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['teacher_assignments.manage'] })
+definePageMeta({ layout: 'staff', public: false, permissions: ['teacher_assignments.manage'] })
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)

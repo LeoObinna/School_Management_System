@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { SchoolClass, Subject } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['classes.view'] })
+definePageMeta({ layout: 'staff', public: false, permissions: ['classes.view'] })
 
 const auth = useAuthStore()
 const canManageClasses = computed(() => auth.can('classes.manage'))

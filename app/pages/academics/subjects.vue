@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { Subject } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['subjects.view'] })
+definePageMeta({ layout: 'staff', public: false, permissions: ['subjects.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('subjects.manage'))

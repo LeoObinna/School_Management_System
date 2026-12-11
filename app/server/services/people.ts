@@ -87,9 +87,13 @@ const activeStudent = isNull(students.deletedAt)
 
 export async function listStudents(
   query: StudentListQuery,
+  extraWhere?: SQL,
 ) {
   const client = await db()
   const where: SQL[] = [activeStudent]
+  if (extraWhere) {
+    where.push(extraWhere)
+  }
   if (query.status) {
     where.push(eq(students.status, query.status))
   }

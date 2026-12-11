@@ -4,6 +4,7 @@
  */
 import { defineEventHandler, getQuery } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
+import { resolvePeopleAccess, studentDirectoryFilter } from '~/server/utils/auth/people-access'
 import { parseQueryData } from '~/server/utils/validation'
 import { studentListQuerySchema } from '~/shared/schemas'
 import { listStudents, listStudentsForExport } from '~/server/services/people'
@@ -34,7 +35,10 @@ export default defineEventHandler(async (event) => {
   }
 
   if (format === 'json') {
-    return listStudents(query)
+    // Row-level scope: parents see only linked children, teachers only
+    // students in their classes, students only themselves (README §7).
+    const access = await resolvePeopleAccess(event, 'students.create')
+    return listStudents(query, studentDirectoryFilter(access))
   }
 
   const exportRows = await listStudentsForExport()

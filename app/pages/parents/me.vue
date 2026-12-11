@@ -5,7 +5,7 @@ import { formatApiError } from '~/utils/errors'
 import { formatMoney } from '~/shared/utils/money'
 import type { ParentSelf } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['dashboard.view'] })
+definePageMeta({ layout: 'default', public: false, permissions: ['dashboard.view'] })
 
 useHead({ title: 'My Dashboard — Parent' })
 

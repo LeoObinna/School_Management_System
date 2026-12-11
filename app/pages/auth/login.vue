@@ -1,13 +1,46 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useAuthStore } from '~/stores/auth'
-import { landingPathForRoles } from '~/utils/portal'
+import {
+  landingPathForRoles,
+  PORTAL_HOMES,
+  type PortalRole,
+} from '~/utils/portal'
 
 definePageMeta({ layout: 'auth', public: true })
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+
+type PortalChoice = PortalRole | 'staff'
+
+const PORTALS: Array<{ id: PortalChoice; label: string; description: string }> = [
+  {
+    id: 'student',
+    label: 'Student',
+    description: 'Timetable, results and learning resources.',
+  },
+  {
+    id: 'parent',
+    label: 'Parent',
+    description: "Your children's fees, attendance and report cards.",
+  },
+  {
+    id: 'teacher',
+    label: 'Teacher',
+    description: 'Classes, attendance, scores and lesson notes.',
+  },
+  {
+    id: 'staff',
+    label: 'Staff / Admin',
+    description: 'School-wide administration and reporting.',
+  },
+]
+
+// One credential store serves every role; the choice only decides where
+// the portal tab sends you after a successful sign-in.
+const portal = ref<PortalChoice>('parent')
 
 const email = ref('')
 const password = ref('')
@@ -27,16 +60,26 @@ function safeRedirect(value: unknown): string | null {
   return value
 }
 
+/**
+ * Post-login destination for the selected portal. If the account does
+ * not hold that portal's role we fall back to its own landing page, so
+ * the choice can never trap a user on an inaccessible surface.
+ */
+function destination(): string {
+  if (portal.value !== 'staff' && auth.hasRole(portal.value)) {
+    return PORTAL_HOMES[portal.value]
+  }
+  return landingPathForRoles(auth.roles)
+}
+
 async function onSubmit() {
   error.value = ''
   pending.value = true
   try {
     await auth.login(email.value, password.value, remember.value)
-    // Explicit ?redirect= wins; otherwise student/parent/teacher roles
-    // land on their portal home and staff/admin on the dashboard
-    // (Phase 16 owner decision #1). Server-side RBAC stays authoritative.
-    const redirect =
-      safeRedirect(route.query.redirect) ?? landingPathForRoles(auth.roles)
+    // Explicit ?redirect= wins; otherwise the chosen portal (or the
+    // account's own primary portal) decides where to land.
+    const redirect = safeRedirect(route.query.redirect) ?? destination()
     await router.replace(redirect)
   } catch (err) {
     const data = (err as { data?: { message?: string } })?.data
@@ -56,7 +99,35 @@ async function onSubmit() {
       <p class="mt-1 text-body-sm text-text-muted">Sign in to your account</p>
     </header>
 
-    <form v-if="!auth.isAuthenticated" class="space-y-4" @submit.prevent="onSubmit">
+    <form v-if="!auth.isAuthenticated" class="space-y-5" @submit.prevent="onSubmit">
+      <fieldset>
+        <legend class="text-body-sm font-medium text-text-secondary">
+          Sign in as
+        </legend>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+          <button
+            v-for="option in PORTALS"
+            :key="option.id"
+            type="button"
+            class="rounded-lg border p-3 text-left transition-colors"
+            :class="
+              portal === option.id
+                ? 'border-brand-primary bg-brand-primary/5'
+                : 'border-border-default hover:bg-surface-subtle'
+            "
+            :aria-pressed="portal === option.id"
+            @click="portal = option.id"
+          >
+            <span class="block text-sm font-semibold text-text-primary">
+              {{ option.label }}
+            </span>
+            <span class="mt-0.5 block text-xs text-text-muted">
+              {{ option.description }}
+            </span>
+          </button>
+        </div>
+      </fieldset>
+
       <VcsInput
         v-model="email"
         label="Email"

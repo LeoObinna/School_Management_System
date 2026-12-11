@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { peopleApi } from '~/services/people'
+import { usersApi } from '~/services/users'
 import { academicsApi } from '~/services/academics'
 import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
@@ -12,6 +13,7 @@ import type {
   StudentEnrollmentDetail,
   StudentParentDetail,
   StudentStatus,
+  UserListItem,
 } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['students.view'] })
@@ -21,6 +23,28 @@ const canCreate = computed(() => auth.can('students.create'))
 const canUpdate = computed(() => auth.can('students.update'))
 const canDelete = computed(() => auth.can('students.delete'))
 const canLinkParents = computed(() => auth.can('parents.link_children'))
+const canLinkAccount = computed(() => auth.can('users.view'))
+
+/** Students need a linked login account for the student portal. */
+const accountOptions = ref<Array<{ label: string; value: string }>>([
+  { label: '— Not linked —', value: '' },
+])
+
+async function loadAccountOptions() {
+  if (!canLinkAccount.value || accountOptions.value.length > 1) return
+  try {
+    const res = await usersApi.listUsers({ perPage: 100, isActive: true })
+    accountOptions.value = [
+      { label: '— Not linked —', value: '' },
+      ...res.data.map((user: UserListItem) => ({
+        label: `${user.name} <${user.email}>`,
+        value: user.id,
+      })),
+    ]
+  } catch {
+    // Optional picker; the record form still works without it.
+  }
+}
 
 const page = usePaginated<Student>(peopleApi.listStudents)
 const { items, total, loading, error, load } = page
@@ -72,6 +96,7 @@ const form = reactive({
   status: 'applicant',
   currentClassId: '',
   enrolledAt: '',
+  userId: '',
 })
 
 async function refresh() {
@@ -95,7 +120,9 @@ function openCreate() {
     status: 'applicant',
     currentClassId: '',
     enrolledAt: '',
+    userId: '',
   })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -112,7 +139,9 @@ function openEdit(student: Student) {
     status: student.status,
     currentClassId: student.currentClassId ?? '',
     enrolledAt: student.enrolledAt ?? '',
+    userId: student.userId ?? '',
   })
+  void loadAccountOptions()
   modalOpen.value = true
 }
 
@@ -130,6 +159,11 @@ async function submit() {
       ...(form.dateOfBirth ? { dateOfBirth: form.dateOfBirth } : {}),
       ...(form.currentClassId ? { currentClassId: form.currentClassId } : {}),
       ...(form.enrolledAt ? { enrolledAt: form.enrolledAt } : {}),
+      ...(form.userId
+        ? { userId: form.userId }
+        : editing.value
+          ? { userId: null }
+          : {}),
     }
     if (editing.value) {
       await peopleApi.updateStudent(editing.value.id, body)
@@ -482,6 +516,12 @@ onMounted(async () => {
           v-model="form.currentClassId"
           label="Current class"
           :options="currentClassOptions"
+        />
+        <VcsSelect
+          v-if="canLinkAccount"
+          v-model="form.userId"
+          label="Login account"
+          :options="accountOptions"
         />
       </form>
       <template #footer>

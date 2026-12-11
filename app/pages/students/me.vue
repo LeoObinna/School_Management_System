@@ -4,7 +4,7 @@ import { studentsApi } from '~/services/students'
 import { formatApiError } from '~/utils/errors'
 import type { StudentSelf } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['dashboard.view'] })
+definePageMeta({ layout: 'default', public: false, permissions: ['dashboard.view'] })
 
 useHead({ title: 'My Dashboard — Student' })
 
@@ -99,7 +99,7 @@ onMounted(load)
             :value="me.todayTimetable.length"
           />
         </NuxtLink>
-        <NuxtLink to="/my/assignments">
+        <NuxtLink to="/portal/student">
           <VcsStatCard
             label="Pending Assignments"
             :value="me.pendingAssignments.length"

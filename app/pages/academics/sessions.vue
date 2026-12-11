@@ -5,7 +5,7 @@ import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import type { AcademicSession, Term } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['academic_sessions.view'] })
+definePageMeta({ layout: 'staff', public: false, permissions: ['academic_sessions.view'] })
 
 const auth = useAuthStore()
 const canManageSessions = computed(() => auth.can('academic_sessions.manage'))

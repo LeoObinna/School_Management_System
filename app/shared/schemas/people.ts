@@ -56,6 +56,8 @@ const studentBaseSchema = z.object({
   currentClassId: uuidSchema.optional(),
   currentSectionId: uuidSchema.optional(),
   enrolledAt: dateStringSchema.optional(),
+  // Optional link to an existing login account (students.view portal).
+  userId: uuidSchema.nullable().optional(),
 })
 
 export const studentCreateSchema = studentBaseSchema.refine(
@@ -104,6 +106,8 @@ const parentBaseSchema = z.object({
   address: z.string().trim().max(2000).optional(),
   photoUrl: z.string().trim().max(1000).optional(),
   isActive: z.boolean().optional(),
+  // Optional link to an existing login account (parent portal).
+  userId: uuidSchema.nullable().optional(),
 })
 
 export const parentCreateSchema = parentBaseSchema
@@ -139,6 +143,8 @@ const teacherBaseSchema = z.object({
   photoUrl: z.string().trim().max(1000).optional(),
   hiredAt: dateStringSchema.optional(),
   isActive: z.boolean().optional(),
+  // Optional link to an existing login account (teacher portal).
+  userId: uuidSchema.nullable().optional(),
 })
 
 export const teacherCreateSchema = teacherBaseSchema
