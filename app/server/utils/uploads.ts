@@ -21,6 +21,8 @@ export const UPLOAD_LIMITS: Record<UploadCategory, number> = {
   // Staff documents (policies, contracts, certificates, letters): the
   // full document MIME range (PDF, Office, text, raster scans) at 25 MB.
   school_document: 25 * 1024 * 1024,
+  // Gate photos (pick-up person, visitor, incident): passive raster only.
+  security_photo: 10 * 1024 * 1024,
 }
 
 export type UploadCategory =
@@ -32,6 +34,7 @@ export type UploadCategory =
   | 'lesson_note_attachment'
   | 'school_logo'
   | 'school_document'
+  | 'security_photo'
 
 // Allowed declared MIME types. Magic-byte content sniffing is deferred
 // to Phase 12 hardening; for now the declared type must be a known
@@ -78,6 +81,7 @@ const CATEGORY_MIME_PREFIXES: Partial<Record<UploadCategory, string[]>> = {
 // uploads accept it: only passive raster formats are allowed.
 const CATEGORY_MIME_EXACT: Partial<Record<UploadCategory, string[]>> = {
   school_logo: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+  security_photo: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
 }
 
 export interface ValidatedUpload {

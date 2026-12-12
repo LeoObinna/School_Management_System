@@ -97,6 +97,7 @@ function renderSql(sqlObj: {
 }
 
 import {
+  dispatchAttendanceSubmitted,
   dispatchFeeReminders,
   dispatchMessage,
   dispatchPaymentVerified,
@@ -183,6 +184,19 @@ describe('parseQueueMessage (17C kinds)', () => {
     ).toThrow(z.ZodError)
     expect(() =>
       parseQueueMessage({ kind: 'payment.verified' }),
+    ).toThrow(z.ZodError)
+  })
+})
+
+describe('parseQueueMessage (attendance)', () => {
+  it('accepts attendance.submitted and validates the register id', () => {
+    const message = {
+      kind: 'attendance.submitted',
+      attendanceSessionId: '44444444-4444-4444-8444-444444444444',
+    }
+    expect(parseQueueMessage(message)).toEqual(message)
+    expect(() =>
+      parseQueueMessage({ kind: 'attendance.submitted', attendanceSessionId: 'bad' }),
     ).toThrow(z.ZodError)
   })
 })
@@ -465,6 +479,67 @@ describe('dispatchFeeReminders', () => {
   })
 })
 
+describe('dispatchAttendanceSubmitted', () => {
+  it('does nothing when school-wide parent alerts are disabled', async () => {
+    const client = makeClient()
+    getQueue.push({ value: 'false' })
+    await expect(
+      dispatchAttendanceSubmitted(client as never, 'att-1', smsConfig),
+    ).resolves.toBe(0)
+    expect(sendSmsMock).not.toHaveBeenCalled()
+    expect(inserted).toHaveLength(0)
+  })
+
+  it('notifies parents of absent and late marks and sends opted-in SMS', async () => {
+    const client = makeClient()
+    getQueue.push(
+      { value: 'true' },
+      {
+        id: 'att-1',
+        date: '2026-12-12',
+        status: 'submitted',
+        className: 'Primary 4',
+      },
+    )
+    allQueue.push([
+      {
+        userId: 'u-1',
+        phone: '2348012345678',
+        urgentSmsAllows: 1,
+        studentId: 'stu-1',
+        studentFirstName: 'Chidi',
+        studentLastName: 'Okafor',
+        status: 'absent',
+      },
+    ])
+    selectQueue.push([]) // notification dedupe
+    selectQueue.push([]) // SMS delivery idempotency
+
+    const count = await dispatchAttendanceSubmitted(
+      client as never,
+      'att-1',
+      smsConfig,
+    )
+    expect(count).toBe(1)
+    const notification = inserted.find((row) => row.type === 'attendance_alert')
+    expect(notification).toBeDefined()
+    expect(String(notification!.body)).toContain('absent')
+    expect(String(notification!.body)).toContain('Primary 4')
+    expect(sendSmsMock).toHaveBeenCalledTimes(1)
+    const [, smsInput] = sendSmsMock.mock.calls[0] as unknown as [
+      string,
+      { text: string },
+    ]
+    expect(smsInput.text).toContain('2026-12-12')
+    const recipientQuery = renderSql(
+      (client.all.mock.calls[0] as unknown[])[0] as {
+        queryChunks: unknown[]
+      },
+    )
+    expect(recipientQuery.text).toContain("ar.status IN ('absent', 'late')")
+  })
+})
+
 // ---------------------------------------------------------------------------
 // dispatchMessage routing
 // ---------------------------------------------------------------------------
@@ -606,6 +681,44 @@ describe('SMS fan-out on events (17D)', () => {
     await dispatchResultPublished(client as never, 'pub-1', smsConfig)
     expect(sendSmsMock).not.toHaveBeenCalled()
     expect(sendEmailMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('payment verification sends receipt SMS even when email is opted out', async () => {
+    const client = makeClient()
+    getQueue.push({
+      id: 'pay-1',
+      status: 'verified',
+      amount: 15_000_000,
+      paymentReference: 'PAY-00001',
+      invoiceNumber: 'INV-001',
+      studentId: 'stu-1',
+      studentFirstName: 'Chidi',
+      studentLastName: 'Okafor',
+      receiptNumber: 'RCT-0001',
+    })
+    allQueue.push([
+      {
+        userId: 'u-1',
+        email: 'ada@example.com',
+        phone: '2348012345678',
+        parentFirstName: 'Ada',
+        parentLastName: 'Okafor',
+        prefAllows: 0,
+        urgentSmsAllows: 1,
+      },
+    ])
+    selectQueue.push([]) // notification dedupe
+    selectQueue.push([]) // SMS delivery idempotency
+
+    await dispatchPaymentVerified(client as never, 'pay-1', smsConfig)
+    expect(sendEmailMock).not.toHaveBeenCalled()
+    expect(sendSmsMock).toHaveBeenCalledTimes(1)
+    const [, smsInput] = sendSmsMock.mock.calls[0] as unknown as [
+      string,
+      { text: string },
+    ]
+    expect(smsInput.text).toContain('RCT-0001')
+    expect(smsInput.text).toContain('150,000')
   })
 
   it('fee reminders send one consolidated SMS per parent', async () => {

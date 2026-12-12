@@ -106,6 +106,12 @@ onMounted(async () => {
           <p class="mt-1 text-sm text-text-secondary">
             {{ selected.admissionNumber }}
           </p>
+          <NuxtLink
+            :to="`/portal/parent/children/${selected.studentId}`"
+            class="mt-2 inline-block text-sm text-brand-primary hover:underline"
+          >
+            View profile →
+          </NuxtLink>
         </div>
         <div class="rounded-xl border border-border-default bg-surface p-5">
           <p class="text-xs uppercase tracking-wide text-text-muted">

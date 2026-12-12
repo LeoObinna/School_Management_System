@@ -9,6 +9,8 @@ import type {
   Message,
   MessageListItem,
   Notification,
+  NotificationListItem,
+  NotificationPreferences,
   Paginated,
 } from '~/shared/types'
 import type {
@@ -18,6 +20,7 @@ import type {
   MessageCreate,
   MessageListQuery,
   NotificationListQuery,
+  NotificationPreferenceUpdate,
 } from '~/shared/schemas'
 
 type Params = Record<string, string | number | boolean | undefined>
@@ -45,7 +48,7 @@ export const announcementsApi = {
 
 export const notificationsApi = {
   list: (params?: Partial<NotificationListQuery>) =>
-    api.get<Paginated<Notification>>('/notifications', {
+    api.get<Paginated<NotificationListItem>>('/notifications', {
       params: params as Params,
     }),
   markRead: (id: string) =>
@@ -54,6 +57,10 @@ export const notificationsApi = {
     api.post<{ updated: number }>('/notifications/read-all'),
   del: (id: string) =>
     api.del<void>(`/notifications/${id}`),
+  getPreferences: () =>
+    api.get<NotificationPreferences>('/me/notification-preferences'),
+  updatePreferences: (body: NotificationPreferenceUpdate) =>
+    api.patch<NotificationPreferences>('/me/notification-preferences', body),
 }
 
 export const messagesApi = {

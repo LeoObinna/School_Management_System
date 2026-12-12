@@ -74,6 +74,11 @@ const form = reactive<SchoolSettings>({
   accountName: '',
   accountNumber: '',
   academicYearStartMonth: null,
+  siblingDiscountPercent: 0,
+  defaultInstalmentCount: 3,
+  instalmentIntervalDays: 30,
+  holdReportCardsForUnpaid: false,
+  attendanceParentNotifications: false,
 })
 
 async function load() {
@@ -240,6 +245,64 @@ onMounted(load)
             <option v-for="m in 12" :key="m" :value="m">{{ m }}</option>
           </select>
         </label>
+      </section>
+
+      <section class="settings-group">
+        <h2>Attendance notifications</h2>
+        <label class="checkbox-row">
+          <input
+            v-model="form.attendanceParentNotifications"
+            type="checkbox"
+            :disabled="!canUpdate"
+          />
+          <span>Notify parents about absences and late arrivals</span>
+        </label>
+        <small class="muted">Submitting a register creates in-app alerts for linked parents. Parents who have enabled urgent SMS and provided a phone number also receive a Termii SMS when it is configured.</small>
+      </section>
+
+      <section class="settings-group">
+        <h2>Fee policies</h2>
+        <label>
+          <span>Sibling discount (%)</span>
+          <input
+            v-model.number="form.siblingDiscountPercent"
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            :disabled="!canUpdate"
+          />
+          <small class="muted">Applied automatically to a student's invoice when a sibling is actively enrolled in the same session. 0 disables it.</small>
+        </label>
+        <label>
+          <span>Default instalment count</span>
+          <input
+            v-model.number="form.defaultInstalmentCount"
+            type="number"
+            min="1"
+            max="24"
+            :disabled="!canUpdate"
+          />
+        </label>
+        <label>
+          <span>Instalment interval (days)</span>
+          <input
+            v-model.number="form.instalmentIntervalDays"
+            type="number"
+            min="1"
+            max="365"
+            :disabled="!canUpdate"
+          />
+        </label>
+        <label class="checkbox-row">
+          <input
+            v-model="form.holdReportCardsForUnpaid"
+            type="checkbox"
+            :disabled="!canUpdate"
+          />
+          <span>Hold report cards when fees are unpaid</span>
+        </label>
+        <small class="muted">When on, families with an outstanding balance for a session see the report card listed but cannot view grades or download the PDF until the balance is cleared. Staff are never blocked.</small>
       </section>
 
       <div class="form-actions">

@@ -351,6 +351,31 @@ function remarks(
   }
 }
 
+function signatures(state: RenderState): void {
+  paginate(state, LINE_HEIGHT * 4)
+  state.y -= LINE_HEIGHT
+  const lineY = state.y
+  const gap = 40
+  const width = (CONTENT_WIDTH - gap) / 2
+  for (const [index, label] of ['Class teacher', 'Principal'].entries()) {
+    const x = MARGIN + index * (width + gap)
+    state.page.drawLine({
+      start: { x, y: lineY },
+      end: { x: x + width, y: lineY },
+      thickness: 0.5,
+      color: COLORS.border,
+    })
+    state.page.drawText(label, {
+      x,
+      y: lineY - 13,
+      size: FONT_SIZE_SMALL,
+      font: state.font,
+      color: COLORS.muted,
+    })
+  }
+  state.y = lineY - 30
+}
+
 function wrap(
   font: PDFFont,
   text: string,
@@ -438,8 +463,9 @@ export async function renderReportCardPdf(
   // Score breakdown (assessment + exam details per subject).
   subjectDetails(state, card.subjectResults)
 
-  // Remarks.
+  // Remarks and handwritten sign-off placeholders.
   remarks(state, card)
+  signatures(state)
 
   // Footer.
   paginate(state, LINE_HEIGHT * 2)
@@ -447,6 +473,7 @@ export async function renderReportCardPdf(
   const generatedAt = card.publishedAt ?? card.updatedAt
   const footer = [
     `Status: ${card.status}`,
+    `Version ${card.version}`,
     generatedAt ? `Date: ${new Date(generatedAt).toLocaleDateString('en-GB')}` : null,
   ].filter(Boolean) as string[]
   title(state, footer.join('   '), {

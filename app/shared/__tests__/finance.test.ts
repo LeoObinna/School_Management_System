@@ -230,6 +230,21 @@ describe('payment schemas', () => {
       paymentListQuerySchema.safeParse({ status: 'settled' }).success,
     ).toBe(false)
   })
+
+  it('accepts payment tracking dates and search', () => {
+    const result = paymentListQuerySchema.safeParse({
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-12',
+      search: 'PAY-0001',
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects invalid payment tracking dates', () => {
+    expect(
+      paymentListQuerySchema.safeParse({ dateFrom: '12/01/2026' }).success,
+    ).toBe(false)
+  })
 })
 
 describe('finance list query pagination defaults', () => {

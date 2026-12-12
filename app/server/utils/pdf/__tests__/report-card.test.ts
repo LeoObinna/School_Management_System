@@ -61,6 +61,9 @@ const baseCard: ReportCardDetail = {
   termId: '44444444-4444-4444-8444-444444444444',
   classId: '55555555-5555-4555-8555-555555555555',
   sectionId: null,
+  version: 1,
+  supersedesId: null,
+  archivedAt: null,
   totalScore: '480.00',
   averageScore: '80.00',
   overallGrade: 'A',
@@ -80,6 +83,7 @@ const baseCard: ReportCardDetail = {
   sessionName: '2026-2027',
   termName: 'Term 1',
   subjectResults: [],
+  heldForUnpaid: false,
 }
 
 function withSubjects(subjects: SubjectResult[]): ReportCardDetail {
@@ -165,6 +169,9 @@ describe('renderReportCardPdf', () => {
     expect(text).toContain('Present 28 of 30 days.')
     expect(text).toContain('A pleasure to teach.')
     expect(text).toContain('Promoted with honour.')
+    expect(text).toContain('Class teacher')
+    expect(text).toContain('Principal')
+    expect(text).toContain('Version 1')
     expect(text).toContain('Status: draft')
   })
 

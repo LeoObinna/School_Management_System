@@ -13,8 +13,10 @@ import { INVOICE_STATUSES, PAYMENT_METHODS } from '~/shared/schemas'
 import type {
   AcademicSession,
   FeeStructureDetail,
+  FinanceApprovalRequest,
   FinanceSummary,
   InvoiceDetail,
+  InvoiceInstalment,
   InvoiceListItem,
   SchoolClass,
   Student,
@@ -30,6 +32,8 @@ const canUpdate = computed(() => auth.can('invoices.update'))
 const canRecord = computed(() => auth.can('payments.record'))
 const canVerify = computed(() => auth.can('payments.verify'))
 const canRefund = computed(() => auth.can('payments.refund'))
+const canApproveRefunds = computed(() => auth.can('payments.approve'))
+const canManageInstalments = computed(() => auth.can('invoices.instalments.manage'))
 
 // --- Filters + lists -------------------------------------------------------
 const loading = ref(false)
@@ -97,10 +101,60 @@ async function loadInvoices() {
     ])
     invoices.value = res.data
     summary.value = sum
+    await loadApprovals()
   } catch (e) {
     loadError.value = formatApiError(e)
   } finally {
     loading.value = false
+  }
+}
+
+// --- Maker-checker approvals (§5.4 / §19.5) --------------------------------
+const approvals = ref<FinanceApprovalRequest[]>([])
+const approvalBusy = ref<string | null>(null)
+
+async function loadApprovals() {
+  if (!canApproveRefunds.value) {
+    approvals.value = []
+    return
+  }
+  try {
+    const res = await financeApi.listApprovalRequests({
+      status: 'pending',
+      perPage: 50,
+    })
+    approvals.value = res.data
+  } catch {
+    approvals.value = []
+  }
+}
+
+async function approveRequest(request: FinanceApprovalRequest) {
+  approvalBusy.value = request.id
+  try {
+    await financeApi.approveApprovalRequest(request.id)
+    await loadApprovals()
+    await loadInvoices()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    approvalBusy.value = null
+  }
+}
+
+async function rejectRequest(request: FinanceApprovalRequest) {
+  const reason = window.prompt('Reason for rejecting this request?')
+  if (!reason?.trim()) return
+  approvalBusy.value = request.id
+  try {
+    await financeApi.rejectApprovalRequest(request.id, {
+      reason: reason.trim(),
+    })
+    await loadApprovals()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    approvalBusy.value = null
   }
 }
 
@@ -307,15 +361,18 @@ async function submitInvoice() {
 const detailOpen = ref(false)
 const detailInvoice = ref<InvoiceDetail | null>(null)
 const detailError = ref<string | null>(null)
+const detailNotice = ref<string | null>(null)
 const busy = ref(false)
 const invoiceQrFailed = ref(false)
 
 async function openDetail(inv: InvoiceListItem) {
   detailError.value = null
+  detailNotice.value = null
   invoiceQrFailed.value = false
   try {
     detailInvoice.value = await financeApi.getInvoice(inv.id)
     detailOpen.value = true
+    await loadInstalments()
   } catch (e) {
     detailError.value = formatApiError(e)
   }
@@ -324,6 +381,63 @@ async function openDetail(inv: InvoiceListItem) {
 async function refreshDetail() {
   if (!detailInvoice.value) return
   detailInvoice.value = await financeApi.getInvoice(detailInvoice.value.id)
+  await loadInstalments()
+}
+
+// --- Instalment plan --------------------------------------------------------
+const instalments = ref<InvoiceInstalment[]>([])
+const instalmentPlanOpen = ref(false)
+const instalmentBusy = ref(false)
+const instalmentError = ref<string | null>(null)
+const instalmentForm = reactive({
+  count: '3',
+  firstDueDate: new Date().toISOString().slice(0, 10),
+  intervalDays: '30',
+})
+
+async function loadInstalments() {
+  if (!detailInvoice.value) {
+    instalments.value = []
+    return
+  }
+  try {
+    instalments.value = await financeApi.listInvoiceInstalments(
+      detailInvoice.value.id,
+    )
+  } catch {
+    instalments.value = []
+  }
+}
+
+function openInstalmentPlan() {
+  instalmentError.value = null
+  instalmentPlanOpen.value = true
+}
+
+async function generatePlan() {
+  if (!detailInvoice.value) return
+  instalmentError.value = null
+  instalmentBusy.value = true
+  try {
+    instalments.value = await financeApi.generateInvoiceInstalments(
+      detailInvoice.value.id,
+      {
+        count: Number(instalmentForm.count),
+        firstDueDate: instalmentForm.firstDueDate,
+        intervalDays: Number(instalmentForm.intervalDays),
+      },
+    )
+    instalmentPlanOpen.value = false
+    detailNotice.value = 'Instalment plan created.'
+  } catch (e) {
+    instalmentError.value = formatApiError(e)
+  } finally {
+    instalmentBusy.value = false
+  }
+}
+
+function instalmentStatusLabel(s: InvoiceInstalment['status']) {
+  return s === 'paid' ? 'Paid' : s === 'partial' ? 'Partial' : 'Pending'
 }
 
 async function issueInvoice(inv: InvoiceDetail) {
@@ -408,8 +522,43 @@ async function verifyPayment(paymentId: string) {
 async function refundPayment(paymentId: string) {
   if (!confirm('Refund this verified payment? The invoice balance will increase.')) return
   busy.value = true
+  detailNotice.value = null
   try {
-    await financeApi.refundPayment(paymentId, { notes: 'Refunded by finance officer.' })
+    const result = await financeApi.refundPayment(paymentId, {
+      notes: 'Refunded by finance officer.',
+      reason: 'Refund requested by finance officer.',
+    })
+    if (result.requiresApproval) {
+      detailNotice.value =
+        'This refund is above the dual-approval threshold and was sent to a second approver.'
+    }
+    await refreshDetail()
+    await loadInvoices()
+  } catch (e) {
+    detailError.value = formatApiError(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function adjustInvoice(inv: InvoiceDetail) {
+  const amountInput = window.prompt('Adjustment amount (₦) to write off?')
+  if (!amountInput) return
+  const amount = parseNairaToKobo(amountInput)
+  if (!amount) return
+  const reason = window.prompt('Reason for this adjustment?')
+  if (!reason?.trim()) return
+  busy.value = true
+  detailError.value = null
+  detailNotice.value = null
+  try {
+    const result = await financeApi.adjustInvoice(inv.id, {
+      amount,
+      reason: reason.trim(),
+    })
+    detailNotice.value = result.requiresApproval
+      ? 'Adjustment is above the dual-approval threshold and was sent to a second approver.'
+      : 'Adjustment applied to the invoice.'
     await refreshDetail()
     await loadInvoices()
   } catch (e) {
@@ -437,6 +586,60 @@ async function refundPayment(paymentId: string) {
       <VcsStatCard label="Outstanding" :value="formatMoney(summary.totalOutstanding)" />
       <VcsStatCard label="Refunded" :value="formatMoney(summary.totalRefunded)" />
     </section>
+
+    <!-- Maker-checker queue: shown to users who can approve large refunds -->
+    <VcsCard
+      v-if="canApproveRefunds && approvals.length > 0"
+      title="Pending finance approvals"
+    >
+      <VcsTable>
+        <template #caption>
+          Refunds and adjustments awaiting a second approver
+        </template>
+        <template #header>
+          <tr>
+            <th scope="col">Type</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Reason</th>
+            <th scope="col">Requested</th>
+            <th scope="col" class="text-right">
+              <span class="sr-only">Actions</span>
+            </th>
+          </tr>
+        </template>
+        <tr v-for="request in approvals" :key="request.id">
+          <td class="capitalize">
+            {{ request.type.replace('_', ' ') }}
+          </td>
+          <td class="whitespace-nowrap">
+            {{ formatMoney(request.amount) }}
+          </td>
+          <td>{{ request.reason }}</td>
+          <td class="whitespace-nowrap">
+            {{ request.requestedAt.slice(0, 10) }}
+          </td>
+          <td>
+            <div class="flex flex-wrap justify-end gap-2">
+              <VcsButton
+                size="sm"
+                :disabled="approvalBusy === request.id"
+                @click="approveRequest(request)"
+              >
+                Approve
+              </VcsButton>
+              <VcsButton
+                variant="danger"
+                size="sm"
+                :disabled="approvalBusy === request.id"
+                @click="rejectRequest(request)"
+              >
+                Reject
+              </VcsButton>
+            </div>
+          </td>
+        </tr>
+      </VcsTable>
+    </VcsCard>
 
     <!-- Filters -->
     <VcsCard>
@@ -603,6 +806,12 @@ async function refundPayment(paymentId: string) {
         >
           {{ detailError }}
         </p>
+        <p
+          v-if="detailNotice"
+          class="mt-3 rounded-md bg-success/10 p-2 text-sm text-success"
+        >
+          {{ detailNotice }}
+        </p>
 
         <!-- Items -->
         <VcsTable class="mt-4">
@@ -654,8 +863,61 @@ async function refundPayment(paymentId: string) {
           </div>
         </dl>
 
+        <!-- Instalment plan -->
+        <div v-if="instalments.length > 0" class="mt-6">
+          <div class="mb-2 flex items-center justify-between">
+            <h3 class="text-h6 text-text-primary">Instalment schedule</h3>
+          </div>
+          <VcsTable>
+            <template #header>
+              <tr>
+                <th>#</th>
+                <th>Due date</th>
+                <th><span class="block text-right">Amount</span></th>
+                <th><span class="block text-right">Paid</span></th>
+                <th>Status</th>
+              </tr>
+            </template>
+            <tr v-for="ins in instalments" :key="ins.id">
+              <td>{{ ins.sequence }}</td>
+              <td>{{ ins.dueDate }}</td>
+              <td class="text-right">{{ formatMoney(ins.amountKobo) }}</td>
+              <td class="text-right">{{ formatMoney(ins.amountPaid) }}</td>
+              <td>
+                <span
+                  :class="[
+                    'inline-block rounded-full px-2 py-0.5 text-xs font-medium',
+                    ins.status === 'paid'
+                      ? 'bg-success/15 text-success'
+                      : ins.status === 'partial'
+                        ? 'bg-warning/15 text-warning'
+                        : 'bg-text-muted/15 text-text-secondary',
+                  ]"
+                >
+                  {{ instalmentStatusLabel(ins.status) }}
+                </span>
+              </td>
+            </tr>
+          </VcsTable>
+        </div>
+
         <!-- Actions -->
         <div class="mt-5 flex flex-wrap gap-2">
+          <VcsButton
+            v-if="
+              canManageInstalments &&
+              instalments.length === 0 &&
+              !['paid', 'void'].includes(detailInvoice.status) &&
+              detailInvoice.amountPaid === 0 &&
+              detailInvoice.total > 0
+            "
+            variant="secondary"
+            size="sm"
+            :disabled="busy"
+            @click="openInstalmentPlan"
+          >
+            Create instalment plan
+          </VcsButton>
           <VcsButton
             v-if="canUpdate && detailInvoice.status === 'draft'"
             variant="secondary"
@@ -676,6 +938,19 @@ async function refundPayment(paymentId: string) {
             @click="openPayment(detailInvoice)"
           >
             Record payment
+          </VcsButton>
+          <VcsButton
+            v-if="
+              canUpdate &&
+              ['issued', 'partially_paid'].includes(detailInvoice.status) &&
+              detailInvoice.balance > 0
+            "
+            variant="secondary"
+            size="sm"
+            :disabled="busy"
+            @click="adjustInvoice(detailInvoice)"
+          >
+            Adjust
           </VcsButton>
           <VcsButton
             v-if="
@@ -979,6 +1254,50 @@ async function refundPayment(paymentId: string) {
         </VcsButton>
         <VcsButton :disabled="busy" @click="submitPayment">
           {{ busy ? 'Saving…' : 'Record' }}
+        </VcsButton>
+      </template>
+    </VcsModal>
+
+    <!-- Instalment plan modal -->
+    <VcsModal
+      :open="instalmentPlanOpen"
+      title="Create instalment plan"
+      @close="instalmentPlanOpen = false"
+    >
+      <div class="space-y-4">
+        <p v-if="instalmentError" class="rounded-md bg-danger/10 p-2 text-sm text-danger">
+          {{ instalmentError }}
+        </p>
+        <p class="text-sm text-text-secondary">
+          Split the invoice total into equal dated payments. The rounding
+          remainder is added to the final instalment.
+        </p>
+        <VcsInput
+          v-model="instalmentForm.count"
+          label="Number of instalments"
+          type="number"
+          :min="1"
+          :max="24"
+        />
+        <VcsInput
+          v-model="instalmentForm.firstDueDate"
+          label="First due date"
+          type="date"
+        />
+        <VcsInput
+          v-model="instalmentForm.intervalDays"
+          label="Days between instalments"
+          type="number"
+          :min="1"
+          :max="365"
+        />
+      </div>
+      <template #footer>
+        <VcsButton variant="secondary" @click="instalmentPlanOpen = false">
+          Cancel
+        </VcsButton>
+        <VcsButton :disabled="instalmentBusy" @click="generatePlan">
+          {{ instalmentBusy ? 'Creating…' : 'Create plan' }}
         </VcsButton>
       </template>
     </VcsModal>

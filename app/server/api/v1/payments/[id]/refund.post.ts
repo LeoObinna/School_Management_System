@@ -1,5 +1,10 @@
 /** POST /api/v1/payments/{id}/refund */
-import { defineEventHandler, getRouterParam, readBody } from 'h3'
+import {
+  defineEventHandler,
+  getRouterParam,
+  readBody,
+  setResponseStatus,
+} from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { parseBody, parseInput } from '~/server/utils/validation'
 import {
@@ -19,13 +24,26 @@ export default defineEventHandler(async (event) => {
   })
   const data = parseBody(paymentRefundSchema, await readBody(event))
   const actor = await getFinanceActor(auth)
-  const payment = await refundPayment(id, data, actor)
+  const result = await refundPayment(id, data, actor)
+
+  if (result.requiresApproval) {
+    await writeAudit(event, {
+      userId: auth.user.id,
+      action: 'payment.refund_requested',
+      resource: 'finance_approval_request',
+      resourceId: result.request.id,
+      description: `Requested approval to refund ${result.request.amount} (${result.request.reason}).`,
+    })
+    setResponseStatus(event, 202)
+    return result
+  }
+
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'payment.refund',
     resource: 'payment',
-    resourceId: payment.id,
-    description: `Refunded ${payment.amount} (${payment.paymentReference}).`,
+    resourceId: result.payment.id,
+    description: `Refunded ${result.payment.amount} (${result.payment.paymentReference}).`,
   })
-  return payment
+  return result
 })

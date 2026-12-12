@@ -11,7 +11,7 @@
  * verify step (manual reconciliation in Phase 8; gateway webhooks come
  * later but provider_reference/idempotency_key are already reserved).
  */
-import { and, asc, desc, eq, inArray, isNull, like, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, like, ne, or, sql, type SQL } from 'drizzle-orm'
 import {
   chunkRows,
   runBatch,
@@ -31,10 +31,14 @@ import {
   classes,
   feeItems,
   feeStructures,
+  financeApprovalRequests,
+  invoiceDiscountApplications,
+  invoiceInstalments,
   invoiceItems,
   parents,
   paymentReceipts,
   payments,
+  studentDiscounts,
   studentEnrollments,
   studentInvoices,
   studentParents,
@@ -46,7 +50,12 @@ import type {
   FeeStructureCreate,
   FeeStructureListQuery,
   FeeStructureUpdate,
+  FinanceApprovalApprove,
+  FinanceApprovalReject,
+  FinanceApprovalRequestQuery,
   FinanceSummaryQuery,
+  InstalmentPlanCreate,
+  InvoiceAdjustmentCreate,
   InvoiceCreate,
   InvoiceListQuery,
   InvoiceUpdate,
@@ -55,27 +64,44 @@ import type {
   PaymentListQuery,
   PaymentRefund,
   PaymentVerify,
+  StudentDiscountCreate,
+  StudentDiscountListQuery,
+  StudentDiscountUpdate,
 } from '../../shared/schemas'
 import type {
   FeeStructureDetail,
   FeeItem,
+  FinanceApprovalRequest,
   FinanceSummary,
+  InvoiceAdjustmentResult,
   InvoiceDetail,
+  InvoiceInstalment,
   InvoiceListItem,
   InvoicePaymentSummary,
   InvoiceStatus,
   OutstandingRow,
   PaymentDetail,
   PaymentListItem,
+  PaymentListResult,
   PaymentMethod,
   PaymentReceipt,
+  PaymentRefundResult,
+  StudentDiscount,
+  StudentDiscountWithStudent,
 } from '../../shared/types'
 import {
   koboToNaira,
   multiplyKobo,
   sumKobo,
 } from '../../shared/utils/money'
+import {
+  allocatePaymentToInstalments,
+  computeDiscountBreakdown,
+  splitInstalments,
+  type DiscountGrant,
+} from '../../shared/utils/fee-policies'
 import type { AuthContext } from '../utils/auth/context'
+import type { H3Event } from 'h3'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -90,17 +116,23 @@ export interface FinanceActor {
   isAdmin: boolean
   isStaff: boolean
   canVerify: boolean
+  /** Second-person approval for large refunds / invoice adjustments. */
+  canApproveRefunds: boolean
+  /** Owner sign-off for fee-structure changes. */
+  canApproveFees: boolean
   parentId: string | null
   childIds: string[]
 }
 
 const STAFF_PERMISSIONS = [
   'fees.manage_structure',
+  'fees.approve',
   'invoices.create',
   'invoices.update',
   'payments.record',
   'payments.verify',
   'payments.refund',
+  'payments.approve',
   'receipts.generate',
   'finance.export',
 ]
@@ -115,6 +147,10 @@ export async function getFinanceActor(
     STAFF_PERMISSIONS.some((p) => auth.permissions.includes(p))
   const canVerify =
     isAdmin || auth.permissions.includes('payments.verify')
+  const canApproveRefunds =
+    isAdmin || auth.permissions.includes('payments.approve')
+  const canApproveFees =
+    isAdmin || auth.permissions.includes('fees.approve')
 
   let parentId: string | null = null
   let childIds: string[] = []
@@ -138,7 +174,16 @@ export async function getFinanceActor(
     }
   }
 
-  return { userId: auth.user.id, isAdmin, isStaff, canVerify, parentId, childIds }
+  return {
+    userId: auth.user.id,
+    isAdmin,
+    isStaff,
+    canVerify,
+    canApproveRefunds,
+    canApproveFees,
+    parentId,
+    childIds,
+  }
 }
 
 function assertStaff(actor: FinanceActor): void {
@@ -161,6 +206,71 @@ const OUTSTANDING_STATUSES: InvoiceStatus[] = [
   'issued',
   'partially_paid',
 ]
+
+/**
+ * Refunds / invoice adjustments above this amount (₦50,000) require a
+ * second person holding `payments.approve` (requirements §5.4 / §19.5).
+ */
+export const DUAL_APPROVAL_THRESHOLD_KOBO = 5_000_000
+
+export function requiresDualApproval(amountKobo: number): boolean {
+  return amountKobo > DUAL_APPROVAL_THRESHOLD_KOBO
+}
+
+export function invoicePaymentStatus(
+  balanceKobo: number,
+  amountPaidKobo: number,
+): InvoiceStatus {
+  if (balanceKobo <= 0) return 'paid'
+  return amountPaidKobo > 0 ? 'partially_paid' : 'issued'
+}
+
+export interface InvoiceWriteOff {
+  discount: number
+  total: number
+  balance: number
+  status: InvoiceStatus
+}
+
+/**
+ * Applies a write-off / correction to an invoice: the amount is added
+ * to the discount, removed from the total and the balance. Pure so the
+ * kobo arithmetic can be unit-tested without D1.
+ */
+export function computeInvoiceWriteOff(
+  invoice: {
+    subtotal: number
+    discount: number
+    total: number
+    amountPaid: number
+    balance: number
+  },
+  amountKobo: number,
+): InvoiceWriteOff {
+  if (amountKobo <= 0) {
+    throw smsFieldError('amount', 'Adjustment amount must be positive.')
+  }
+  if (amountKobo > invoice.balance) {
+    throw smsFieldError(
+      'amount',
+      'Adjustment cannot exceed the outstanding balance.',
+    )
+  }
+  const newTotal = invoice.total - amountKobo
+  if (newTotal < invoice.amountPaid) {
+    throw smsFieldError(
+      'amount',
+      'Adjustment cannot reduce the total below the amount already paid.',
+    )
+  }
+  const newBalance = invoice.balance - amountKobo
+  return {
+    discount: invoice.discount + amountKobo,
+    total: newTotal,
+    balance: Math.max(0, newBalance),
+    status: invoicePaymentStatus(newBalance, invoice.amountPaid),
+  }
+}
 
 function isInvoiceOverdue(
   dueDate: string | null,
@@ -354,6 +464,13 @@ export async function listFeeStructures(
   if (query.isActive !== undefined) {
     where.push(eq(feeStructures.isActive, query.isActive))
   }
+  if (query.approvalStatus) {
+    where.push(eq(feeStructures.approvalStatus, query.approvalStatus))
+  }
+  // Families only ever see owner-approved structures.
+  if (!actor.isStaff) {
+    where.push(eq(feeStructures.approvalStatus, 'approved'))
+  }
   const rows = await client
     .select({
       structure: feeStructures,
@@ -414,6 +531,9 @@ export async function getFeeStructure(
   if (!row) {
     throw smsNotFound('Fee structure not found.')
   }
+  if (!actor.isStaff && row.structure.approvalStatus !== 'approved') {
+    throw smsNotFound('Fee structure not found.')
+  }
   if (!actor.isStaff && row.structure.classId) {
     const scope = await parentClassScope(client, actor)
     const allowed = scope.get(row.structure.sessionId)
@@ -429,8 +549,41 @@ export async function getFeeStructure(
   }
 }
 
+/**
+ * Approval metadata written alongside every fee-structure mutation.
+ * Admin/accountant edits move a structure to `pending`; an owner
+ * (`fees.approve`) edit or a fresh owner-created structure is
+ * immediately `approved` (requirements §6.5).
+ */
+function feeApprovalValues(actor: FinanceActor): {
+  approvalStatus: 'pending' | 'approved'
+  approvedById: string | null
+  approvedAt: string | null
+  rejectionReason: null
+  submittedAt: string
+} {
+  const now = new Date().toISOString()
+  if (actor.canApproveFees) {
+    return {
+      approvalStatus: 'approved',
+      approvedById: actor.userId || null,
+      approvedAt: now,
+      rejectionReason: null,
+      submittedAt: now,
+    }
+  }
+  return {
+    approvalStatus: 'pending',
+    approvedById: null,
+    approvedAt: null,
+    rejectionReason: null,
+    submittedAt: now,
+  }
+}
+
 export async function createFeeStructure(
   input: FeeStructureCreate,
+  actor: FinanceActor,
 ): Promise<FeeStructureDetail> {
   const client = await db()
   await validateSessionTerm(client, input.sessionId)
@@ -466,22 +619,17 @@ export async function createFeeStructure(
       name: input.name,
       description: input.description ?? null,
       isActive: input.isActive ?? true,
+      ...feeApprovalValues(actor),
     }),
     ...itemInserts,
   ])
-  return getFeeStructure(structureId, {
-    userId: '',
-    isAdmin: true,
-    isStaff: true,
-    canVerify: true,
-    parentId: null,
-    childIds: [],
-  })
+  return getFeeStructure(structureId, actor)
 }
 
 export async function updateFeeStructure(
   id: string,
   input: FeeStructureUpdate,
+  actor: FinanceActor,
 ): Promise<FeeStructureDetail> {
   const client = await db()
   const [existing] = await client
@@ -501,7 +649,10 @@ export async function updateFeeStructure(
     if (!cls) throw smsFieldError('classId', 'Class not found.')
   }
 
-  const values: Record<string, unknown> = { updatedAt: new Date().toISOString() }
+  const values: Record<string, unknown> = {
+    updatedAt: new Date().toISOString(),
+    ...feeApprovalValues(actor),
+  }
   if (input.sessionId !== undefined) values.sessionId = input.sessionId
   if (input.classId !== undefined) values.classId = input.classId
   if (input.name !== undefined) values.name = input.name
@@ -537,19 +688,66 @@ export async function updateFeeStructure(
     }
   }
   await runBatch(client, statements)
-  return getFeeStructure(id, {
-    userId: '',
-    isAdmin: true,
-    isStaff: true,
-    canVerify: true,
-    parentId: null,
-    childIds: [],
-  })
+  return getFeeStructure(id, actor)
+}
+
+/** Owner sign-off: a pending structure becomes usable for invoices. */
+export async function approveFeeStructure(
+  id: string,
+  actor: FinanceActor,
+): Promise<FeeStructureDetail> {
+  if (!actor.canApproveFees) throw smsForbidden()
+  const client = await db()
+  const [existing] = await client
+    .select({ id: feeStructures.id, approvalStatus: feeStructures.approvalStatus })
+    .from(feeStructures)
+    .where(eq(feeStructures.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Fee structure not found.')
+  await client
+    .update(feeStructures)
+    .set({
+      approvalStatus: 'approved',
+      approvedById: actor.userId || null,
+      approvedAt: new Date().toISOString(),
+      rejectionReason: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(feeStructures.id, id))
+  return getFeeStructure(id, actor)
+}
+
+/** Owner rejection with a reason; the structure stays unusable. */
+export async function rejectFeeStructure(
+  id: string,
+  input: { reason: string },
+  actor: FinanceActor,
+): Promise<FeeStructureDetail> {
+  if (!actor.canApproveFees) throw smsForbidden()
+  const client = await db()
+  const [existing] = await client
+    .select({ id: feeStructures.id })
+    .from(feeStructures)
+    .where(eq(feeStructures.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Fee structure not found.')
+  await client
+    .update(feeStructures)
+    .set({
+      approvalStatus: 'rejected',
+      rejectionReason: input.reason,
+      approvedById: actor.userId || null,
+      approvedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(feeStructures.id, id))
+  return getFeeStructure(id, actor)
 }
 
 export async function addFeeItem(
   structureId: string,
   input: FeeItemInput,
+  actor: FinanceActor,
 ): Promise<FeeStructureDetail> {
   const client = await db()
   const [structure] = await client
@@ -558,28 +756,28 @@ export async function addFeeItem(
     .where(eq(feeStructures.id, structureId))
     .limit(1)
   if (!structure) throw smsNotFound('Fee structure not found.')
-  await client.insert(feeItems).values({
-    feeStructureId: structureId,
-    name: input.name,
-    description: input.description ?? null,
-    amount: input.amount,
-    isOptional: input.isOptional ?? false,
-    dueDate: input.dueDate ?? null,
-  })
-  return getFeeStructure(structureId, {
-    userId: '',
-    isAdmin: true,
-    isStaff: true,
-    canVerify: true,
-    parentId: null,
-    childIds: [],
-  })
+  await client.batch([
+    client.insert(feeItems).values({
+      feeStructureId: structureId,
+      name: input.name,
+      description: input.description ?? null,
+      amount: input.amount,
+      isOptional: input.isOptional ?? false,
+      dueDate: input.dueDate ?? null,
+    }),
+    client
+      .update(feeStructures)
+      .set({ ...feeApprovalValues(actor), updatedAt: new Date().toISOString() })
+      .where(eq(feeStructures.id, structureId)),
+  ])
+  return getFeeStructure(structureId, actor)
 }
 
 export async function updateFeeItem(
   structureId: string,
   itemId: string,
   input: FeeItemInput,
+  actor: FinanceActor,
 ): Promise<FeeStructureDetail> {
   const client = await db()
   const [item] = await client
@@ -593,43 +791,49 @@ export async function updateFeeItem(
     )
     .limit(1)
   if (!item) throw smsNotFound('Fee item not found.')
-  await client
-    .update(feeItems)
-    .set({
-      name: input.name,
-      description: input.description ?? null,
-      amount: input.amount,
-      isOptional: input.isOptional ?? false,
-      dueDate: input.dueDate ?? null,
-    })
-    .where(eq(feeItems.id, itemId))
-  return getFeeStructure(structureId, {
-    userId: '',
-    isAdmin: true,
-    isStaff: true,
-    canVerify: true,
-    parentId: null,
-    childIds: [],
-  })
+  await client.batch([
+    client
+      .update(feeItems)
+      .set({
+        name: input.name,
+        description: input.description ?? null,
+        amount: input.amount,
+        isOptional: input.isOptional ?? false,
+        dueDate: input.dueDate ?? null,
+      })
+      .where(eq(feeItems.id, itemId)),
+    client
+      .update(feeStructures)
+      .set({ ...feeApprovalValues(actor), updatedAt: new Date().toISOString() })
+      .where(eq(feeStructures.id, structureId)),
+  ])
+  return getFeeStructure(structureId, actor)
 }
 
 export async function deleteFeeItem(
   structureId: string,
   itemId: string,
+  actor: FinanceActor,
 ): Promise<{ message: string }> {
   const client = await db()
-  const deleted = await client
-    .delete(feeItems)
+  const [item] = await client
+    .select({ id: feeItems.id })
+    .from(feeItems)
     .where(
       and(
         eq(feeItems.id, itemId),
         eq(feeItems.feeStructureId, structureId),
       ),
     )
-    .returning({ id: feeItems.id })
-  if (deleted.length === 0) {
-    throw smsNotFound('Fee item not found.')
-  }
+    .limit(1)
+  if (!item) throw smsNotFound('Fee item not found.')
+  await client.batch([
+    client.delete(feeItems).where(eq(feeItems.id, itemId)),
+    client
+      .update(feeStructures)
+      .set({ ...feeApprovalValues(actor), updatedAt: new Date().toISOString() })
+      .where(eq(feeStructures.id, structureId)),
+  ])
   return { message: 'Fee item removed.' }
 }
 
@@ -827,6 +1031,7 @@ async function itemsFromStructure(
       and(
         eq(feeStructures.id, input.feeStructureId!),
         eq(feeStructures.isActive, true),
+        eq(feeStructures.approvalStatus, 'approved'),
       ),
     )
     .limit(1)
@@ -918,6 +1123,7 @@ function invoiceTotals(
 export async function createInvoice(
   input: InvoiceCreate,
   actor: FinanceActor,
+  event?: H3Event | null,
 ): Promise<InvoiceDetail> {
   assertStaff(actor)
   const client = await db()
@@ -928,11 +1134,31 @@ export async function createInvoice(
     ? await itemsFromStructure(client, input, input.studentId)
     : input.items ?? []
   const lines = prepareLines(rawLines)
-  const totals = invoiceTotals(
-    lines,
-    input.discount ?? 0,
-    input.tax ?? 0,
-  )
+
+  // Automatic discounts (scholarships + sibling) are resolved at invoice
+  // generation (requirements §5.4 / §16.1) and capped so the combined
+  // manual + automatic discount never exceeds the subtotal.
+  const subtotal = sumKobo(...lines.map((l) => l.lineTotal))
+  const manualDiscount = input.discount ?? 0
+  if (manualDiscount > subtotal) {
+    throw smsFieldError('discount', 'Discount cannot exceed the subtotal.')
+  }
+  const autoCap = subtotal - manualDiscount
+  const [grants, siblingCount] = await Promise.all([
+    getActiveDiscountGrants(client, input.studentId, input.sessionId),
+    countSiblingsInSession(client, input.studentId, input.sessionId),
+  ])
+  const { getSchoolSettings } = await import('./school-settings')
+  const settings = event ? await getSchoolSettings(event) : null
+  const auto = computeDiscountBreakdown({
+    subtotalKobo: autoCap,
+    grants,
+    siblingDiscountPercent: settings?.siblingDiscountPercent ?? 0,
+    hasSibling: siblingCount > 0,
+  })
+  const combinedDiscount = manualDiscount + auto.totalDiscountKobo
+
+  const totals = invoiceTotals(lines, combinedDiscount, input.tax ?? 0)
 
   const invoiceId = crypto.randomUUID()
   // 6 bound columns per invoice line; D1 caps at 100 binds/statement.
@@ -949,6 +1175,17 @@ export async function createInvoice(
       })),
     )
   })
+  const discountInserts = chunkRows(auto.lines, 5).map((chunk) =>
+    client.insert(invoiceDiscountApplications).values(
+      chunk.map((l) => ({
+        invoiceId,
+        studentDiscountId: l.studentDiscountId,
+        type: l.type,
+        description: l.description,
+        amountKobo: l.amountKobo,
+      })),
+    ),
+  )
   await runDocNumberBatch(client, 'INV', (invoiceNumber) => {
     const headerValues = {
       id: invoiceId,
@@ -959,7 +1196,7 @@ export async function createInvoice(
       issueDate: input.issueDate,
       dueDate: input.dueDate ?? null,
       subtotal: totals.subtotal,
-      discount: input.discount ?? 0,
+      discount: combinedDiscount,
       tax: input.tax ?? 0,
       total: totals.total,
       amountPaid: 0,
@@ -970,7 +1207,7 @@ export async function createInvoice(
     }
     const invoiceInsert = client.insert(studentInvoices)
     const header = invoiceInsert.values(headerValues)
-    return [header, ...lineInserts]
+    return [header, ...lineInserts, ...discountInserts]
   })
   return getInvoice(invoiceId, actor)
 }
@@ -1120,18 +1357,10 @@ export async function voidInvoice(
 // Payments
 // ---------------------------------------------------------------------------
 
-function invoicePaymentStatus(
-  balanceKobo: number,
-  amountPaidKobo: number,
-): InvoiceStatus {
-  if (balanceKobo <= 0) return 'paid'
-  return amountPaidKobo > 0 ? 'partially_paid' : 'issued'
-}
-
 export async function listPayments(
   query: PaymentListQuery,
   actor: FinanceActor,
-): Promise<{ data: PaymentListItem[] }> {
+): Promise<PaymentListResult> {
   const client = await db()
   const where: SQL[] = []
   if (query.invoiceId) where.push(eq(payments.invoiceId, query.invoiceId))
@@ -1141,15 +1370,69 @@ export async function listPayments(
   if (query.sessionId) {
     where.push(eq(studentInvoices.sessionId, query.sessionId))
   }
+  if (query.dateFrom) {
+    where.push(
+      sql`substr(coalesce(${payments.paidAt}, ${payments.createdAt}), 1, 10) >= ${query.dateFrom}`,
+    )
+  }
+  if (query.dateTo) {
+    where.push(
+      sql`substr(coalesce(${payments.paidAt}, ${payments.createdAt}), 1, 10) <= ${query.dateTo}`,
+    )
+  }
+  if (query.search?.trim()) {
+    const pattern = `%${query.search.trim()}%`
+    where.push(
+      or(
+        like(payments.paymentReference, pattern),
+        like(payments.providerReference, pattern),
+        like(studentInvoices.invoiceNumber, pattern),
+        like(students.admissionNumber, pattern),
+        like(students.firstName, pattern),
+        like(students.lastName, pattern),
+      )!,
+    )
+  }
 
   if (!actor.isStaff) {
-    if (actor.childIds.length === 0) return { data: [] }
-    where.push(inArray(payments.studentId, actor.childIds))
     where.push(inArray(payments.status, ['verified', 'refunded']))
     if (query.studentId && !actor.childIds.includes(query.studentId)) {
       throw smsForbidden()
     }
+    if (actor.childIds.length === 0) {
+      return {
+        data: [],
+        meta: {
+          currentPage: query.page,
+          perPage: query.perPage,
+          total: 0,
+          lastPage: 1,
+        },
+        summary: { pendingCount: 0, verifiedAmount: 0, refundedAmount: 0 },
+      }
+    }
+    where.push(inArray(payments.studentId, actor.childIds))
   }
+
+  const filter = all(where)
+  const countRows = await client
+    .select({ total: sql<number>`cast(count(*) as integer)` })
+    .from(payments)
+    .innerJoin(students, eq(payments.studentId, students.id))
+    .innerJoin(studentInvoices, eq(payments.invoiceId, studentInvoices.id))
+    .where(filter)
+  const total = Number(countRows[0]?.total ?? 0)
+
+  const summaryRows = await client
+    .select({
+      pendingCount: sql<number>`cast(coalesce(sum(case when ${payments.status} = 'pending' then 1 else 0 end), 0) as integer)`,
+      verifiedAmount: sql<number>`cast(coalesce(sum(case when ${payments.status} = 'verified' then ${payments.amount} else 0 end), 0) as integer)`,
+      refundedAmount: sql<number>`cast(coalesce(sum(case when ${payments.status} = 'refunded' then ${payments.amount} else 0 end), 0) as integer)`,
+    })
+    .from(payments)
+    .innerJoin(students, eq(payments.studentId, students.id))
+    .innerJoin(studentInvoices, eq(payments.invoiceId, studentInvoices.id))
+    .where(filter)
 
   const rows = await client
     .select({
@@ -1164,9 +1447,10 @@ export async function listPayments(
     .innerJoin(students, eq(payments.studentId, students.id))
     .innerJoin(studentInvoices, eq(payments.invoiceId, studentInvoices.id))
     .leftJoin(paymentReceipts, eq(paymentReceipts.paymentId, payments.id))
-    .where(all(where))
+    .where(filter)
     .orderBy(desc(payments.createdAt))
-    .limit(500)
+    .limit(query.perPage)
+    .offset((query.page - 1) * query.perPage)
 
   return {
     data: rows.map((r) => ({
@@ -1176,6 +1460,17 @@ export async function listPayments(
       invoiceNumber: r.invoiceNumber,
       receiptNumber: r.receiptNumber,
     })),
+    meta: {
+      currentPage: query.page,
+      perPage: query.perPage,
+      total,
+      lastPage: Math.max(1, Math.ceil(total / query.perPage)),
+    },
+    summary: {
+      pendingCount: Number(summaryRows[0]?.pendingCount ?? 0),
+      verifiedAmount: Number(summaryRows[0]?.verifiedAmount ?? 0),
+      refundedAmount: Number(summaryRows[0]?.refundedAmount ?? 0),
+    },
   }
 }
 
@@ -1335,6 +1630,8 @@ const SYSTEM_ACTOR: FinanceActor = {
   isAdmin: true,
   isStaff: true,
   canVerify: true,
+  canApproveRefunds: true,
+  canApproveFees: true,
   parentId: null,
   childIds: [],
 }
@@ -1424,6 +1721,8 @@ async function applyPaymentVerification(
   ]
   if (receipt) statements.push(receipt)
   await runBatch(client, statements)
+  // Keep any instalment plan in sync with the newly paid amount.
+  await reconcileInvoiceInstalments(client, invoice.id)
   return getPayment(id, SYSTEM_ACTOR)
 }
 
@@ -1512,14 +1811,16 @@ export async function createGatewayPendingPayment(input: {
   return { paymentId, paymentReference }
 }
 
-export async function refundPayment(
+/**
+ * Writes a refund: the payment becomes `refunded` and the invoice
+ * balance is restored, atomically. Re-reads both rows so approval
+ * decisions are applied against current state.
+ */
+async function applyRefund(
   id: string,
-  input: PaymentRefund,
-  actor: FinanceActor,
+  notes: string | null | undefined,
 ): Promise<PaymentDetail> {
-  assertStaff(actor)
   const client = await db()
-
   const [payment] = await client
     .select()
     .from(payments)
@@ -1549,7 +1850,7 @@ export async function refundPayment(
       ? 'void'
       : invoicePaymentStatus(newBalanceKobo, amountPaidKobo)
 
-  const refundNote = input.notes?.trim()
+  const refundNote = notes?.trim()
   await client.batch([
     client
       .update(payments)
@@ -1572,7 +1873,334 @@ export async function refundPayment(
       })
       .where(eq(studentInvoices.id, invoice.id)),
   ])
-  return getPayment(id, actor)
+  // Re-allocate the remaining payments across the instalment plan.
+  await reconcileInvoiceInstalments(client, invoice.id)
+  return getPayment(id, SYSTEM_ACTOR)
+}
+
+function refundReason(input: PaymentRefund): string {
+  return (input.reason ?? input.notes ?? '').trim() || 'Refund requested.'
+}
+
+async function insertApprovalRequest(input: {
+  type: 'payment_refund' | 'invoice_adjustment'
+  paymentId?: string | null
+  invoiceId?: string | null
+  amount: number
+  reason: string
+  requestedById: string
+}): Promise<FinanceApprovalRequest> {
+  const client = await db()
+  const now = new Date().toISOString()
+  const row = {
+    id: crypto.randomUUID(),
+    type: input.type,
+    status: 'pending' as const,
+    paymentId: input.paymentId ?? null,
+    invoiceId: input.invoiceId ?? null,
+    amount: input.amount,
+    reason: input.reason,
+    requestedById: input.requestedById,
+    requestedAt: now,
+    decidedById: null,
+    decidedAt: null,
+    decisionNotes: null,
+    appliedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await client.insert(financeApprovalRequests).values(row)
+  return toJsonModel<FinanceApprovalRequest>(row)
+}
+
+export async function refundPayment(
+  id: string,
+  input: PaymentRefund,
+  actor: FinanceActor,
+): Promise<PaymentRefundResult> {
+  assertStaff(actor)
+  const client = await db()
+
+  const [payment] = await client
+    .select()
+    .from(payments)
+    .where(eq(payments.id, id))
+    .limit(1)
+  if (!payment) throw smsNotFound('Payment not found.')
+  if (payment.status === 'refunded') {
+    throw smsConflict('Payment is already refunded.')
+  }
+  if (payment.status !== 'verified') {
+    throw smsConflict(
+      `Only verified payments can be refunded (current: ${payment.status}).`,
+    )
+  }
+
+  // Large refunds from a maker (no approval permission) are queued for
+  // a second person instead of being applied immediately.
+  if (requiresDualApproval(payment.amount) && !actor.canApproveRefunds) {
+    const [pending] = await client
+      .select({ id: financeApprovalRequests.id })
+      .from(financeApprovalRequests)
+      .where(
+        and(
+          eq(financeApprovalRequests.type, 'payment_refund'),
+          eq(financeApprovalRequests.paymentId, id),
+          eq(financeApprovalRequests.status, 'pending'),
+        ),
+      )
+      .limit(1)
+    if (pending) {
+      throw smsConflict(
+        'A refund approval request is already pending for this payment.',
+      )
+    }
+    const request = await insertApprovalRequest({
+      type: 'payment_refund',
+      paymentId: id,
+      invoiceId: payment.invoiceId,
+      amount: payment.amount,
+      reason: refundReason(input),
+      requestedById: actor.userId,
+    })
+    return { requiresApproval: true, request }
+  }
+
+  const paymentDetail = await applyRefund(id, input.notes)
+  return { requiresApproval: false, payment: paymentDetail }
+}
+
+/** Applies a write-off / correction to an invoice (kobo arithmetic). */
+async function applyInvoiceAdjustment(
+  invoiceId: string,
+  amountKobo: number,
+): Promise<void> {
+  const client = await db()
+  const [invoice] = await client
+    .select()
+    .from(studentInvoices)
+    .where(eq(studentInvoices.id, invoiceId))
+    .limit(1)
+  if (!invoice) throw smsNotFound('Invoice not found.')
+  const next = computeInvoiceWriteOff(invoice, amountKobo)
+  await client
+    .update(studentInvoices)
+    .set({
+      discount: next.discount,
+      total: next.total,
+      balance: next.balance,
+      status: next.status,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(studentInvoices.id, invoiceId))
+}
+
+export async function requestInvoiceAdjustment(
+  invoiceId: string,
+  input: InvoiceAdjustmentCreate,
+  actor: FinanceActor,
+): Promise<InvoiceAdjustmentResult> {
+  assertStaff(actor)
+  const client = await db()
+  const [invoice] = await client
+    .select()
+    .from(studentInvoices)
+    .where(eq(studentInvoices.id, invoiceId))
+    .limit(1)
+  if (!invoice) throw smsNotFound('Invoice not found.')
+  if (invoice.status === 'draft' || invoice.status === 'void') {
+    throw smsConflict(
+      `Adjustments require an issued invoice (current: ${invoice.status}).`,
+    )
+  }
+  // Validate immediately so the maker gets feedback before submission.
+  computeInvoiceWriteOff(invoice, input.amount)
+
+  if (requiresDualApproval(input.amount) && !actor.canApproveRefunds) {
+    const [pending] = await client
+      .select({ id: financeApprovalRequests.id })
+      .from(financeApprovalRequests)
+      .where(
+        and(
+          eq(financeApprovalRequests.type, 'invoice_adjustment'),
+          eq(financeApprovalRequests.invoiceId, invoiceId),
+          eq(financeApprovalRequests.status, 'pending'),
+        ),
+      )
+      .limit(1)
+    if (pending) {
+      throw smsConflict(
+        'An adjustment approval request is already pending for this invoice.',
+      )
+    }
+    const request = await insertApprovalRequest({
+      type: 'invoice_adjustment',
+      invoiceId,
+      paymentId: null,
+      amount: input.amount,
+      reason: input.reason,
+      requestedById: actor.userId,
+    })
+    return { requiresApproval: true, request }
+  }
+
+  await applyInvoiceAdjustment(invoiceId, input.amount)
+  return {
+    requiresApproval: false,
+    invoice: await getInvoice(invoiceId, actor),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Maker-checker approvals (§5.4 / §19.5)
+// ---------------------------------------------------------------------------
+
+export async function listFinanceApprovalRequests(
+  query: FinanceApprovalRequestQuery,
+  actor: FinanceActor,
+): Promise<{ data: FinanceApprovalRequest[]; total: number }> {
+  assertStaff(actor)
+  const client = await db()
+  const where: SQL[] = []
+  if (query.type) where.push(eq(financeApprovalRequests.type, query.type))
+  if (query.status) {
+    where.push(eq(financeApprovalRequests.status, query.status))
+  }
+  if (query.paymentId) {
+    where.push(eq(financeApprovalRequests.paymentId, query.paymentId))
+  }
+  if (query.invoiceId) {
+    where.push(eq(financeApprovalRequests.invoiceId, query.invoiceId))
+  }
+  const filter = all(where)
+  const [countRow] = await client
+    .select({
+      n: sql<number>`cast(count(*) as integer)`,
+    })
+    .from(financeApprovalRequests)
+    .where(filter)
+  const rows = await client
+    .select()
+    .from(financeApprovalRequests)
+    .where(filter)
+    .orderBy(desc(financeApprovalRequests.requestedAt))
+    .limit(500)
+  const offset = (query.page - 1) * query.perPage
+  return {
+    data: rows
+      .slice(offset, offset + query.perPage)
+      .map((r) => toJsonModel<FinanceApprovalRequest>(r)),
+    total: countRow?.n ?? 0,
+  }
+}
+
+export async function getFinanceApprovalRequest(
+  id: string,
+  actor: FinanceActor,
+): Promise<FinanceApprovalRequest> {
+  assertStaff(actor)
+  const client = await db()
+  const [row] = await client
+    .select()
+    .from(financeApprovalRequests)
+    .where(eq(financeApprovalRequests.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Approval request not found.')
+  return toJsonModel<FinanceApprovalRequest>(row)
+}
+
+/**
+ * Second-person approval. The approver must hold `payments.approve`
+ * and must not be the person who raised the request (§19.5).
+ */
+export async function approveFinanceRequest(
+  id: string,
+  input: FinanceApprovalApprove,
+  actor: FinanceActor,
+): Promise<FinanceApprovalRequest> {
+  assertStaff(actor)
+  if (!actor.canApproveRefunds) throw smsForbidden()
+  const client = await db()
+  const [request] = await client
+    .select()
+    .from(financeApprovalRequests)
+    .where(eq(financeApprovalRequests.id, id))
+    .limit(1)
+  if (!request) throw smsNotFound('Approval request not found.')
+  if (request.status !== 'pending') {
+    throw smsConflict(
+      `Only pending requests can be approved (current: ${request.status}).`,
+    )
+  }
+  if (request.requestedById === actor.userId) {
+    throw smsForbidden(
+      'A finance approval request must be approved by a second person.',
+    )
+  }
+
+  if (request.type === 'payment_refund') {
+    if (!request.paymentId) {
+      throw smsConflict('This refund request has no payment attached.')
+    }
+    await applyRefund(request.paymentId, input.notes ?? null)
+  } else {
+    if (!request.invoiceId) {
+      throw smsConflict('This adjustment request has no invoice attached.')
+    }
+    await applyInvoiceAdjustment(request.invoiceId, request.amount)
+  }
+
+  const now = new Date().toISOString()
+  await client
+    .update(financeApprovalRequests)
+    .set({
+      status: 'approved',
+      decidedById: actor.userId,
+      decidedAt: now,
+      decisionNotes: input.notes ?? null,
+      appliedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(financeApprovalRequests.id, id))
+  return getFinanceApprovalRequest(id, actor)
+}
+
+export async function rejectFinanceRequest(
+  id: string,
+  input: FinanceApprovalReject,
+  actor: FinanceActor,
+): Promise<FinanceApprovalRequest> {
+  assertStaff(actor)
+  if (!actor.canApproveRefunds) throw smsForbidden()
+  const client = await db()
+  const [request] = await client
+    .select()
+    .from(financeApprovalRequests)
+    .where(eq(financeApprovalRequests.id, id))
+    .limit(1)
+  if (!request) throw smsNotFound('Approval request not found.')
+  if (request.status !== 'pending') {
+    throw smsConflict(
+      `Only pending requests can be rejected (current: ${request.status}).`,
+    )
+  }
+  if (request.requestedById === actor.userId) {
+    throw smsForbidden(
+      'A finance approval request must be decided by a second person.',
+    )
+  }
+  const now = new Date().toISOString()
+  await client
+    .update(financeApprovalRequests)
+    .set({
+      status: 'rejected',
+      decidedById: actor.userId,
+      decidedAt: now,
+      decisionNotes: input.reason,
+      updatedAt: now,
+    })
+    .where(eq(financeApprovalRequests.id, id))
+  return getFinanceApprovalRequest(id, actor)
 }
 
 // ---------------------------------------------------------------------------
@@ -1772,4 +2400,337 @@ export async function financeSummary(
     invoicesByStatus,
     paymentsByMethod,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Scholarships & student discounts (requirements §5.4 / §16.1)
+// ---------------------------------------------------------------------------
+
+/** Active discount grants for a student in a session (invoice-time input). */
+async function getActiveDiscountGrants(
+  client: SmsDb,
+  studentId: string,
+  sessionId: string,
+): Promise<DiscountGrant[]> {
+  const rows = await client
+    .select({
+      id: studentDiscounts.id,
+      name: studentDiscounts.name,
+      type: studentDiscounts.type,
+      amountKobo: studentDiscounts.amountKobo,
+      percentBasisPoints: studentDiscounts.percentBasisPoints,
+    })
+    .from(studentDiscounts)
+    .where(
+      and(
+        eq(studentDiscounts.studentId, studentId),
+        eq(studentDiscounts.sessionId, sessionId),
+        eq(studentDiscounts.isActive, true),
+      ),
+    )
+    .orderBy(asc(studentDiscounts.createdAt))
+  return toJsonList<DiscountGrant>(rows)
+}
+
+/**
+ * Counts other students who (a) share at least one parent with
+ * `studentId` and (b) are actively enrolled in `sessionId`. Drives the
+ * automatic sibling discount at invoice time.
+ */
+async function countSiblingsInSession(
+  client: SmsDb,
+  studentId: string,
+  sessionId: string,
+): Promise<number> {
+  const parentIds = client
+    .select({ parentId: studentParents.parentId })
+    .from(studentParents)
+    .where(eq(studentParents.studentId, studentId))
+  const rows = await client
+    .select({ studentId: studentEnrollments.studentId })
+    .from(studentEnrollments)
+    .where(
+      and(
+        eq(studentEnrollments.sessionId, sessionId),
+        eq(studentEnrollments.status, 'active'),
+        ne(studentEnrollments.studentId, studentId),
+        inArray(studentEnrollments.studentId, parentIds),
+      ),
+    )
+  return new Set(rows.map((r) => r.studentId)).size
+}
+
+/**
+ * Sum of outstanding balances (issued / partially_paid, balance > 0) for
+ * a student in a session. Used by the report-card hold policy. Exposed
+ * so the exams service can call it without importing finance internals.
+ */
+export async function studentSessionOutstandingKobo(
+  client: SmsDb,
+  studentId: string,
+  sessionId: string,
+): Promise<number> {
+  const [row] = await client
+    .select({
+      total: sql<number>`cast(coalesce(sum(${studentInvoices.balance}), 0) as integer)`,
+    })
+    .from(studentInvoices)
+    .where(
+      and(
+        eq(studentInvoices.studentId, studentId),
+        eq(studentInvoices.sessionId, sessionId),
+        inArray(studentInvoices.status, OUTSTANDING_STATUSES),
+        sql`${studentInvoices.balance} > 0`,
+      ),
+    )
+  return row?.total ?? 0
+}
+
+export async function createStudentDiscount(
+  input: StudentDiscountCreate,
+  actor: FinanceActor,
+): Promise<StudentDiscount> {
+  assertStaff(actor)
+  const client = await db()
+  const now = new Date().toISOString()
+  const row = {
+    id: crypto.randomUUID(),
+    studentId: input.studentId,
+    sessionId: input.sessionId,
+    type: input.type,
+    name: input.name,
+    amountKobo: input.amountKobo ?? null,
+    percentBasisPoints: input.percentBasisPoints ?? null,
+    isActive: input.isActive,
+    reason: input.reason && input.reason !== '' ? input.reason : null,
+    approvedById: actor.userId,
+    createdById: actor.userId,
+    createdAt: now,
+    updatedAt: now,
+  }
+  await client.insert(studentDiscounts).values(row)
+  return getStudentDiscount(row.id, actor)
+}
+
+export async function updateStudentDiscount(
+  id: string,
+  input: StudentDiscountUpdate,
+  actor: FinanceActor,
+): Promise<StudentDiscount> {
+  assertStaff(actor)
+  const client = await db()
+  const [existing] = await client
+    .select({ id: studentDiscounts.id })
+    .from(studentDiscounts)
+    .where(eq(studentDiscounts.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Discount not found.')
+  const patch: Record<string, unknown> = { updatedAt: new Date().toISOString() }
+  if (input.name !== undefined) patch.name = input.name
+  if (input.amountKobo !== undefined) {
+    patch.amountKobo = input.amountKobo
+    patch.percentBasisPoints = null
+  }
+  if (input.percentBasisPoints !== undefined) {
+    patch.percentBasisPoints = input.percentBasisPoints
+    patch.amountKobo = null
+  }
+  if (input.isActive !== undefined) patch.isActive = input.isActive
+  if (input.reason !== undefined) {
+    patch.reason = input.reason === '' ? null : input.reason
+  }
+  await client.update(studentDiscounts).set(patch).where(eq(studentDiscounts.id, id))
+  return getStudentDiscount(id, actor)
+}
+
+export async function deleteStudentDiscount(
+  id: string,
+  actor: FinanceActor,
+): Promise<void> {
+  assertStaff(actor)
+  const client = await db()
+  await client.delete(studentDiscounts).where(eq(studentDiscounts.id, id))
+}
+
+export async function getStudentDiscount(
+  id: string,
+  actor: FinanceActor,
+): Promise<StudentDiscount> {
+  assertStaff(actor)
+  const client = await db()
+  const [row] = await client
+    .select()
+    .from(studentDiscounts)
+    .where(eq(studentDiscounts.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Discount not found.')
+  return toJsonModel<StudentDiscount>(row)
+}
+
+export async function listStudentDiscounts(
+  query: StudentDiscountListQuery,
+  actor: FinanceActor,
+): Promise<{ data: StudentDiscountWithStudent[]; total: number }> {
+  assertStaff(actor)
+  const client = await db()
+  const where: SQL[] = []
+  if (query.studentId) where.push(eq(studentDiscounts.studentId, query.studentId))
+  if (query.sessionId) where.push(eq(studentDiscounts.sessionId, query.sessionId))
+  if (query.type) where.push(eq(studentDiscounts.type, query.type))
+  if (query.isActive) {
+    where.push(eq(studentDiscounts.isActive, query.isActive === 'true'))
+  }
+  const filter = all(where)
+  const [countRow] = await client
+    .select({ n: sql<number>`cast(count(*) as integer)` })
+    .from(studentDiscounts)
+    .where(filter)
+  const rows = await client
+    .select({
+      discount: studentDiscounts,
+      studentName: sql<string>`${students.firstName} || ' ' || ${students.lastName}`,
+      admissionNumber: students.admissionNumber,
+      sessionName: academicSessions.name,
+    })
+    .from(studentDiscounts)
+    .innerJoin(students, eq(studentDiscounts.studentId, students.id))
+    .innerJoin(
+      academicSessions,
+      eq(studentDiscounts.sessionId, academicSessions.id),
+    )
+    .where(filter)
+    .orderBy(desc(studentDiscounts.createdAt))
+    .limit(500)
+  const offset = (query.page - 1) * query.perPage
+  return {
+    data: rows
+      .slice(offset, offset + query.perPage)
+      .map((r) => ({
+        ...toJsonModel<StudentDiscount>(r.discount),
+        studentName: r.studentName,
+        admissionNumber: r.admissionNumber,
+        sessionName: r.sessionName,
+      })),
+    total: countRow?.n ?? 0,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Instalment plans (requirements §5.4 / §19)
+// ---------------------------------------------------------------------------
+
+/**
+ * Re-allocates an invoice's verified payments across its instalment rows
+ * (oldest-first) so each row's `amountPaid`/`status` stays correct after
+ * a payment is verified, refunded, or a plan is (re)generated.
+ */
+async function reconcileInvoiceInstalments(
+  client: SmsDb,
+  invoiceId: string,
+): Promise<void> {
+  const [invoice] = await client
+    .select({ amountPaid: studentInvoices.amountPaid })
+    .from(studentInvoices)
+    .where(eq(studentInvoices.id, invoiceId))
+    .limit(1)
+  if (!invoice) return
+  const rows = await client
+    .select()
+    .from(invoiceInstalments)
+    .where(eq(invoiceInstalments.invoiceId, invoiceId))
+  if (rows.length === 0) return
+  const allocated = allocatePaymentToInstalments(rows, invoice.amountPaid)
+  const now = new Date().toISOString()
+  for (const a of allocated) {
+    await client
+      .update(invoiceInstalments)
+      .set({ amountPaid: a.amountPaid, status: a.status, updatedAt: now })
+      .where(eq(invoiceInstalments.id, a.id!))
+  }
+}
+
+export async function generateInvoiceInstalments(
+  invoiceId: string,
+  input: InstalmentPlanCreate,
+  actor: FinanceActor,
+): Promise<InvoiceInstalment[]> {
+  assertStaff(actor)
+  const client = await db()
+  const [invoice] = await client
+    .select()
+    .from(studentInvoices)
+    .where(eq(studentInvoices.id, invoiceId))
+    .limit(1)
+  if (!invoice) throw smsNotFound('Invoice not found.')
+  if (invoice.status === 'void' || invoice.status === 'paid') {
+    throw smsConflict(
+      `Instalments cannot be set on a ${invoice.status} invoice.`,
+    )
+  }
+  if (invoice.amountPaid > 0) {
+    throw smsConflict(
+      'Instalment plan cannot be changed after payments have been recorded.',
+    )
+  }
+  if (invoice.total <= 0) {
+    throw smsConflict(
+      'An instalment plan requires a positive invoice total.',
+    )
+  }
+
+  const planned = splitInstalments({
+    totalKobo: invoice.total,
+    count: input.count,
+    firstDueDate: input.firstDueDate,
+    intervalDays: input.intervalDays,
+  })
+  const now = new Date().toISOString()
+  const rows = planned.map((p) => ({
+    id: crypto.randomUUID(),
+    invoiceId,
+    sequence: p.sequence,
+    amountKobo: p.amountKobo,
+    dueDate: p.dueDate,
+    amountPaid: 0,
+    status: 'pending' as const,
+    createdAt: now,
+    updatedAt: now,
+  }))
+
+  await runBatch(client, [
+    client
+      .delete(invoiceInstalments)
+      .where(eq(invoiceInstalments.invoiceId, invoiceId)) as unknown as D1BatchItem,
+    ...chunkRows(rows, 8).map((chunk) =>
+      client.insert(invoiceInstalments).values(chunk) as unknown as D1BatchItem,
+    ),
+  ])
+  await reconcileInvoiceInstalments(client, invoiceId)
+  return listInvoiceInstalments(invoiceId, actor)
+}
+
+export async function listInvoiceInstalments(
+  invoiceId: string,
+  actor: FinanceActor,
+): Promise<InvoiceInstalment[]> {
+  const client = await db()
+  const [invoice] = await client
+    .select({ studentId: studentInvoices.studentId, status: studentInvoices.status })
+    .from(studentInvoices)
+    .where(eq(studentInvoices.id, invoiceId))
+    .limit(1)
+  if (!invoice) throw smsNotFound('Invoice not found.')
+  if (
+    !actor.isStaff &&
+    (!actor.childIds.includes(invoice.studentId) ||
+      !PARENT_VISIBLE_INVOICE_STATUSES.includes(invoice.status))
+  ) {
+    throw smsNotFound('Invoice not found.')
+  }
+  const rows = await client
+    .select()
+    .from(invoiceInstalments)
+    .where(eq(invoiceInstalments.invoiceId, invoiceId))
+    .orderBy(asc(invoiceInstalments.sequence))
+  return toJsonList<InvoiceInstalment>(rows)
 }

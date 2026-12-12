@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { notificationsApi } from '~/services/communication'
 import { formatApiError } from '~/utils/errors'
-import type { Notification } from '~/shared/types'
+import type { NotificationListItem, NotificationPreferences } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['notifications.view'] })
 
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const notice = ref<string | null>(null)
-const items = ref<Notification[]>([])
+const items = ref<NotificationListItem[]>([])
 const page = ref(1)
 const perPage = ref(20)
 const total = ref(0)
@@ -63,7 +63,48 @@ async function del(id: string) {
   }
 }
 
-onMounted(load)
+const preferences = reactive<NotificationPreferences>({
+  announcementEmail: true,
+  feeReminderEmail: true,
+  resultPublishedEmail: true,
+  paymentReceiptEmail: true,
+  urgentSms: true,
+  updatedAt: null,
+})
+const preferencesSaving = ref(false)
+const preferencesError = ref<string | null>(null)
+
+async function loadPreferences() {
+  try {
+    Object.assign(preferences, await notificationsApi.getPreferences())
+  } catch (e) {
+    preferencesError.value = formatApiError(e)
+  }
+}
+
+async function savePreferences() {
+  preferencesSaving.value = true
+  preferencesError.value = null
+  try {
+    Object.assign(
+      preferences,
+      await notificationsApi.updatePreferences({
+        announcementEmail: preferences.announcementEmail,
+        feeReminderEmail: preferences.feeReminderEmail,
+        resultPublishedEmail: preferences.resultPublishedEmail,
+        paymentReceiptEmail: preferences.paymentReceiptEmail,
+        urgentSms: preferences.urgentSms,
+      }),
+    )
+    notice.value = 'Notification preferences saved.'
+  } catch (e) {
+    preferencesError.value = formatApiError(e)
+  } finally {
+    preferencesSaving.value = false
+  }
+}
+
+onMounted(() => Promise.all([load(), loadPreferences()]))
 watch([page, perPage, statusFilter], () => {
   if (page.value !== 1) page.value = 1
   else load()
@@ -92,6 +133,45 @@ watch([page, perPage, statusFilter], () => {
       </template>
     </VcsPageHeader>
 
+    <VcsCard>
+      <div class="space-y-4 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-heading-sm font-semibold text-text-primary">Delivery preferences</h2>
+            <p class="mt-1 text-body-sm text-text-secondary">Choose which event emails and urgent SMS messages you want to receive.</p>
+          </div>
+          <VcsButton size="sm" :loading="preferencesSaving" @click="savePreferences">
+            Save preferences
+          </VcsButton>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
+            <input v-model="preferences.announcementEmail" type="checkbox" class="h-4 w-4" />
+            Announcement emails
+          </label>
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
+            <input v-model="preferences.feeReminderEmail" type="checkbox" class="h-4 w-4" />
+            Fee reminder emails
+          </label>
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
+            <input v-model="preferences.resultPublishedEmail" type="checkbox" class="h-4 w-4" />
+            Result publication emails
+          </label>
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
+            <input v-model="preferences.paymentReceiptEmail" type="checkbox" class="h-4 w-4" />
+            Payment receipt emails
+          </label>
+          <label class="flex items-center gap-2 text-body-sm text-text-primary">
+            <input v-model="preferences.urgentSms" type="checkbox" class="h-4 w-4" />
+            Urgent SMS (attendance, fees, results and receipts)
+          </label>
+        </div>
+        <p v-if="preferencesError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
+          {{ preferencesError }}
+        </p>
+      </div>
+    </VcsCard>
+
     <p v-if="notice" class="rounded-md bg-success/10 p-3 text-body-sm text-success">
       {{ notice }}
     </p>
@@ -112,6 +192,7 @@ watch([page, perPage, statusFilter], () => {
       <template #header>
         <tr>
           <th scope="col">Title</th>
+          <th scope="col">Deliveries</th>
           <th scope="col">Status</th>
           <th scope="col">Date</th>
           <th scope="col" class="text-right">Actions</th>
@@ -130,6 +211,20 @@ watch([page, perPage, statusFilter], () => {
           >
             View
           </a>
+        </td>
+        <td>
+          <div v-if="item.deliveries.length" class="space-y-2">
+            <div
+              v-for="delivery in item.deliveries"
+              :key="delivery.id"
+              class="flex flex-wrap items-center gap-2"
+              :title="delivery.errorMessage ?? undefined"
+            >
+              <span class="text-body-sm uppercase text-text-secondary">{{ delivery.channel }}</span>
+              <VcsStatusBadge :status="delivery.status" />
+            </div>
+          </div>
+          <span v-else class="text-body-sm text-text-muted">In-app only</span>
         </td>
         <td>
           <VcsStatusBadge :status="item.status" />

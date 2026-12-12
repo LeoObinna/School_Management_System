@@ -104,6 +104,7 @@ describe('school settings service', () => {
     expect(settings.primaryColor).toBe('#1a237e')
     expect(settings.currency).toBe('NGN')
     expect(settings.academicYearStartMonth).toBe(9)
+    expect(settings.attendanceParentNotifications).toBe(false)
   })
 
   it('merges stored values into the typed object', async () => {
@@ -111,11 +112,13 @@ describe('school settings service', () => {
       { key: 'school.name', value: 'Renamed School' },
       { key: 'school.academic_year_start_month', value: '1' },
       { key: 'school.bank_name', value: 'GTBank' },
+      { key: 'attendance.parent_notifications', value: 'true' },
     ]
     const settings = await getSchoolSettings(eventWith(null))
     expect(settings.name).toBe('Renamed School')
     expect(settings.academicYearStartMonth).toBe(1)
     expect(settings.bankName).toBe('GTBank')
+    expect(settings.attendanceParentNotifications).toBe(true)
     // Unset keys fall back to defaults.
     expect(settings.motto).toBe('')
   })
@@ -133,13 +136,16 @@ describe('school settings service', () => {
     await updateSchoolSettings(eventWith(null), {
       bankName: 'First Bank',
       currency: 'USD',
+      attendanceParentNotifications: true,
     })
     const keys = inserted.map((r) => r.key)
     expect(keys).toContain('school.bank_name')
     expect(keys).toContain('school.currency')
+    expect(keys).toContain('attendance.parent_notifications')
     expect(keys).not.toContain('school.name')
     expect(updated.find((u) => u.key === 'school.bank_name')?.value).toBe('First Bank')
     expect(updated.find((u) => u.key === 'school.currency')?.value).toBe('USD')
+    expect(updated.find((u) => u.key === 'attendance.parent_notifications')?.value).toBe('true')
   })
 
   it('stores an empty string for a cleared field', async () => {
@@ -158,6 +164,7 @@ describe('school settings service', () => {
     expect(pub.name).toBe('Public')
     expect(pub).not.toHaveProperty('bankName')
     expect(pub).not.toHaveProperty('academicYearStartMonth')
+    expect(pub).not.toHaveProperty('attendanceParentNotifications')
   })
 })
 
@@ -264,6 +271,7 @@ describe('public site settings (Phase 18A)', () => {
     // Internal finance/academic config stays out of the public payload.
     expect(pub).not.toHaveProperty('currency')
     expect(pub).not.toHaveProperty('academicYearStartMonth')
+    expect(pub).not.toHaveProperty('attendanceParentNotifications')
   })
 
   it('returns null logoUrl and empty bank fields when unset', async () => {

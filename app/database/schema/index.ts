@@ -25,6 +25,7 @@ export * from './notifications'
 export * from './events'
 export * from './documents'
 export * from './inventory'
+export * from './security'
 
 import * as core from './core'
 import * as academics from './academics'
@@ -41,6 +42,7 @@ import * as notifications from './notifications'
 import * as events from './events'
 import * as documents from './documents'
 import * as inventory from './inventory'
+import * as security from './security'
 
 export const schema = {
   ...core,
@@ -58,6 +60,7 @@ export const schema = {
   ...events,
   ...documents,
   ...inventory,
+  ...security,
 }
 
 export type Schema = typeof schema

@@ -64,6 +64,12 @@ const FIELD_TO_KEY: Record<keyof SchoolSettings, string> = {
   accountName: 'school.account_name',
   accountNumber: 'school.account_number',
   academicYearStartMonth: 'school.academic_year_start_month',
+  // Finance/academic policies (requirements §5.4 / §19.5)
+  siblingDiscountPercent: 'fees.sibling_discount_percent',
+  defaultInstalmentCount: 'fees.default_instalment_count',
+  instalmentIntervalDays: 'fees.instalment_interval_days',
+  holdReportCardsForUnpaid: 'report_cards.hold_for_unpaid',
+  attendanceParentNotifications: 'attendance.parent_notifications',
 }
 
 const KEY_TO_FIELD = Object.fromEntries(
@@ -87,6 +93,11 @@ const DEFAULTS: SchoolSettings = {
   accountName: '',
   accountNumber: '',
   academicYearStartMonth: 9,
+  siblingDiscountPercent: 0,
+  defaultInstalmentCount: 3,
+  instalmentIntervalDays: 30,
+  holdReportCardsForUnpaid: false,
+  attendanceParentNotifications: false,
 }
 
 /** Fields visible to any authenticated user (no bank/finance/academic). */
@@ -101,14 +112,42 @@ const PUBLIC_FIELDS: (keyof SchoolPublicSettings)[] = [
   'secondaryColor',
 ]
 
+/** Numeric policy fields stored as text but typed as number. */
+const NUMERIC_FIELDS: ReadonlySet<keyof SchoolSettings> = new Set([
+  'academicYearStartMonth',
+  'siblingDiscountPercent',
+  'defaultInstalmentCount',
+  'instalmentIntervalDays',
+])
+
+/** Boolean policy fields stored as text ('true'/'false'). */
+const BOOLEAN_FIELDS: ReadonlySet<keyof SchoolSettings> = new Set([
+  'holdReportCardsForUnpaid',
+  'attendanceParentNotifications',
+])
+
 /** Coerces a stored value string into the typed field value. */
 function coerce(field: keyof SchoolSettings, value: string | null): unknown {
   if (value === null || value === '') {
-    return field === 'academicYearStartMonth' ? null : ''
+    if (field === 'academicYearStartMonth') return null
+    if (NUMERIC_FIELDS.has(field) || BOOLEAN_FIELDS.has(field)) {
+      return DEFAULTS[field]
+    }
+    return ''
   }
+  // The month is range-validated at read time; out-of-range stored values
+  // surface as null rather than failing the schema parse (keeps legacy
+  // rows readable).
   if (field === 'academicYearStartMonth') {
     const n = Number(value)
     return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null
+  }
+  if (NUMERIC_FIELDS.has(field)) {
+    const n = Number(value)
+    return Number.isFinite(n) ? n : DEFAULTS[field]
+  }
+  if (BOOLEAN_FIELDS.has(field)) {
+    return value === 'true'
   }
   return value
 }
@@ -244,7 +283,7 @@ async function upsertSettingFields(
       .values({
         key,
         value: stored,
-        type: field === 'academicYearStartMonth' ? 'number' : 'string',
+        type: NUMERIC_FIELDS.has(field) ? 'number' : 'string',
         group: groupFor(field),
         updatedAt: now,
       })
@@ -261,11 +300,18 @@ function groupFor(field: keyof SchoolSettings): string {
     field === 'currency' ||
     field === 'bankName' ||
     field === 'accountName' ||
-    field === 'accountNumber'
+    field === 'accountNumber' ||
+    field === 'siblingDiscountPercent' ||
+    field === 'defaultInstalmentCount' ||
+    field === 'instalmentIntervalDays'
   ) {
     return 'finance'
   }
-  if (field === 'academicYearStartMonth') {
+  if (
+    field === 'academicYearStartMonth' ||
+    field === 'holdReportCardsForUnpaid' ||
+    field === 'attendanceParentNotifications'
+  ) {
     return 'academics'
   }
   if (

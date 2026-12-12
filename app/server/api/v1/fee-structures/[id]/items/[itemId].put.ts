@@ -4,7 +4,10 @@ import { z } from 'zod'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { parseBody, parseInput } from '~/server/utils/validation'
 import { feeItemUpsertSchema, uuidSchema } from '~/shared/schemas'
-import { updateFeeItem } from '~/server/services/finance'
+import {
+  getFinanceActor,
+  updateFeeItem,
+} from '~/server/services/finance'
 import { writeAudit } from '~/server/utils/audit'
 
 const paramsSchema = z.object({
@@ -19,7 +22,8 @@ export default defineEventHandler(async (event) => {
     itemId: getRouterParam(event, 'itemId'),
   })
   const data = parseBody(feeItemUpsertSchema, await readBody(event))
-  const structure = await updateFeeItem(id, itemId, data)
+  const actor = await getFinanceActor(auth)
+  const structure = await updateFeeItem(id, itemId, data, actor)
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'fee_structure.item_update',

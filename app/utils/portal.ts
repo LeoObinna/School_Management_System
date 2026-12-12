@@ -37,15 +37,18 @@ export const PORTAL_NAV: Record<
 > = {
   student: [
     { to: '/portal/student', label: 'Dashboard' },
+    { to: '/portal/student/profile', label: 'Profile' },
     { to: '/portal/student/resources', label: 'Resources' },
     { to: '/portal/student/enrollment', label: 'Enrollment' },
   ],
   parent: [
     { to: '/portal/parent', label: 'Dashboard' },
+    { to: '/portal/parent/children', label: 'Children' },
     { to: '/portal/parent/attendance', label: 'Attendance' },
     { to: '/portal/parent/fees', label: 'Fees' },
     { to: '/portal/parent/report-cards', label: 'Report cards' },
     { to: '/portal/parent/messages', label: 'Messages' },
+    { to: '/portal/parent/pickup', label: 'Pick-up' },
   ],
   teacher: [
     { to: '/portal/teacher', label: 'Dashboard' },
@@ -74,6 +77,12 @@ export function primaryPortalRole(roles: RoleSlug[]): PortalRole | null {
 
 /** Post-login landing path ('/dashboard' for staff/unknown). */
 export function landingPathForRoles(roles: RoleSlug[]): string {
+  if (roles.includes('super_admin') || roles.includes('admin')) {
+    return '/dashboard'
+  }
+  // Dedicated staff roles land on the surface they own.
+  if (roles.includes('security')) return '/security'
+  if (roles.includes('accountant')) return '/finance/invoices'
   const role = primaryPortalRole(roles)
   return role ? PORTAL_HOMES[role] : '/dashboard'
 }

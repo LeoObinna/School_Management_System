@@ -79,10 +79,30 @@ export const feeStructureUpdateSchema = feeStructureBaseSchema
   })
 export type FeeStructureUpdate = z.infer<typeof feeStructureUpdateSchema>
 
+export const FEE_STRUCTURE_APPROVAL_STATUSES = [
+  'draft',
+  'pending',
+  'approved',
+  'rejected',
+] as const
+
+export const FINANCE_APPROVAL_TYPES = [
+  'payment_refund',
+  'invoice_adjustment',
+] as const
+
+export const FINANCE_APPROVAL_STATUSES = [
+  'pending',
+  'approved',
+  'rejected',
+  'cancelled',
+] as const
+
 export const feeStructureListQuerySchema = paginationQuerySchema.extend({
   sessionId: uuidSchema.optional(),
   classId: uuidSchema.optional(),
   isActive: booleanParamSchema,
+  approvalStatus: z.enum(FEE_STRUCTURE_APPROVAL_STATUSES).optional(),
 })
 export type FeeStructureListQuery = z.infer<
   typeof feeStructureListQuerySchema
@@ -91,6 +111,15 @@ export type FeeStructureListQuery = z.infer<
 // Standalone item upsert for POST /fee-structures/:id/items.
 export const feeItemUpsertSchema = feeItemInputSchema
 export type FeeItemUpsert = z.infer<typeof feeItemUpsertSchema>
+
+// Owner approval (requirements §6.5).
+export const feeStructureApproveSchema = z.object({}).default({})
+export type FeeStructureApprove = z.infer<typeof feeStructureApproveSchema>
+
+export const feeStructureRejectSchema = z.object({
+  reason: z.string().trim().min(1).max(2000),
+})
+export type FeeStructureReject = z.infer<typeof feeStructureRejectSchema>
 
 // ---------------------------------------------------------------------------
 // Invoices
@@ -173,8 +202,44 @@ export type PaymentVerify = z.infer<typeof paymentVerifySchema>
 
 export const paymentRefundSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
+  // Reason shown to the second approver when the refund is large.
+  reason: z.string().trim().max(2000).optional(),
 })
 export type PaymentRefund = z.infer<typeof paymentRefundSchema>
+
+// Invoice write-off / correction (maker-checker when above the threshold).
+export const invoiceAdjustmentCreateSchema = z.object({
+  amount: positiveKoboSchema,
+  reason: z.string().trim().min(1).max(2000),
+})
+export type InvoiceAdjustmentCreate = z.infer<
+  typeof invoiceAdjustmentCreateSchema
+>
+
+// --- Maker-checker approvals (§5.4 / §19.5) --------------------------------
+export const financeApprovalRequestQuerySchema = paginationQuerySchema.extend({
+  type: z.enum(FINANCE_APPROVAL_TYPES).optional(),
+  status: z.enum(FINANCE_APPROVAL_STATUSES).optional(),
+  paymentId: uuidSchema.optional(),
+  invoiceId: uuidSchema.optional(),
+})
+export type FinanceApprovalRequestQuery = z.infer<
+  typeof financeApprovalRequestQuerySchema
+>
+
+export const financeApprovalApproveSchema = z.object({
+  notes: z.string().trim().max(2000).nullable().optional(),
+})
+export type FinanceApprovalApprove = z.infer<
+  typeof financeApprovalApproveSchema
+>
+
+export const financeApprovalRejectSchema = z.object({
+  reason: z.string().trim().min(1).max(2000),
+})
+export type FinanceApprovalReject = z.infer<
+  typeof financeApprovalRejectSchema
+>
 
 // ---------------------------------------------------------------------------
 // Paystack online checkout (Phase 15)
@@ -200,6 +265,8 @@ export const paymentListQuerySchema = paginationQuerySchema.extend({
   sessionId: uuidSchema.optional(),
   method: z.enum(PAYMENT_METHODS).optional(),
   status: z.enum(PAYMENT_STATUSES).optional(),
+  dateFrom: dateStringSchema.optional(),
+  dateTo: dateStringSchema.optional(),
 })
 export type PaymentListQuery = z.infer<typeof paymentListQuerySchema>
 
@@ -220,3 +287,75 @@ export const financeSummaryQuerySchema = z.object({
   termId: uuidSchema.optional(),
 })
 export type FinanceSummaryQuery = z.infer<typeof financeSummaryQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Scholarships & student discounts (requirements §5.4 / §16.1)
+// ---------------------------------------------------------------------------
+export const STUDENT_DISCOUNT_TYPES = [
+  'scholarship',
+  'sibling',
+  'staff',
+  'other',
+] as const
+
+/**
+ * A discount is EITHER a fixed kobo amount OR a percentage (basis
+ * points, 1–10000). The service enforces exactly-one; the schema makes
+ * both individually optional and relies on a refine to reject both-set
+ * or neither-set.
+ */
+export const studentDiscountCreateSchema = z
+  .object({
+    studentId: uuidSchema,
+    sessionId: uuidSchema,
+    type: z.enum(STUDENT_DISCOUNT_TYPES).default('scholarship'),
+    name: z.string().trim().min(1).max(160),
+    amountKobo: positiveKoboSchema.nullable().optional(),
+    percentBasisPoints: z.coerce.number().int().min(1).max(10000).nullable().optional(),
+    isActive: z.coerce.boolean().default(true),
+    reason: z.string().trim().max(500).optional().or(z.literal('')),
+  })
+  .refine(
+    (v) => Boolean(v.amountKobo) !== Boolean(v.percentBasisPoints),
+    {
+      message: 'Specify either a kobo amount or a percentage, not both.',
+    },
+  )
+export type StudentDiscountCreate = z.infer<typeof studentDiscountCreateSchema>
+
+export const studentDiscountUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    amountKobo: positiveKoboSchema.nullable().optional(),
+    percentBasisPoints: z.coerce.number().int().min(1).max(10000).nullable().optional(),
+    isActive: z.coerce.boolean().optional(),
+    reason: z.string().trim().max(500).optional().or(z.literal('')),
+  })
+  .refine(
+    (v) =>
+      v.amountKobo === undefined ||
+      v.percentBasisPoints === undefined ||
+      Boolean(v.amountKobo) !== Boolean(v.percentBasisPoints),
+    {
+      message: 'Specify either a kobo amount or a percentage, not both.',
+    },
+  )
+export type StudentDiscountUpdate = z.infer<typeof studentDiscountUpdateSchema>
+
+export const studentDiscountListQuerySchema = paginationQuerySchema.extend({
+  studentId: uuidSchema.optional(),
+  sessionId: uuidSchema.optional(),
+  type: z.enum(STUDENT_DISCOUNT_TYPES).optional(),
+  isActive: z.enum(['true', 'false']).optional(),
+})
+export type StudentDiscountListQuery = z.infer<typeof studentDiscountListQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Instalment plans (requirements §5.4 / §19)
+// ---------------------------------------------------------------------------
+export const instalmentPlanCreateSchema = z.object({
+  count: z.coerce.number().int().min(1).max(24),
+  firstDueDate: dateStringSchema,
+  intervalDays: z.coerce.number().int().min(1).max(365),
+})
+export type InstalmentPlanCreate = z.infer<typeof instalmentPlanCreateSchema>

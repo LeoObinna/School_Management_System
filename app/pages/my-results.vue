@@ -340,6 +340,13 @@ const showEmptyState = computed(
         <VcsCard v-if="visibleReportCard" title="Report card">
           <template #actions>
             <VcsStatusBadge status="published" />
+            <VcsButton
+              size="sm"
+              variant="secondary"
+              :to="`/report-cards/${visibleReportCard.id}`"
+            >
+              View report card
+            </VcsButton>
           </template>
           <dl class="grid grid-cols-2 gap-3 text-body-sm sm:grid-cols-4">
             <div>

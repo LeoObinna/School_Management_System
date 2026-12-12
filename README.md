@@ -4408,3 +4408,278 @@ decommission (recoverable from git history).
 Each phase followed: `Inspect → Plan → Implement → Test → Review →
 Document → Commit`. The destructive Hyperdrive removal and PG schema
 deletion were authorized by the project owner on 2026-09-24.
+
+### Phase 20 — Security & document lifecycle  (2026-12-11 ✅)
+
+Implements the two largest requirements-document pillars that were still
+absent/partial: the **Security & Safety gate module** (§5.5 / §6.3 / §6.4 /
+§19) and the **document lifecycle** (§7). This phase **supersedes** the
+earlier product-boundary statement that only five roles exist — RBAC now
+seeds **eight** roles: `super_admin`, `admin`, `owner`, `accountant`,
+`security`, `teacher`, `student`, `parent`.
+
+**Security & Safety (new)**
+- Tables: `staff_gate_logs`, `pickup_authorizations`, `student_gate_logs`,
+  `visitor_logs`, `incident_reports`, `emergency_alerts`,
+  `emergency_headcounts` (migration `0006_security_safety.sql`).
+- Services: `server/services/security.ts` — staff attendance with a pure
+  lateness helper, student drop-off/pick-up that refuses release without an
+  approved in-window pick-up person (one-time authorisations auto-revoke),
+  visitor register, incident log, emergency alerts + teacher head-counts,
+  live campus presence and today's overview.
+- API under `/api/v1/security/*`: overview, campus, staff-gate,
+  student-gate, pickup-authorizations (list/create/update/review/photo),
+  visitors (list/check-in/checkout), incidents (list/report/update/photo),
+  emergency (list/trigger/resolve/headcount).
+- UI: `/security` console (gate, pick-up, visitors, incidents, emergency,
+  live on-campus tabs), `/security/report` for teachers, and
+  `/portal/parent/pickup` for parents to register pick-up persons.
+- Permissions: `security.view`, `security.gate.manage`,
+  `security.student_gate.manage`, `security.pickup.manage`,
+  `security.pickup.request`, `security.visitors.manage`,
+  `security.incidents.report`, `security.incidents.manage`,
+  `security.emergency.manage`, `security.emergency.respond`.
+- Role scoping: Security sees gate/safety only; Accountant is finance-only;
+  Owner is read-only oversight + approvals; parents see only their own
+  children; teachers see only incidents they reported and confirm
+  head-counts for their own classes.
+
+**Document lifecycle (§7 upgrade)**
+- `documents` gains `confidentiality_level` (public / internal / restricted
+  / confidential), `status` (draft → submitted → under_review → approved /
+  rejected → published → archived / expired), `version`,
+  `replaces_document_id`, approval trail (`approved_by_id`, `approved_at`,
+  `rejection_reason`) and `expires_at` (migration
+  `0007_document_workflow.sql`; existing rows default to internal/approved).
+- Services/API: submit, approve/publish (restricted/confidential require a
+  second person), reject with reason, archive, and upload-as-new-version
+  (previous file retained). Reader filter keeps legacy `visibility='admin'`
+  rows invisible to non-admins.
+- UI: `/documents` now shows status, confidentiality, version and provides
+  Submit / Approve / Publish / Reject / Archive / New-version actions.
+
+**Verification (2026-12-11)**
+- `npm run type-check` exit 0; `npm run test` **803/803** across 66 files;
+  `npm run build:worker` exit 0; both migrations applied cleanly to local
+  D1 and the new tables/columns verified via `sqlite_master`.
+- No production migration, commit or deploy was performed in this phase.
+
+### Phase 21 — Finance approvals (maker-checker)  (2026-12-11 ✅)
+
+Implements the finance control requirements that were still partial:
+**maker-checker on large refunds/adjustments** (§5.4 / §19.5) and
+**owner approval of fee-structure changes** (§5.1 / §6.5), using migration
+`0008_finance_approvals.sql`.
+
+**Fee-structure owner approval (§6.5)**
+- `fee_structures` gains `approval_status` (`draft` / `pending` /
+  `approved` / `rejected`), `approved_by_id`, `approved_at`,
+  `rejection_reason` and `submitted_at`. Existing rows are grandfathered as
+  `approved`.
+- Admin/accountant creates and edits (including fee-item add/update/delete)
+  now mark the structure `pending`; only users holding `fees.approve`
+  (Owner + Super Admin) can approve or reject. `ADMIN_EXCLUDE` keeps
+  `fees.approve` off the plain Admin role so the owner remains the checker.
+- Invoices can only be generated from `approved` structures; families only
+  see approved structures. Routes: `POST /fee-structures/{id}/approve` and
+  `POST /fee-structures/{id}/reject`.
+- UI `/finance/fees` shows the approval badge, rejection reason and
+  Approve/Reject actions, and tells the maker when a save was submitted for
+  owner approval.
+
+**Maker-checker refunds and invoice adjustments (§5.4 / §19.5)**
+- New `finance_approval_requests` table records type
+  (`payment_refund` / `invoice_adjustment`), amount, reason, requester,
+  decision, notes and `applied_at`.
+- Refunds and write-off adjustments at or below ₦50,000
+  (`DUAL_APPROVAL_THRESHOLD_KOBO`) apply immediately for finance staff.
+  Above the threshold a maker without `payments.approve` queues a pending
+  request (HTTP 202) instead of writing the refund; nothing changes until a
+  different user with `payments.approve` approves it. Self-approval is
+  refused, and approval re-validates the payment/invoice before applying.
+- API: `POST /payments/{id}/refund` (union result), `POST
+  /invoices/{id}/adjustments`, and `/finance/approval-requests`
+  (list/get/approve/reject).
+- UI `/finance/invoices` adds an **Adjust** action (write-off with reason)
+  and reports queued refunds/adjustments in the detail drawer.
+
+**Verification (2026-12-11)**
+- `npm run type-check` exit 0; `npm run test` **816/816** across 67 files
+  (new `finance-approvals.test.ts` covers the threshold boundary and
+  kobo-exact write-off math, and the RBAC catalog locks owner-only fee
+  approval); `npm run build` exit 0; migration
+  `0008_finance_approvals.sql` applied cleanly to local D1 (12 statements).
+- No production migration, commit or deploy was performed in this phase.
+
+### Phase 22 — Scholarships, sibling discounts, instalments & report-card hold  (2026-12-11 ✅)
+
+Implements the remaining fee-policy requirements that were still partial:
+**scholarships & discounts** (§5.4 / §16.1), **automatic sibling
+discounts**, **instalment plans** (§5.4 / §19), and the
+**hold-report-cards-for-unpaid-fees policy** (§19.5), using migration
+`0009_fee_discounts_instalments.sql`.
+
+**Scholarships & student discounts (§16.1)**
+- New `student_discounts` table: per-student, per-session grant with a
+  `type` (`scholarship` / `sibling` / `staff` / `other`), name, and either a
+  fixed `amount_kobo` or a percentage in `percent_basis_points` (never
+  both), plus `is_active`, reason and audit fields.
+- Active grants are resolved automatically at invoice generation and applied
+  to the invoice `discount`; each applied line is recorded in the new
+  `invoice_discount_applications` table for a full audit trail. The total
+  discount (manual + automatic) is hard-capped at the subtotal with
+  kobo-exact truncation of the final line.
+- API under `/finance/discounts` (list/create/update/delete) gated by the
+  new `fees.discounts.manage` permission (Owner, Admin, Accountant). UI:
+  new `/finance/discounts` page + Finance nav entry.
+
+**Automatic sibling discount (§16.1)**
+- New school setting `fees.sibling_discount_percent` (default 0 = off).
+- At invoice time the service counts other students who share a parent
+  (`student_parents`) **and** are actively enrolled in the same session.
+  When ≥1 sibling is found and the percent > 0, a `sibling` discount line
+  is added automatically. Setting it to 0 disables the behaviour entirely.
+
+**Instalment plans (§5.4 / §19)**
+- New `invoice_instalments` table splits an invoice total into dated
+  collection lines (unique per invoice+sequence). `splitInstalments` divides
+  evenly and puts the rounding remainder on the last instalment so the rows
+  sum exactly to the total.
+- `POST /invoices/{id}/instalments` (permission `invoices.instalments.manage`)
+  generates a plan from `count`, `first_due_date` and `interval_days`.
+  Re-planning is refused once payments exist; plans can't be set on paid/void
+  or zero-total invoices.
+- Payment verification and refunds call `reconcileInvoiceInstalments`, which
+  re-allocates the invoice's verified payments oldest-first (by due date,
+  then sequence), keeping each instalment's `amount_paid` and status
+  (`pending` / `partial` / `paid`) correct. UI: the invoice detail drawer in
+  `/finance/invoices` shows the schedule and a "Create instalment plan"
+  action.
+
+**Report-card hold policy (§19.5)**
+- New school setting `report_cards.hold_for_unpaid` (default **off**). It is
+  a school-wide rule, not per-card coercion.
+- When on, a non-staff viewer whose student has any outstanding balance for
+  that session sees the report card listed (so the family knows it exists)
+  but with grades redacted (`heldForUnpaid: true`), and the PDF route
+  returns 403. Admin/teachers are never blocked, so teaching workflows are
+  unaffected. New setting fields live alongside the other finance/academic
+  policies in `/settings`.
+
+**Pure helpers (testable, DB-free)** — `shared/utils/fee-policies.ts`
+centralises the kobo-exact arithmetic: `percentBasisOfKobo`,
+`computeDiscountBreakdown` (grants + sibling, capped), `splitInstalments`,
+`allocatePaymentToInstalments`, `instalmentIsOverdue`, and
+`shouldHoldReportCard`. New `fee-policies.test.ts` covers every branch.
+
+**Verification (2026-12-11)**
+- `npm run type-check` exit 0; `npm run test` **836/836** across 68 files
+  (20 new tests in `fee-policies.test.ts`); `npm run build` exit 0;
+  migration `0009_fee_discounts_instalments.sql` applied cleanly to local
+  D1 (8 statements).
+- No production migration, commit or deploy was performed in this phase.
+
+### Phase 23 — Report cards, parent children & student profiles  (2026-12-12 ✅)
+
+Implements versioned report-card generation and preview, linked-child parent
+profiles, and student self-service profiles while preserving the Phase 22
+report-card hold policy.
+
+**Versioned report cards**
+- Migration `0010_report_card_versions.sql` adds `version`, `supersedes_id`
+  and `archived_at`; existing cards become version 1. Generating updates the
+  current unpublished card in place, or creates the next correction draft when
+  the latest card is published/archived. Only the latest version can publish;
+  the same atomic D1 batch archives every earlier version.
+- New `GET /report-cards/{id}` returns the full subject breakdown. Staff can
+  inspect version history; students and parents can only fetch their own or
+  linked child's current published, unarchived version. The same checks protect
+  the PDF route, and parent cumulative averages exclude archived versions.
+- Held family cards now redact total, average, overall grade and subject
+  results consistently; PDF access remains blocked until fees are cleared.
+  Admin/teachers remain unrestricted.
+
+**Generation, preview and PDF**
+- `/exams` now provides a student picker, active-enrollment-derived class and
+  section, term selection, attendance/teacher/principal remarks, printable
+  preview and full version history. Card publishing uses the dedicated
+  `report_cards.publish` permission rather than result-publication permission.
+- New standalone `/report-cards/{id}` page securely previews a card, shows its
+  version/status or held-fees state, supports browser printing and PDF download,
+  and includes class-teacher/principal signature placeholders. Parent report
+  cards and student results link directly to this view; generated PDFs also
+  carry version/status and signature placeholders.
+
+**Student profiles and parent children**
+- Shared profile payload combines the student record, guardians and enrollment
+  history. Staff/parent access uses scoped `GET /students/{id}/profile`;
+  students use `GET /students/me/profile`, with all ownership checks enforced
+  server-side.
+- New staff `/students/{id}`, parent `/portal/parent/children` (index and child
+  detail), and student `/portal/student/profile` screens use the shared VCS
+  `StudentProfile` component. Portal navigation and dashboard/list links expose
+  the new screens, and each linked child has a direct report-cards link.
+
+**Verification (2026-12-12)**
+- `npm run type-check` exit 0; `npm run test` **848/848** across 69 files
+  (12 new report-card access/version-policy tests); `npm run build` exit 0;
+  migration `0010_report_card_versions.sql` applied cleanly to local D1
+  (6 statements).
+- No production migration, commit or deploy was performed in this phase.
+
+**Post-phase audit hardening (2026-12-12)**
+- Closed a report-card read gap: `report_cards.view` previously let any teacher
+  list, preview and download every student's cards, including drafts and
+  archived versions. Teachers are now restricted to cards whose class they are
+  assigned to teach in that session, matching the existing exam/result scoping;
+  admins keep school-wide access and families keep own/children +
+  current-published-only access. The rule is a pure predicate
+  (`canTeacherReadReportCardRow`) covered by tests.
+- The shared `StudentProfile` now shows the current class/section derived from
+  the active enrollment, instead of only enrollment history.
+- The parent child-detail page links directly to that child's report cards.
+
+### Phase 24 — Attendance alerts, SMS tracking & payment ledger  (2026-12-12 ✅)
+
+Completes the configurable parent-attendance notification requirement and adds
+visible SMS controls/delivery status plus a dedicated reconciliation workspace,
+without changing the existing attendance, fee-policy or report-card workflows.
+
+**Student attendance alerts**
+- New school setting `attendance.parent_notifications` (default **off**) is
+  managed from `/settings`. Submitting a register enqueues the new
+  `attendance.submitted` queue event; the dispatcher selects only `absent` and
+  `late` records and only active, linked parent accounts.
+- Each parent/student/register alert is idempotent. Parents receive an in-app
+  attendance alert and, when they have a phone number and `urgent_sms` enabled,
+  a single-segment Termii SMS. Existing daily marking, approval, student
+  history, class percentages and role scoping remain unchanged.
+
+**SMS preferences and delivery visibility**
+- `/notifications` now exposes the existing per-user email and urgent-SMS
+  preferences and displays email/SMS delivery status only for notifications
+  belonging to the authenticated user. Delivery addresses and error details
+  remain scoped through those notification IDs.
+- Verified payments now emit `payment.verified` for manual verification and
+  record-and-verify flows as well as Paystack. The new payment-receipt SMS is
+  independent of the email preference and uses the parent's urgent-SMS
+  preference; the existing notification, email and receipt flows are preserved.
+
+**Fee payment tracking**
+- `GET /api/v1/payments` now supports reference/student/invoice search, paid-date
+  filtering, real pagination metadata and filter-wide pending/verified/refunded
+  summaries. Parent/student restrictions still expose only their own verified
+  or refunded payments; staff retain the existing payment permissions.
+- New `/finance/payments` VCS screen provides session/status/method/date/search
+  filters, kobo-exact totals, pagination, pending-payment verification and
+  receipt downloads, with a Finance navigation entry. Manual recording,
+  refunds, instalments and maker-checker policies remain in their existing
+  workflows.
+
+**Verification (2026-12-12)**
+- `npm run type-check` exit 0; `npm run test` **856/856** across 69 files
+  (8 new attendance/payment SMS and payment-query tests); `npm run build`
+  exit 0; `git diff --check` exit 0.
+- No new D1 migration was required: the attendance policy uses `school_settings`
+  and delivery tracking uses the existing `notification_deliveries` table.
+- No production migration, commit or deploy was performed in this phase.

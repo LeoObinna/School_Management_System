@@ -45,3 +45,27 @@ export function resultPublishedSms(
     `${shortName(schoolName)}: ${termName} results for ${studentName} are now published. View on the portal.`,
   )
 }
+
+/** Absence/late alert after a teacher submits the daily register. */
+export function attendanceAlertSms(
+  schoolName: string,
+  studentName: string,
+  status: 'absent' | 'late',
+  date: string,
+): string {
+  return truncateSms(
+    `${shortName(schoolName)} attendance: ${studentName} was marked ${status} on ${date}. See the portal for details.`,
+  )
+}
+
+/** Verified-payment receipt notice. */
+export function paymentReceiptSms(
+  schoolName: string,
+  studentName: string,
+  amount: string,
+  receiptNumber: string,
+): string {
+  return truncateSms(
+    `${shortName(schoolName)} payment confirmed: ${amount} for ${studentName}. Receipt ${receiptNumber}.`,
+  )
+}

@@ -21,6 +21,7 @@ import {
   integer,
   uniqueIndex,
   index,
+  type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core'
 import { students, teachers } from './people'
 import {
@@ -345,6 +346,12 @@ export const reportCards = sqliteTable(
     sectionId: text('section_id').references(() => sections.id, {
       onDelete: 'set null',
     }),
+    version: integer('version').default(1).notNull(),
+    supersedesId: text('supersedes_id').references(
+      (): AnySQLiteColumn => reportCards.id,
+      { onDelete: 'set null' },
+    ),
+    archivedAt: text('archived_at'),
     // Total/average ×100 (e.g. 850.5 → 85050).
     totalScore: integer('total_score'),
     averageScore: integer('average_score'),
@@ -366,10 +373,11 @@ export const reportCards = sqliteTable(
       .notNull(),
   },
   (t) => ({
-    uniqueReportCard: uniqueIndex('report_cards_unique_idx').on(
+    historyIdx: index('report_cards_history_idx').on(
       t.studentId,
       t.sessionId,
       t.termId,
+      t.version,
     ),
     studentIdx: index('report_cards_student_idx').on(t.studentId),
   }),

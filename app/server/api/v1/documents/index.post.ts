@@ -26,6 +26,13 @@ export default defineEventHandler(async (event) => {
   const description = formString(form, 'description') ?? null
   const category = formString(form, 'category') ?? null
   const visibility = (formString(form, 'visibility') as 'staff' | 'admin') || 'staff'
+  const confidentialityLevel =
+    (formString(form, 'confidentialityLevel') as
+      | 'public'
+      | 'internal'
+      | 'restricted'
+      | 'confidential') || 'internal'
+  const expiresAt = formString(form, 'expiresAt') || null
   const ownerType = (formString(form, 'ownerType') as 'school' | 'staff') || 'school'
   const ownerId = formString(form, 'ownerId') || null
 
@@ -41,6 +48,8 @@ export default defineEventHandler(async (event) => {
     description,
     category,
     visibility,
+    confidentialityLevel,
+    expiresAt,
     ownerType,
     ownerId,
     objectKey,

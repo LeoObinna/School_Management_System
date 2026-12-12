@@ -38,6 +38,26 @@ export function requirePermission(
   return auth
 }
 
+/**
+ * Requires the authenticated user to hold at least one of `permissions`.
+ * Used where a surface is shared by two roles (e.g. a parent managing
+ * pick-up persons OR a security officer verifying them).
+ */
+export function requireAnyPermission(
+  event: H3Event,
+  permissions: string[],
+): AuthContext {
+  const auth = requireUser(event)
+  if (!permissions.some((permission) => hasPermission(auth, permission))) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Forbidden',
+      message: 'You do not have permission to perform this action.',
+    })
+  }
+  return auth
+}
+
 /** Requires the authenticated user to have one of the given roles. */
 export function requireRole(event: H3Event, ...roles: string[]): AuthContext {
   const auth = requireUser(event)

@@ -12,7 +12,8 @@
  *  - exam_results.view (all) reads results; students/parents only see
  *    rows whose result_publication is `published`.
  *  - report_cards.generate/publish (admin); report_cards.view (all,
- *    restricted to own/children + published for students/parents).
+ *    restricted to taught classes for teachers, and to own/children +
+ *    published for students/parents).
  *
  * Result workflow: draft -> submitted -> approved -> published.
  * Scores are locked once the publication leaves `draft`.
@@ -24,6 +25,7 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
   or,
   sql,
   type SQL,
@@ -107,6 +109,13 @@ import {
   type SmsDb,
 } from '../utils/pagination'
 import { toJsonModel } from '../utils/serialize'
+import { shouldHoldReportCard } from '../../shared/utils/fee-policies'
+import {
+  canFamilyReadReportCardVersion,
+  canTeacherReadReportCardRow,
+  shouldUpdateUnpublishedReportCard,
+} from '../../shared/utils/report-card-policies'
+import type { H3Event } from 'h3'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -1940,9 +1949,40 @@ export async function getStudentResults(
 // Report cards
 // ---------------------------------------------------------------------------
 
+/**
+ * Decides whether a report card is withheld from a non-staff viewer under
+ * the "hold report cards for unpaid fees" policy (requirements §19.5).
+ * Staff (admin/teacher) are never blocked. When enabled, the card is held
+ * once the student has any outstanding balance for that session.
+ */
+async function resolveReportCardHold(
+  client: SmsDb,
+  event: H3Event | null | undefined,
+  actor: Actor,
+  card: { studentId: string; sessionId: string },
+): Promise<boolean> {
+  if (actor.isAdmin || actor.teacherId) return false
+  const { getSchoolSettings } = await import('./school-settings')
+  const settings = event ? await getSchoolSettings(event) : null
+  if (!settings?.holdReportCardsForUnpaid) return false
+  const { studentSessionOutstandingKobo } = await import('./finance')
+  const outstanding = await studentSessionOutstandingKobo(
+    client,
+    card.studentId,
+    card.sessionId,
+  )
+  return shouldHoldReportCard({
+    enabled: true,
+    isStaff: false,
+    outstandingKobo: outstanding,
+    minBalanceKobo: 0,
+  })
+}
+
 export async function listReportCards(
   query: ReportCardListQuery,
   actor: Actor,
+  event?: H3Event | null,
 ): Promise<{ data: ReportCardDetail[] }> {
   const client = await db()
   const where: SQL[] = []
@@ -1950,9 +1990,19 @@ export async function listReportCards(
   if (query.sessionId) where.push(eq(reportCards.sessionId, query.sessionId))
   if (query.termId) where.push(eq(reportCards.termId, query.termId))
   if (query.status) where.push(eq(reportCards.status, query.status))
-  // Students see only their own; parents only their children's. Non-staff
-  // never see non-published cards. Parents must own the queried studentId.
-  if (!actor.isAdmin && !actor.teacherId) {
+  // Teachers see only cards for classes they teach (README §7), matching
+  // the exam/result scoping in this service. Students see only their own;
+  // parents only their children's. Non-staff never see non-published cards.
+  // Parents must own the queried studentId.
+  if (!actor.isAdmin && actor.teacherId) {
+    const classIds = await teacherTaughtClassIds(
+      client,
+      actor.teacherId,
+      query.sessionId,
+    )
+    if (classIds.length === 0) return { data: [] }
+    where.push(inArray(reportCards.classId, classIds))
+  } else if (!actor.isAdmin) {
     if (actor.studentId) {
       where.push(eq(reportCards.studentId, actor.studentId))
     } else {
@@ -1971,9 +2021,12 @@ export async function listReportCards(
         where.push(sql`false`)
       }
     }
-    if (!query.status) {
-      where.push(eq(reportCards.status, 'published'))
-    }
+    // Family visibility is authoritative even when a caller requests a
+    // different status: archived and unpublished versions never leak.
+    where.push(
+      eq(reportCards.status, 'published'),
+      isNull(reportCards.archivedAt),
+    )
   }
   const rows = await client
     .select({
@@ -1994,25 +2047,34 @@ export async function listReportCards(
     .innerJoin(terms, eq(reportCards.termId, terms.id))
     .where(where.length ? and(...where) : undefined)
     .orderBy(desc(reportCards.updatedAt))
-  return {
-    data: rows.map((r) => ({
-      ...toJsonModel<ReportCardDetail>(r.card),
-      totalScore: fromScore100(r.card.totalScore),
-      averageScore: fromScore100(r.card.averageScore),
-      studentName: r.studentName,
-      admissionNumber: r.admissionNumber,
-      className: r.className,
-      sectionName: r.sectionName,
-      sessionName: r.sessionName,
-      termName: r.termName,
-      subjectResults: [],
-    })),
-  }
+  const data = await Promise.all(
+    rows.map(async (r) => {
+      const held = await resolveReportCardHold(client, event, actor, r.card)
+      return {
+        ...toJsonModel<ReportCardDetail>(r.card),
+        // Held cards are listed (so the family sees one exists) but the
+        // grades are redacted until the outstanding balance is cleared.
+        totalScore: held ? null : fromScore100(r.card.totalScore),
+        averageScore: held ? null : fromScore100(r.card.averageScore),
+        overallGrade: held ? null : r.card.overallGrade,
+        studentName: r.studentName,
+        admissionNumber: r.admissionNumber,
+        className: r.className,
+        sectionName: r.sectionName,
+        sessionName: r.sessionName,
+        termName: r.termName,
+        subjectResults: [],
+        heldForUnpaid: held,
+      }
+    }),
+  )
+  return { data }
 }
 
 export async function getReportCard(
   id: string,
   actor: Actor,
+  event?: H3Event | null,
 ): Promise<ReportCardDetail> {
   const client = await db()
   const [row] = await client
@@ -2037,29 +2099,51 @@ export async function getReportCard(
   if (!row) {
     throw smsNotFound('Report card not found.')
   }
-  // Students/parents: only published + own/children.
-  if (!actor.isAdmin && !actor.teacherId) {
-    if (
-      row.card.status !== 'published' ||
-      (actor.studentId && row.card.studentId !== actor.studentId)
-    ) {
-      // Maybe a parent — verify link.
-      const owns = await parentOwnsStudent(client, actor.userId, row.card.studentId)
-      if (!owns) {
-        throw smsForbidden()
-      }
+  // Teachers are scoped to the classes they teach; admins retain school-wide
+  // read access. The PDF route reuses this check.
+  if (!actor.isAdmin && actor.teacherId) {
+    const classIds = await teacherTaughtClassIds(
+      client,
+      actor.teacherId,
+      row.card.sessionId,
+    )
+    if (!canTeacherReadReportCardRow(classIds, row.card)) {
+      throw smsForbidden('You do not teach this report card’s class.')
     }
   }
-  const agg = await aggregateStudentResults(
-    client,
-    row.card.studentId,
-    row.card.sessionId,
-    row.card.termId,
-  )
+  // Students/parents: only the current published version of their own or
+  // their linked child's card. Checking ownership independently of status
+  // prevents a parent from fetching an arbitrary published card by id.
+  if (!actor.isAdmin && !actor.teacherId) {
+    const isSelf = actor.studentId === row.card.studentId
+    const owns = isSelf || await parentOwnsStudent(
+      client,
+      actor.userId,
+      row.card.studentId,
+    )
+    if (!owns) {
+      throw smsForbidden()
+    }
+    if (!canFamilyReadReportCardVersion(row.card, owns)) {
+      throw smsForbidden('This report card version is not available.')
+    }
+  }
+  const held = await resolveReportCardHold(client, event, actor, row.card)
+  // Held cards: redact grades and subject breakdown; the PDF route also
+  // refuses to stream the file while held.
+  const agg = held
+    ? { subjects: [] as SubjectResult[] }
+    : await aggregateStudentResults(
+        client,
+        row.card.studentId,
+        row.card.sessionId,
+        row.card.termId,
+      )
   return {
     ...toJsonModel<ReportCardDetail>(row.card),
-    totalScore: fromScore100(row.card.totalScore),
-    averageScore: fromScore100(row.card.averageScore),
+    totalScore: held ? null : fromScore100(row.card.totalScore),
+    averageScore: held ? null : fromScore100(row.card.averageScore),
+    overallGrade: held ? null : row.card.overallGrade,
     studentName: row.studentName,
     admissionNumber: row.admissionNumber,
     className: row.className,
@@ -2067,6 +2151,7 @@ export async function getReportCard(
     sessionName: row.sessionName,
     termName: row.termName,
     subjectResults: agg.subjects,
+    heldForUnpaid: held,
   }
 }
 
@@ -2108,42 +2193,70 @@ export async function generateReportCard(
   const overallPct =
     agg.maxScore > 0 ? (agg.totalScore / agg.maxScore) * 100 : 0
   const overallGrade = computeGrade(overallPct, scaleItems)
+  const [latest] = await client
+    .select({
+      id: reportCards.id,
+      version: reportCards.version,
+      status: reportCards.status,
+      archivedAt: reportCards.archivedAt,
+    })
+    .from(reportCards)
+    .where(
+      and(
+        eq(reportCards.studentId, input.studentId),
+        eq(reportCards.sessionId, input.sessionId),
+        eq(reportCards.termId, input.termId),
+      ),
+    )
+    .orderBy(desc(reportCards.version))
+    .limit(1)
+
   try {
-    const [row] = await client
-      .insert(reportCards)
-      .values({
-        studentId: input.studentId,
-        sessionId: input.sessionId,
-        termId: input.termId,
-        classId: input.classId,
-        sectionId: input.sectionId ?? null,
-        totalScore: Math.round(agg.totalScore),
-        averageScore: Math.round(overallPct * 100),
-        overallGrade,
-        attendanceSummary: input.attendanceSummary ?? null,
-        teacherRemark: input.teacherRemark ?? null,
-        principalRemark: input.principalRemark ?? null,
-        status: 'draft',
-        generatedById: actor.userId,
-      })
-      .onConflictDoUpdate({
-        target: [
-          reportCards.studentId,
-          reportCards.sessionId,
-          reportCards.termId,
-        ],
-        set: {
-          totalScore: sql`excluded.total_score`,
-          averageScore: sql`excluded.average_score`,
-          overallGrade: sql`excluded.overall_grade`,
-          attendanceSummary: sql`excluded.attendance_summary`,
-          teacherRemark: sql`excluded.teacher_remark`,
-          principalRemark: sql`excluded.principal_remark`,
-          generatedById: sql`excluded.generated_by_id`,
+    let row: { id: string } | undefined
+    if (latest && shouldUpdateUnpublishedReportCard(latest)) {
+      // Re-generating an unpublished card updates that draft in place.
+      ;[row] = await client
+        .update(reportCards)
+        .set({
+          classId: input.classId,
+          sectionId: input.sectionId ?? null,
+          totalScore: Math.round(agg.totalScore),
+          averageScore: Math.round(overallPct * 100),
+          overallGrade,
+          attendanceSummary: input.attendanceSummary ?? null,
+          teacherRemark: input.teacherRemark ?? null,
+          principalRemark: input.principalRemark ?? null,
+          status: 'draft',
+          generatedById: actor.userId,
+          publishedAt: null,
           updatedAt: new Date().toISOString(),
-        },
-      })
-      .returning({ id: reportCards.id })
+        })
+        .where(eq(reportCards.id, latest.id))
+        .returning({ id: reportCards.id })
+    } else {
+      // A correction to a published card is a new draft. The currently
+      // published version remains family-visible until this one publishes.
+      ;[row] = await client
+        .insert(reportCards)
+        .values({
+          studentId: input.studentId,
+          sessionId: input.sessionId,
+          termId: input.termId,
+          classId: input.classId,
+          sectionId: input.sectionId ?? null,
+          version: (latest?.version ?? 0) + 1,
+          supersedesId: latest?.id ?? null,
+          totalScore: Math.round(agg.totalScore),
+          averageScore: Math.round(overallPct * 100),
+          overallGrade,
+          attendanceSummary: input.attendanceSummary ?? null,
+          teacherRemark: input.teacherRemark ?? null,
+          principalRemark: input.principalRemark ?? null,
+          status: 'draft',
+          generatedById: actor.userId,
+        })
+        .returning({ id: reportCards.id })
+    }
     if (!row) {
       throw smsConflict('Report card could not be saved.')
     }
@@ -2161,18 +2274,64 @@ export async function publishReportCard(
   actor: Actor,
 ): Promise<ReportCardDetail> {
   const client = await db()
-  const [row] = await client
-    .update(reportCards)
-    .set({
-      status: 'published',
-      publishedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+  const [target] = await client
+    .select({
+      id: reportCards.id,
+      studentId: reportCards.studentId,
+      sessionId: reportCards.sessionId,
+      termId: reportCards.termId,
+      archivedAt: reportCards.archivedAt,
     })
+    .from(reportCards)
     .where(eq(reportCards.id, id))
-    .returning()
-  if (!row) {
+    .limit(1)
+  if (!target) {
     throw smsNotFound('Report card not found.')
   }
+  if (target.archivedAt) {
+    throw smsConflict('An archived report card version cannot be published.')
+  }
+  const [latest] = await client
+    .select({ id: reportCards.id, archivedAt: reportCards.archivedAt })
+    .from(reportCards)
+    .where(
+      and(
+        eq(reportCards.studentId, target.studentId),
+        eq(reportCards.sessionId, target.sessionId),
+        eq(reportCards.termId, target.termId),
+      ),
+    )
+    .orderBy(desc(reportCards.version))
+    .limit(1)
+  if (latest?.id !== id || latest.archivedAt) {
+    throw smsConflict('Only the latest report card version can be published.')
+  }
+
+  const now = new Date().toISOString()
+  // D1 batches are atomic: older versions become inaccessible to families
+  // in the same operation that publishes the replacement.
+  await runBatch(client, [
+    client
+      .update(reportCards)
+      .set({ archivedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(reportCards.studentId, target.studentId),
+          eq(reportCards.sessionId, target.sessionId),
+          eq(reportCards.termId, target.termId),
+          ne(reportCards.id, id),
+          isNull(reportCards.archivedAt),
+        ),
+      ),
+    client
+      .update(reportCards)
+      .set({
+        status: 'published',
+        publishedAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(reportCards.id, id), isNull(reportCards.archivedAt))),
+  ])
   return getReportCard(id, actor)
 }
 

@@ -26,5 +26,5 @@ export default defineEventHandler(async (event) => {
   )
   const actor = await getActor(auth, 'report_cards.view')
   // Restrict the list to the path student id.
-  return listReportCards({ ...query, studentId: id }, actor)
+  return listReportCards({ ...query, studentId: id }, actor, event)
 })

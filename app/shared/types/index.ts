@@ -127,6 +127,9 @@ export interface Permission {
 export type RoleSlug =
   | 'super_admin'
   | 'admin'
+  | 'owner'
+  | 'accountant'
+  | 'security'
   | 'teacher'
   | 'student'
   | 'parent'
@@ -383,6 +386,13 @@ export interface StudentParentDetail extends StudentParent {
 // Parent's children listing (parent id + link joined with student).
 export interface ParentChildDetail extends StudentParent {
   student: Student
+}
+
+/** Shared staff, parent and self-service student profile payload. */
+export interface StudentProfileDetail {
+  student: Student
+  enrollments: StudentEnrollmentDetail[]
+  guardians: StudentParentDetail[]
 }
 
 // ---------------------------------------------------------------------------
@@ -728,6 +738,20 @@ export interface LearningResourceListItem extends LearningResource {
 
 export type DocumentVisibility = 'staff' | 'admin'
 export type DocumentOwnerType = 'school' | 'staff'
+export type DocumentConfidentiality =
+  | 'public'
+  | 'internal'
+  | 'restricted'
+  | 'confidential'
+export type DocumentStatus =
+  | 'draft'
+  | 'submitted'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'published'
+  | 'archived'
+  | 'expired'
 
 export interface Document {
   id: string
@@ -741,6 +765,15 @@ export interface Document {
   description: string | null
   category: string | null
   visibility: DocumentVisibility
+  confidentialityLevel: DocumentConfidentiality
+  status: DocumentStatus
+  version: number
+  replacesDocumentId: string | null
+  approvedById: string | null
+  approvedAt: string | null
+  rejectionReason: string | null
+  expiresAt: string | null
+  submittedAt: string | null
   createdById: string | null
   createdAt: string
   updatedAt: string
@@ -748,6 +781,7 @@ export interface Document {
 
 export interface DocumentListItem extends Document {
   createdByName: string | null
+  approvedByName?: string | null
 }
 
 export interface DocumentAccess {
@@ -942,6 +976,9 @@ export interface ReportCard {
   termId: string
   classId: string
   sectionId: string | null
+  version: number
+  supersedesId: string | null
+  archivedAt: string | null
   totalScore: string | null
   averageScore: string | null
   overallGrade: string | null
@@ -964,6 +1001,13 @@ export interface ReportCardDetail extends ReportCard {
   sessionName: string
   termName: string | null
   subjectResults: SubjectResult[]
+  /**
+   * True when the school's "hold report cards for unpaid fees" policy is
+   * on and the student has an outstanding balance for this session. The
+   * card is still listed (so the family sees it exists) but grades and
+   * the PDF are withheld until the balance is cleared.
+   */
+  heldForUnpaid: boolean
 }
 
 // One subject's aggregated result for a student.
@@ -1052,6 +1096,12 @@ export interface FeeItem {
   createdAt: string
 }
 
+export type FeeStructureApprovalStatus =
+  | 'draft'
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+
 export interface FeeStructure {
   id: string
   sessionId: string
@@ -1059,6 +1109,12 @@ export interface FeeStructure {
   name: string
   description: string | null
   isActive: boolean
+  /** Owner sign-off state (requirements §6.5). */
+  approvalStatus: FeeStructureApprovalStatus
+  approvedById: string | null
+  approvedAt: string | null
+  rejectionReason: string | null
+  submittedAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1167,6 +1223,16 @@ export interface PaymentDetail extends PaymentListItem {
   receipt: PaymentReceipt | null
 }
 
+export interface PaymentTrackingSummary {
+  pendingCount: number
+  verifiedAmount: number
+  refundedAmount: number
+}
+
+export type PaymentListResult = Paginated<PaymentListItem> & {
+  summary: PaymentTrackingSummary
+}
+
 // --- Paystack online checkout (Phase 15) -----------------------------------
 export interface PaystackConfigStatus {
   /** False when no PAYSTACK_SECRET_KEY is configured — UI hides checkout. */
@@ -1228,6 +1294,95 @@ export interface FinanceSummary {
     count: number
     total: number
   }[]
+}
+
+// --- Maker-checker approvals (requirements §5.4 / §19.5) --------------------
+
+export type FinanceApprovalType = 'payment_refund' | 'invoice_adjustment'
+
+export type FinanceApprovalStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+
+export interface FinanceApprovalRequest {
+  id: string
+  type: FinanceApprovalType
+  status: FinanceApprovalStatus
+  paymentId: string | null
+  invoiceId: string | null
+  /** Refund value / adjustment write-off in kobo. */
+  amount: number
+  reason: string
+  requestedById: string | null
+  requestedAt: string
+  decidedById: string | null
+  decidedAt: string | null
+  decisionNotes: string | null
+  appliedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** POST /payments/{id}/refund — applied now or queued for a second person. */
+export type PaymentRefundResult =
+  | { requiresApproval: false; payment: PaymentDetail }
+  | { requiresApproval: true; request: FinanceApprovalRequest }
+
+/** POST /invoices/{id}/adjustments — applied now or queued for a second person. */
+export type InvoiceAdjustmentResult =
+  | { requiresApproval: false; invoice: InvoiceDetail }
+  | { requiresApproval: true; request: FinanceApprovalRequest }
+
+// --- Scholarships & discounts (§5.4 / §16.1) --------------------------------
+
+export type StudentDiscountType = 'scholarship' | 'sibling' | 'staff' | 'other'
+
+export interface StudentDiscount {
+  id: string
+  studentId: string
+  sessionId: string
+  type: StudentDiscountType
+  name: string
+  /** Fixed amount in kobo; null when the discount is percentage-based. */
+  amountKobo: number | null
+  /** Percentage in basis points (10000 = 100%); null when amount-based. */
+  percentBasisPoints: number | null
+  isActive: boolean
+  reason: string | null
+  approvedById: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StudentDiscountWithStudent extends StudentDiscount {
+  studentName: string
+  admissionNumber: string | null
+  sessionName: string
+}
+
+// --- Instalment plans (§5.4 / §19) ------------------------------------------
+
+export type InstalmentStatus = 'pending' | 'partial' | 'paid'
+
+export interface InvoiceInstalment {
+  id: string
+  invoiceId: string
+  sequence: number
+  amountKobo: number
+  dueDate: string
+  amountPaid: number
+  status: InstalmentStatus
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InstalmentPlanSummary {
+  invoiceId: string
+  totalKobo: number
+  instalments: InvoiceInstalment[]
 }
 
 // ---------------------------------------------------------------------------
@@ -1448,6 +1603,23 @@ export interface Notification {
   status: NotificationStatus
   readAt: string | null
   createdAt: string
+}
+
+export interface NotificationDelivery {
+  id: string
+  notificationId: string | null
+  channel: 'email' | 'sms'
+  recipientAddress: string
+  provider: 'resend' | 'termii'
+  providerMessageId: string | null
+  status: 'pending' | 'sent' | 'failed'
+  sentAt: string | null
+  errorMessage: string | null
+  createdAt: string
+}
+
+export interface NotificationListItem extends Notification {
+  deliveries: NotificationDelivery[]
 }
 
 export interface Message {
@@ -1705,6 +1877,12 @@ export interface SchoolSettings extends SchoolPublicSettings {
   accountName: string | null
   accountNumber: string | null
   academicYearStartMonth: number | null
+  // Finance policies (requirements §5.4 / §19.5)
+  siblingDiscountPercent: number
+  defaultInstalmentCount: number
+  instalmentIntervalDays: number
+  holdReportCardsForUnpaid: boolean
+  attendanceParentNotifications: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -2107,5 +2285,223 @@ export interface ParentOverview {
   session: { id: string; name: string } | null
   term: { id: string; name: string } | null
   children: ParentChildOverview[]
+}
+
+// ---------------------------------------------------------------------------
+// Security & safety (requirements §5.5 / §6.3 / §6.4 / §19)
+// ---------------------------------------------------------------------------
+
+export type GateDirection = 'in' | 'out'
+export type GateMethod = 'scan' | 'manual'
+export type StaffGatePersonType = 'teacher' | 'staff'
+export type PickupAuthorizationStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'revoked'
+export type VisitorStatus = 'on_site' | 'departed'
+export type IncidentSeverity = 'low' | 'medium' | 'high' | 'critical'
+export type IncidentStatus = 'open' | 'investigating' | 'resolved'
+export type EmergencyType = 'fire' | 'lockdown' | 'medical' | 'other'
+export type EmergencyStatus = 'active' | 'resolved'
+
+export interface StaffGateLog {
+  id: string
+  personType: StaffGatePersonType
+  teacherId: string | null
+  staffProfileId: string | null
+  direction: GateDirection
+  method: GateMethod
+  occurredAt: string
+  recordedById: string | null
+  notes: string | null
+  createdAt: string
+}
+
+export interface StaffGateLogListItem extends StaffGateLog {
+  personName: string
+  staffNumber: string | null
+  recordedByName: string | null
+}
+
+export interface StudentGateLog {
+  id: string
+  studentId: string
+  direction: GateDirection
+  method: GateMethod
+  occurredAt: string
+  recordedById: string | null
+  pickupAuthorizationId: string | null
+  notes: string | null
+  createdAt: string
+}
+
+export interface StudentGateLogListItem extends StudentGateLog {
+  studentName: string
+  admissionNumber: string
+  className: string | null
+  recordedByName: string | null
+  pickupPersonName: string | null
+}
+
+export interface PickupAuthorization {
+  id: string
+  studentId: string
+  name: string
+  relationship: string
+  phone: string | null
+  photoObjectKey: string | null
+  idDocumentObjectKey: string | null
+  status: PickupAuthorizationStatus
+  isOneTime: boolean
+  accessCode: string | null
+  validFrom: string | null
+  validUntil: string | null
+  createdById: string | null
+  verifiedById: string | null
+  verifiedAt: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PickupAuthorizationItem extends PickupAuthorization {
+  studentName: string
+  admissionNumber: string
+  createdByName: string | null
+  verifiedByName: string | null
+}
+
+export interface VisitorLog {
+  id: string
+  visitorName: string
+  phone: string | null
+  organization: string | null
+  purpose: string
+  hostName: string | null
+  badgeNumber: string | null
+  photoObjectKey: string | null
+  status: VisitorStatus
+  checkInAt: string
+  checkOutAt: string | null
+  recordedById: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VisitorLogItem extends VisitorLog {
+  recordedByName: string | null
+}
+
+export interface IncidentReport {
+  id: string
+  title: string
+  description: string
+  severity: IncidentSeverity
+  status: IncidentStatus
+  occurredAt: string
+  location: string | null
+  studentId: string | null
+  staffProfileId: string | null
+  photoObjectKey: string | null
+  reportedById: string | null
+  escalated: boolean
+  resolutionNotes: string | null
+  resolvedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface IncidentReportItem extends IncidentReport {
+  studentName: string | null
+  reportedByName: string | null
+}
+
+export interface EmergencyHeadcount {
+  id: string
+  emergencyAlertId: string
+  classId: string
+  teacherId: string | null
+  expectedCount: number
+  presentCount: number
+  notes: string | null
+  confirmedAt: string
+  className?: string
+}
+
+export interface EmergencyAlert {
+  id: string
+  type: EmergencyType
+  message: string
+  status: EmergencyStatus
+  startedById: string | null
+  startedAt: string
+  resolvedById: string | null
+  resolvedAt: string | null
+  createdAt: string
+}
+
+export interface EmergencyAlertItem extends EmergencyAlert {
+  startedByName: string | null
+  resolvedByName: string | null
+  headcounts: EmergencyHeadcount[]
+}
+
+/** One person currently on campus (live emergency list). */
+export interface CampusPresencePerson {
+  id: string
+  name: string
+  detail: string | null
+  since: string
+}
+
+export interface CampusPresence {
+  generatedAt: string
+  students: CampusPresencePerson[]
+  staff: CampusPresencePerson[]
+  visitors: CampusPresencePerson[]
+  counts: { students: number; staff: number; visitors: number; total: number }
+}
+
+export interface SecurityOverview {
+  today: string
+  staffCheckedIn: number
+  staffLate: number
+  /** Staff whose last out-scan was before the official end time. */
+  staffEarlyDepartures: number
+  /** Sum of completed in→out hours today (2 dp). */
+  staffHoursWorked: number
+  studentsOnCampus: number
+  visitorsOnSite: number
+  openIncidents: number
+  pendingPickupAuthorizations: number
+  activeEmergency: EmergencyAlert | null
+}
+
+/** One row in the gate-vs-classroom attendance discrepancy report. */
+export interface AttendanceCrossCheckRow {
+  studentId: string
+  studentName: string
+  admissionNumber: string
+  className: string | null
+  attendanceStatus: 'present' | 'absent' | 'late' | 'excused' | null
+  scannedIn: boolean
+}
+
+/**
+ * Gate log versus classroom attendance (§6.3 / §19.5). Two independent
+ * records of the same fact; the mismatches are the safety signal.
+ */
+export interface AttendanceGateCrossCheck {
+  date: string
+  studentsScannedIn: number
+  attendanceRecords: number
+  /** Scanned in at the gate but marked absent in class. */
+  onCampusNotInClass: AttendanceCrossCheckRow[]
+  /** Marked present/late in class but never scanned in. */
+  inClassNotScanned: AttendanceCrossCheckRow[]
+  /** Scanned in but no class has marked attendance yet. */
+  scannedNoAttendance: AttendanceCrossCheckRow[]
 }
 

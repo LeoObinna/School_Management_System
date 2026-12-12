@@ -58,6 +58,7 @@ import type {
   StudentEnrollmentDetail,
   StudentParent as StudentParentRow,
   StudentParentDetail,
+  StudentProfileDetail,
   Teacher,
 } from '../../shared/types'
 import {
@@ -736,6 +737,27 @@ export async function listEnrollments(query: EnrollmentListQuery) {
   return {
     data: toJsonList<StudentEnrollmentDetail>(rows),
     total: rows.length,
+  }
+}
+
+export async function getStudentProfile(
+  studentId: string,
+): Promise<StudentProfileDetail> {
+  const student = await getStudentOrThrow(studentId)
+  const client = await db()
+  const [enrollmentRows, guardians] = await Promise.all([
+    enrollmentDetailQuery(client)
+      .where(eq(studentEnrollments.studentId, studentId))
+      .orderBy(
+        desc(studentEnrollments.enrollmentDate),
+        desc(studentEnrollments.createdAt),
+      ),
+    listStudentParents(studentId),
+  ])
+  return {
+    student,
+    enrollments: toJsonList<StudentEnrollmentDetail>(enrollmentRows),
+    guardians,
   }
 }
 

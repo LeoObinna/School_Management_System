@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'invoices.create')
   const data = parseBody(invoiceCreateSchema, await readBody(event))
   const actor = await getFinanceActor(auth)
-  const invoice = await createInvoice(data, actor)
+  const invoice = await createInvoice(data, actor, event)
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'invoice.create',

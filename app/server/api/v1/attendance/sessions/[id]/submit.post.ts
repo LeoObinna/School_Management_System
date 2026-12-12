@@ -5,6 +5,10 @@ import { parseInput } from '~/server/utils/validation'
 import { idParamSchema } from '~/shared/schemas'
 import { submitAttendanceSession } from '~/server/services/schedule'
 import { writeAudit } from '~/server/utils/audit'
+import {
+  getNotificationQueue,
+  sendNotification,
+} from '~/server/utils/notifications-queue'
 
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'attendance.update')
@@ -12,6 +16,17 @@ export default defineEventHandler(async (event) => {
     id: getRouterParam(event, 'id'),
   })
   const session = await submitAttendanceSession(id)
+  const queue = getNotificationQueue(event)
+  if (queue) {
+    try {
+      await sendNotification(queue, {
+        kind: 'attendance.submitted',
+        attendanceSessionId: id,
+      })
+    } catch (error) {
+      console.error('[attendance] failed to enqueue attendance.submitted:', error)
+    }
+  }
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'attendance.submit',

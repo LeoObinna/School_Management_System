@@ -5,7 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   SMS_MAX_LENGTH,
+  attendanceAlertSms,
   feeReminderSms,
+  paymentReceiptSms,
   resultPublishedSms,
   truncateSms,
   urgentNoticeSms,
@@ -50,6 +52,21 @@ describe('SMS templates', () => {
     const sms = resultPublishedSms(SCHOOL, 'Chidi Okafor', 'First Term')
     expect(sms).toContain('Chidi Okafor')
     expect(sms).toContain('First Term')
+    expect(sms.length).toBeLessThanOrEqual(SMS_MAX_LENGTH)
+  })
+
+  it('attendanceAlertSms includes the mark and date', () => {
+    const sms = attendanceAlertSms(SCHOOL, 'Chidi Okafor', 'late', '2026-12-12')
+    expect(sms).toContain('Chidi Okafor')
+    expect(sms).toContain('late')
+    expect(sms).toContain('2026-12-12')
+    expect(sms.length).toBeLessThanOrEqual(SMS_MAX_LENGTH)
+  })
+
+  it('paymentReceiptSms includes the amount and receipt', () => {
+    const sms = paymentReceiptSms(SCHOOL, 'Chidi Okafor', '₦150,000.00', 'RCT-0001')
+    expect(sms).toContain('₦150,000.00')
+    expect(sms).toContain('RCT-0001')
     expect(sms.length).toBeLessThanOrEqual(SMS_MAX_LENGTH)
   })
 })

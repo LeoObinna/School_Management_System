@@ -26,6 +26,7 @@ import type {
   StudentEnrollmentDetail,
   StudentParent as StudentParentRow,
   StudentParentDetail,
+  StudentProfileDetail,
   Teacher,
 } from '~/shared/types'
 
@@ -36,6 +37,8 @@ export const peopleApi = {
   listStudents: (params?: Params) =>
     api.get<Paginated<Student>>('/students', { params }),
   getStudent: (id: string) => api.get<Student>(`/students/${id}`),
+  getStudentProfile: (id: string) =>
+    api.get<StudentProfileDetail>(`/students/${id}/profile`),
   createStudent: (body: StudentCreate) =>
     api.post<Student>('/students', body),
   updateStudent: (id: string, body: StudentUpdate) =>

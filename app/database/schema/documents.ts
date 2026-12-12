@@ -20,7 +20,11 @@ import {
   index,
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
-import { documentVisibilityEnum } from './enums'
+import {
+  documentConfidentialityEnum,
+  documentStatusEnum,
+  documentVisibilityEnum,
+} from './enums'
 
 export const documents = sqliteTable(
   'documents',
@@ -40,6 +44,23 @@ export const documents = sqliteTable(
     visibility: documentVisibilityEnum('visibility')
       .default('staff')
       .notNull(),
+    // Document lifecycle (requirements §7). Existing rows default to
+    // internal/approved so the pre-existing library keeps working.
+    confidentialityLevel: documentConfidentialityEnum('confidentiality_level')
+      .default('internal')
+      .notNull(),
+    status: documentStatusEnum('status').default('approved').notNull(),
+    version: integer('version').default(1).notNull(),
+    /** Previous version this row supersedes (application-level linkage). */
+    replacesDocumentId: text('replaces_document_id'),
+    approvedById: text('approved_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    approvedAt: text('approved_at'),
+    rejectionReason: text('rejection_reason'),
+    /** Licence/contract/ID expiry; drives renewal alerts. */
+    expiresAt: text('expires_at'),
+    submittedAt: text('submitted_at'),
     createdById: text('created_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -54,5 +75,9 @@ export const documents = sqliteTable(
     ownerIdx: index('documents_owner_idx').on(t.ownerType, t.ownerId),
     visibilityIdx: index('documents_visibility_idx').on(t.visibility),
     categoryIdx: index('documents_category_idx').on(t.category),
+    statusIdx: index('documents_status_idx').on(t.status),
+    confidentialityIdx: index('documents_confidentiality_idx').on(
+      t.confidentialityLevel,
+    ),
   }),
 )

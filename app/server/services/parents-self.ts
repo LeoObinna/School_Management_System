@@ -519,6 +519,7 @@ export async function getParentOverview(
         and(
           eq(reportCards.studentId, childId),
           eq(reportCards.status, 'published'),
+          isNull(reportCards.archivedAt),
         ),
       )
     const rcSum = rcRows.reduce((acc, r) => acc + (r.averageScore ?? 0), 0)

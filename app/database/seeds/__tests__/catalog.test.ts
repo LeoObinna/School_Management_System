@@ -31,14 +31,45 @@ describe('permission catalog', () => {
 })
 
 describe('role catalog', () => {
-  it('defines the five initial roles', () => {
+  it('defines the documented roles', () => {
     expect(ROLES.map((r) => r.slug)).toEqual([
       'super_admin',
       'admin',
+      'owner',
+      'accountant',
+      'security',
       'teacher',
       'student',
       'parent',
     ])
+  })
+
+  it('grants security officers gate & safety permissions only', () => {
+    const slugs = ROLE_PERMISSIONS.security
+    expect(slugs).toContain('security.gate.manage')
+    expect(slugs).toContain('security.pickup.manage')
+    expect(slugs).not.toContain('fees.view')
+    expect(slugs).not.toContain('exam_results.enter')
+  })
+
+  it('keeps accountants out of academic and security modules', () => {
+    const slugs = ROLE_PERMISSIONS.accountant
+    expect(slugs).toContain('fees.manage_structure')
+    expect(slugs).not.toContain('exam_results.enter')
+    expect(slugs).not.toContain('security.gate.manage')
+  })
+
+  it('keeps fee-structure approval owner-only (requirements §6.5)', () => {
+    expect(ROLE_PERMISSIONS.owner).toContain('fees.approve')
+    expect(ROLE_PERMISSIONS.admin).not.toContain('fees.approve')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('fees.approve')
+  })
+
+  it('keeps large-refund approval with a checker, not the accountant', () => {
+    expect(ROLE_PERMISSIONS.accountant).toContain('payments.refund')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('payments.approve')
+    expect(ROLE_PERMISSIONS.admin).toContain('payments.approve')
+    expect(ROLE_PERMISSIONS.owner).toContain('payments.approve')
   })
 
   it('only references existing permission slugs', () => {

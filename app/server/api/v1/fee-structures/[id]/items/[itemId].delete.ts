@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { parseInput } from '~/server/utils/validation'
 import { uuidSchema } from '~/shared/schemas'
-import { deleteFeeItem } from '~/server/services/finance'
+import { deleteFeeItem, getFinanceActor } from '~/server/services/finance'
 import { writeAudit } from '~/server/utils/audit'
 
 const paramsSchema = z.object({
@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
     id: getRouterParam(event, 'id'),
     itemId: getRouterParam(event, 'itemId'),
   })
-  const result = await deleteFeeItem(id, itemId)
+  const result = await deleteFeeItem(id, itemId, await getFinanceActor(auth))
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'fee_structure.item_delete',

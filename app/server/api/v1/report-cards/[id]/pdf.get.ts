@@ -14,7 +14,17 @@ export default defineEventHandler(async (event) => {
   const actor = await getActor(auth, 'report_cards.view')
   // getReportCard enforces own / children + published-only access for
   // non-staff callers (404 when missing, 403 when forbidden).
-  const card = await getReportCard(id, actor)
+  const card = await getReportCard(id, actor, event)
+  // The "hold report cards for unpaid fees" policy (§19.5) withholds the
+  // PDF from families until the outstanding balance is cleared.
+  if (card.heldForUnpaid) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Report card held',
+      message:
+        'This report card is held because of outstanding fees. Please clear the balance to view or download it.',
+    })
+  }
   if (!card.objectKey) {
     throw createError({
       statusCode: 404,

@@ -8,12 +8,29 @@ import {
   recordPayment,
 } from '~/server/services/finance'
 import { writeAudit } from '~/server/utils/audit'
+import {
+  getNotificationQueue,
+  sendNotification,
+} from '~/server/utils/notifications-queue'
 
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'payments.record')
   const data = parseBody(paymentCreateSchema, await readBody(event))
   const actor = await getFinanceActor(auth)
   const payment = await recordPayment(data, actor)
+  if (payment.status === 'verified') {
+    const queue = getNotificationQueue(event)
+    if (queue) {
+      try {
+        await sendNotification(queue, {
+          kind: 'payment.verified',
+          paymentId: payment.id,
+        })
+      } catch (error) {
+        console.error('[payments] failed to enqueue payment.verified:', error)
+      }
+    }
+  }
   await writeAudit(event, {
     userId: auth.user.id,
     action: payment.status === 'verified' ? 'payment.verify' : 'payment.record',

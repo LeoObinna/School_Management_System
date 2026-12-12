@@ -40,7 +40,9 @@ import {
 } from '../utils/email/templates'
 import { sendSms } from '../utils/sms/termii-client'
 import {
+  attendanceAlertSms,
   feeReminderSms,
+  paymentReceiptSms,
   resultPublishedSms,
   urgentNoticeSms,
 } from '../utils/sms/templates'
@@ -93,6 +95,16 @@ export const paymentVerifiedMessageSchema = z.object({
 
 export type PaymentVerifiedMessage = z.infer<typeof paymentVerifiedMessageSchema>
 
+/** A teacher submitted a register containing absence/late records. */
+export const attendanceSubmittedMessageSchema = z.object({
+  kind: z.literal('attendance.submitted'),
+  attendanceSessionId: z.string().uuid(),
+})
+
+export type AttendanceSubmittedMessage = z.infer<
+  typeof attendanceSubmittedMessageSchema
+>
+
 /** Phase 17D: one outbound SMS via Termii. */
 export const smsSendMessageSchema = z.object({
   kind: z.literal('sms.send'),
@@ -108,6 +120,7 @@ const queueMessageSchema = z.union([
   emailSendMessageSchema,
   resultPublishedMessageSchema,
   paymentVerifiedMessageSchema,
+  attendanceSubmittedMessageSchema,
   smsSendMessageSchema,
 ])
 
@@ -116,6 +129,7 @@ export type NotificationQueueMessage =
   | EmailSendMessage
   | ResultPublishedMessage
   | PaymentVerifiedMessage
+  | AttendanceSubmittedMessage
   | SmsSendMessage
 
 /**
@@ -849,31 +863,149 @@ export async function dispatchPaymentVerified(
     if (!notificationId) continue
     notified++
 
-    if (!r.prefAllows || !config.resend || !config.branding || !r.email) {
-      continue
+    if (r.prefAllows && config.resend && config.branding && r.email) {
+      const parentName = `${r.parentFirstName} ${r.parentLastName}`
+      const template = paymentReceiptEmail(
+        config.branding,
+        parentName,
+        receiptNumber,
+        amount,
+        studentName,
+        row.invoiceNumber,
+        `${PORTAL_BASE_URL}/portal/parent/fees`,
+      )
+      await trySendEmail(
+        client,
+        config,
+        {
+          to: r.email,
+          subject: template.subject,
+          html: template.html,
+          text: template.text,
+          notificationId,
+        },
+        `payment-receipt email to ${r.userId}`,
+      )
     }
-    const parentName = `${r.parentFirstName} ${r.parentLastName}`
-    const template = paymentReceiptEmail(
-      config.branding,
-      parentName,
-      receiptNumber,
-      amount,
-      studentName,
-      row.invoiceNumber,
-      `${PORTAL_BASE_URL}/portal/parent/fees`,
-    )
-    await trySendEmail(
-      client,
-      config,
-      {
-        to: r.email,
-        subject: template.subject,
-        html: template.html,
-        text: template.text,
-        notificationId,
-      },
-      `payment-receipt email to ${r.userId}`,
-    )
+
+    if (r.urgentSmsAllows && config.termii && config.branding && r.phone) {
+      await trySendSms(
+        client,
+        config,
+        {
+          to: r.phone,
+          text: paymentReceiptSms(
+            config.branding.schoolName,
+            studentName,
+            amount,
+            receiptNumber,
+          ),
+          notificationId,
+        },
+        `payment-receipt SMS to ${r.userId}`,
+      )
+    }
+  }
+  return notified
+}
+
+/**
+ * Submitted-register attendance fan-out. The school-wide
+ * attendance.parent_notifications setting controls whether parents receive
+ * absence/late alerts; each parent's urgent_sms preference controls the SMS
+ * copy. The notification link makes queue redelivery idempotent per parent,
+ * student and register.
+ */
+export async function dispatchAttendanceSubmitted(
+  client: SmsDb,
+  attendanceSessionId: string,
+  config: ProviderConfig,
+): Promise<number> {
+  const setting = await client.get<{ value: string | null }>(sql`
+    SELECT value FROM school_settings
+    WHERE key = 'attendance.parent_notifications'
+    LIMIT 1
+  `)
+  if (setting?.value !== 'true') return 0
+
+  const register = await client.get<{
+    id: string
+    date: string
+    status: string
+    className: string
+  }>(sql`
+    SELECT a.id, a.date, a.status, c.name AS className
+    FROM attendance_sessions a
+    JOIN classes c ON c.id = a.class_id
+    WHERE a.id = ${attendanceSessionId}
+    LIMIT 1
+  `)
+  if (!register) throw smsNotFound('Attendance register not found.')
+  if (!['submitted', 'approved'].includes(register.status)) return 0
+
+  interface AttendanceRecipientRow {
+    userId: string
+    phone: string | null
+    urgentSmsAllows: number | null
+    studentId: string
+    studentFirstName: string
+    studentLastName: string
+    status: 'absent' | 'late'
+  }
+  const recipients = await client.all<AttendanceRecipientRow>(sql`
+    SELECT u.id AS userId,
+      COALESCE(p.phone, u.phone) AS phone,
+      COALESCE(pref.urgent_sms, 1) AS urgentSmsAllows,
+      s.id AS studentId, s.first_name AS studentFirstName,
+      s.last_name AS studentLastName, ar.status
+    FROM attendance_records ar
+    JOIN students s ON s.id = ar.student_id
+    JOIN student_parents sp ON sp.student_id = s.id
+    JOIN parents p ON p.id = sp.parent_id
+    JOIN users u ON u.id = p.user_id
+    LEFT JOIN user_notification_preferences pref ON pref.user_id = u.id
+    WHERE ar.attendance_session_id = ${attendanceSessionId}
+      AND ar.status IN ('absent', 'late')
+      AND p.is_active = true AND p.deleted_at IS NULL
+      AND u.is_active = true AND u.deleted_at IS NULL
+  `)
+
+  let notified = 0
+  for (const recipient of recipients) {
+    const studentName =
+      `${recipient.studentFirstName} ${recipient.studentLastName}`
+    const notificationId = await insertNotificationIfAbsent(client, {
+      userId: recipient.userId,
+      type: 'attendance_alert',
+      title: `${recipient.status === 'late' ? 'Late arrival' : 'Absence recorded'} — ${studentName}`,
+      body: `${studentName} was marked ${recipient.status} for ${register.className} on ${register.date}.`,
+      link: `/portal/parent/attendance?session=${attendanceSessionId}&student=${recipient.studentId}`,
+    })
+    if (!notificationId) continue
+    notified++
+
+    if (
+      recipient.urgentSmsAllows &&
+      recipient.phone &&
+      config.termii &&
+      config.branding
+    ) {
+      await trySendSms(
+        client,
+        config,
+        {
+          to: recipient.phone,
+          text: attendanceAlertSms(
+            config.branding.schoolName,
+            studentName,
+            recipient.status,
+            register.date,
+          ),
+          notificationId,
+        },
+        `attendance SMS to ${recipient.userId}`,
+      )
+    }
   }
   return notified
 }
@@ -1049,6 +1181,13 @@ export async function dispatchMessage(
   }
   if (message.kind === 'payment.verified') {
     return dispatchPaymentVerified(client, message.paymentId, config ?? {})
+  }
+  if (message.kind === 'attendance.submitted') {
+    return dispatchAttendanceSubmitted(
+      client,
+      message.attendanceSessionId,
+      config ?? {},
+    )
   }
   throw new Error(
     `Unsupported notification queue message kind: ${String(

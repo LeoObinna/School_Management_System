@@ -47,6 +47,12 @@ export const schoolSettingsSchema = schoolPublicSettingsSchema.extend({
       z.null(),
     ])
     .optional(),
+  // Finance/academic policies (requirements §5.4 / §19.5).
+  siblingDiscountPercent: z.coerce.number().min(0).max(100).optional(),
+  defaultInstalmentCount: z.coerce.number().int().min(1).max(24).optional(),
+  instalmentIntervalDays: z.coerce.number().int().min(1).max(365).optional(),
+  holdReportCardsForUnpaid: z.coerce.boolean().optional(),
+  attendanceParentNotifications: z.coerce.boolean().optional(),
 })
 
 /** Partial update body — every field optional for a PATCH-style PUT. */

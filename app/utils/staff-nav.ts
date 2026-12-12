@@ -69,7 +69,9 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     label: 'Finance',
     items: [
       { to: '/finance/invoices', label: 'Invoices & payments', permission: 'invoices.view' },
+      { to: '/finance/payments', label: 'Payment tracking', permission: 'payments.view' },
       { to: '/finance/fees', label: 'Fee structures', permission: 'fees.view' },
+      { to: '/finance/discounts', label: 'Discounts & scholarships', permission: 'fees.discounts.manage' },
     ],
   },
   {
@@ -87,6 +89,13 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
       { to: '/notifications', label: 'Notifications', permission: 'notifications.view' },
       { to: '/manage/events', label: 'Events', permission: 'events.view' },
       { to: '/manage/gallery', label: 'Gallery', permission: 'gallery.view' },
+    ],
+  },
+  {
+    label: 'Safety & security',
+    items: [
+      { to: '/security', label: 'Security & safety', permission: 'security.view' },
+      { to: '/security/report', label: 'Report incident', permission: 'security.incidents.report' },
     ],
   },
   {

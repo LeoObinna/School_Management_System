@@ -116,6 +116,9 @@ interface DemoUser {
 const DEMO_USERS: DemoUser[] = [
   { name: 'Super Administrator', email: 'superadmin@victoriouschildren.school', roleSlug: 'super_admin' },
   { name: 'School Administrator', email: 'admin@victoriouschildren.school', roleSlug: 'admin' },
+  { name: 'School Proprietor', email: 'owner@victoriouschildren.school', roleSlug: 'owner' },
+  { name: 'School Accountant', email: 'accountant@victoriouschildren.school', roleSlug: 'accountant' },
+  { name: 'Security Officer', email: 'security@victoriouschildren.school', roleSlug: 'security' },
   { name: 'Demo Teacher', email: 'teacher@victoriouschildren.school', roleSlug: 'teacher' },
   { name: 'Demo Student', email: 'student@victoriouschildren.school', roleSlug: 'student' },
   { name: 'Demo Parent', email: 'parent@victoriouschildren.school', roleSlug: 'parent' },

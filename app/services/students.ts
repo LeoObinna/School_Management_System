@@ -14,6 +14,7 @@ import type {
   StudentEnrollmentDetail,
   StudentSelf,
   StudentActiveEnrollment,
+  StudentProfileDetail,
   TimetableEntryDetail,
 } from '~/shared/types'
 import type { StudentResultSummary } from '~/shared/types'
@@ -23,6 +24,9 @@ type Params = Record<string, string | number | boolean | undefined>
 export const studentsApi = {
   // --- Self-service dashboard ---------------------------------------------
   getMe: () => api.get<StudentSelf>('/students/me'),
+
+  getMyProfile: () =>
+    api.get<StudentProfileDetail>('/students/me/profile'),
 
   /** Phase 16A student-portal landing payload (week timetable, scores, attendance). */
   getDashboard: () => api.get<StudentDashboard>('/students/me/dashboard'),

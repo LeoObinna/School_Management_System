@@ -65,6 +65,11 @@ const baseSettings: SchoolSettings = {
   accountName: 'Victorious Children School',
   accountNumber: '0123456789',
   academicYearStartMonth: 9,
+  siblingDiscountPercent: 0,
+  defaultInstalmentCount: 3,
+  instalmentIntervalDays: 30,
+  holdReportCardsForUnpaid: false,
+  attendanceParentNotifications: false,
 }
 
 const baseReceipt: ReceiptData = {

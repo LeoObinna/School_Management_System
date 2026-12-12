@@ -144,6 +144,51 @@ export const paymentMethodEnum = sqliteEnum([
   'other',
 ] as const)
 
+// ---------------------------------------------------------------------------
+// Finance approvals (requirements §5.4 / §6.5 / §19.5)
+// ---------------------------------------------------------------------------
+
+/** Owner approval state for a fee-structure change. */
+export const feeStructureApprovalEnum = sqliteEnum([
+  'draft',
+  'pending',
+  'approved',
+  'rejected',
+] as const)
+
+/** Sensitive finance actions that require a second person. */
+export const financeApprovalTypeEnum = sqliteEnum([
+  'payment_refund',
+  'invoice_adjustment',
+] as const)
+
+/** Maker-checker request lifecycle. */
+export const financeApprovalStatusEnum = sqliteEnum([
+  'pending',
+  'approved',
+  'rejected',
+  'cancelled',
+] as const)
+
+// ---------------------------------------------------------------------------
+// Fee discounts & instalments (requirements §5.4 / §19)
+// ---------------------------------------------------------------------------
+
+/** Source of a fee discount applied to a student/invoice. */
+export const studentDiscountTypeEnum = sqliteEnum([
+  'scholarship',
+  'sibling',
+  'staff',
+  'other',
+] as const)
+
+/** Instalment collection state (oldest-first allocation). */
+export const instalmentStatusEnum = sqliteEnum([
+  'pending',
+  'partial',
+  'paid',
+] as const)
+
 // Gender
 export const genderEnum = sqliteEnum(['male', 'female', 'other'] as const)
 
@@ -223,4 +268,79 @@ export const contactMessageStatusEnum = sqliteEnum([
   'new',
   'read',
   'archived',
+] as const)
+
+// ---------------------------------------------------------------------------
+// Security & safety (requirements §5.5 / §6.3 / §6.4 / §19)
+// ---------------------------------------------------------------------------
+
+/** Gate movement direction. */
+export const gateDirectionEnum = sqliteEnum(['in', 'out'] as const)
+
+/** How a gate movement was captured (ID scan vs. manual guard entry). */
+export const gateMethodEnum = sqliteEnum(['scan', 'manual'] as const)
+
+/** Which staff table a staff gate log points at. */
+export const staffGatePersonTypeEnum = sqliteEnum([
+  'teacher',
+  'staff',
+] as const)
+
+/** Authorised pick-up person verification state. */
+export const pickupAuthorizationStatusEnum = sqliteEnum([
+  'pending',
+  'approved',
+  'rejected',
+  'revoked',
+] as const)
+
+/** Visitor presence at the gate. */
+export const visitorStatusEnum = sqliteEnum(['on_site', 'departed'] as const)
+
+/** Incident severity and lifecycle. */
+export const incidentSeverityEnum = sqliteEnum([
+  'low',
+  'medium',
+  'high',
+  'critical',
+] as const)
+
+export const incidentStatusEnum = sqliteEnum([
+  'open',
+  'investigating',
+  'resolved',
+] as const)
+
+/** Emergency alert type and state. */
+export const emergencyTypeEnum = sqliteEnum([
+  'fire',
+  'lockdown',
+  'medical',
+  'other',
+] as const)
+
+export const emergencyStatusEnum = sqliteEnum(['active', 'resolved'] as const)
+
+// ---------------------------------------------------------------------------
+// Document lifecycle (requirements §7)
+// ---------------------------------------------------------------------------
+
+/** Four confidentiality levels from §7.1. */
+export const documentConfidentialityEnum = sqliteEnum([
+  'public',
+  'internal',
+  'restricted',
+  'confidential',
+] as const)
+
+/** Lifecycle statuses seen in the portal (§7.2). */
+export const documentStatusEnum = sqliteEnum([
+  'draft',
+  'submitted',
+  'under_review',
+  'approved',
+  'rejected',
+  'published',
+  'archived',
+  'expired',
 ] as const)

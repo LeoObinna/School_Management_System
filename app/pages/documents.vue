@@ -2,13 +2,17 @@
 import { useAuthStore } from '~/stores/auth'
 import { documentsApi } from '~/services/documents'
 import { formatApiError } from '~/utils/errors'
-import type { DocumentListItem } from '~/shared/types'
+import type {
+  DocumentConfidentiality,
+  DocumentListItem,
+} from '~/shared/types'
 import type { DocumentVisibility } from '~/shared/schemas'
 
 definePageMeta({ layout: 'staff', permissions: ['documents.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('documents.manage'))
+const canApprove = computed(() => auth.can('documents.approve'))
 
 const R2_NOTICE =
   'Document upload/download requires `npm run cf:dev` or a deployed environment'
@@ -24,6 +28,7 @@ const documents = ref<DocumentListItem[]>([])
 
 const search = ref('')
 const visibilityFilter = ref<DocumentVisibility | ''>('')
+const confidentialityFilter = ref<DocumentConfidentiality | ''>('')
 
 async function loadDocuments() {
   loading.value = true
@@ -32,6 +37,7 @@ async function loadDocuments() {
     const result = await documentsApi.list({
       search: search.value || undefined,
       visibility: visibilityFilter.value || undefined,
+      confidentialityLevel: confidentialityFilter.value || undefined,
     })
     documents.value = result.data
   } catch (e) {
@@ -82,6 +88,7 @@ const uploadForm = reactive({
   description: '',
   category: '',
   visibility: 'staff' as DocumentVisibility,
+  confidentialityLevel: 'internal' as DocumentConfidentiality,
 })
 
 function resetUploadForm() {
@@ -90,6 +97,7 @@ function resetUploadForm() {
     description: '',
     category: '',
     visibility: 'staff',
+    confidentialityLevel: 'internal',
   })
   uploadFile.value = null
   uploadError.value = null
@@ -123,6 +131,7 @@ async function submitUpload() {
     form.append('description', uploadForm.description)
     form.append('category', uploadForm.category)
     form.append('visibility', uploadForm.visibility)
+    form.append('confidentialityLevel', uploadForm.confidentialityLevel)
     await documentsApi.create(form)
     uploadOpen.value = false
     await loadDocuments()
@@ -146,6 +155,7 @@ const editForm = reactive({
   description: '',
   category: '',
   visibility: 'staff' as DocumentVisibility,
+  confidentialityLevel: 'internal' as DocumentConfidentiality,
 })
 
 function openEdit(doc: DocumentListItem) {
@@ -155,8 +165,11 @@ function openEdit(doc: DocumentListItem) {
     description: doc.description ?? '',
     category: doc.category ?? '',
     visibility: doc.visibility,
+    confidentialityLevel: doc.confidentialityLevel,
   })
   editError.value = null
+  versionFile.value = null
+  versionError.value = null
   editOpen.value = true
 }
 
@@ -170,6 +183,7 @@ async function saveEdit() {
       description: editForm.description || null,
       category: editForm.category || null,
       visibility: editForm.visibility,
+      confidentialityLevel: editForm.confidentialityLevel,
     })
     editOpen.value = false
     await loadDocuments()
@@ -177,6 +191,45 @@ async function saveEdit() {
     editError.value = formatApiError(e)
   } finally {
     saving.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// New version (keeps the previous file — §7.1 rule 4)
+// ---------------------------------------------------------------------------
+
+const versionFile = ref<File | null>(null)
+const versionBusy = ref(false)
+const versionError = ref<string | null>(null)
+
+function onVersionFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  versionFile.value = input.files?.[0] ?? null
+}
+
+async function uploadVersion() {
+  if (!editingId.value || !versionFile.value) {
+    versionError.value = 'Choose a replacement file first.'
+    return
+  }
+  versionBusy.value = true
+  versionError.value = null
+  try {
+    const form = new FormData()
+    form.append('file', versionFile.value)
+    form.append('title', editForm.title)
+    form.append('description', editForm.description)
+    form.append('category', editForm.category)
+    form.append('visibility', editForm.visibility)
+    form.append('confidentialityLevel', editForm.confidentialityLevel)
+    await documentsApi.newVersion(editingId.value, form)
+    versionFile.value = null
+    editOpen.value = false
+    await loadDocuments()
+  } catch (e) {
+    versionError.value = formatApiError(e)
+  } finally {
+    versionBusy.value = false
   }
 }
 
@@ -192,6 +245,53 @@ async function removeDocument(doc: DocumentListItem) {
   } catch (e) {
     loadError.value = formatApiError(e)
   }
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle actions (§7.2)
+// ---------------------------------------------------------------------------
+
+const busyId = ref<string | null>(null)
+
+async function runLifecycle(
+  doc: DocumentListItem,
+  action: () => Promise<unknown>,
+) {
+  busyId.value = doc.id
+  loadError.value = null
+  try {
+    await action()
+    await loadDocuments()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    busyId.value = null
+  }
+}
+
+const CONFIDENTIALITY_LABELS: Record<DocumentConfidentiality, string> = {
+  public: 'Public',
+  internal: 'Internal',
+  restricted: 'Restricted',
+  confidential: 'Confidential',
+}
+
+function submitForReview(doc: DocumentListItem) {
+  return runLifecycle(doc, () => documentsApi.submit(doc.id))
+}
+
+function approve(doc: DocumentListItem, publish = false) {
+  return runLifecycle(doc, () => documentsApi.approve(doc.id, publish))
+}
+
+function reject(doc: DocumentListItem) {
+  const reason = window.prompt(`Reason for rejecting "${doc.title}":`)
+  if (!reason?.trim()) return
+  return runLifecycle(doc, () => documentsApi.reject(doc.id, reason.trim()))
+}
+
+function archive(doc: DocumentListItem) {
+  return runLifecycle(doc, () => documentsApi.archive(doc.id))
 }
 </script>
 
@@ -227,6 +327,18 @@ async function removeDocument(doc: DocumentListItem) {
           { label: 'All visibility', value: '' },
           { label: 'All staff', value: 'staff' },
           { label: 'Admins only', value: 'admin' },
+        ]"
+        @change="loadDocuments"
+      />
+      <VcsSelect
+        v-model="confidentialityFilter"
+        label="Confidentiality"
+        :options="[
+          { label: 'All levels', value: '' },
+          { label: 'Public', value: 'public' },
+          { label: 'Internal', value: 'internal' },
+          { label: 'Restricted', value: 'restricted' },
+          { label: 'Confidential', value: 'confidential' },
         ]"
         @change="loadDocuments"
       />
@@ -267,9 +379,19 @@ async function removeDocument(doc: DocumentListItem) {
               <span>· {{ fmtDate(doc.createdAt) }}</span>
               <span v-if="doc.createdByName">· by {{ doc.createdByName }}</span>
             </div>
-            <div class="mt-2">
-              <VcsStatusBadge :status="visibilityLabel(doc.visibility)" />
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <VcsStatusBadge :status="doc.status" />
+              <span
+                class="rounded-full border border-border-default bg-surface-subtle px-2.5 py-0.5 text-caption font-semibold text-text-secondary"
+              >
+                {{ CONFIDENTIALITY_LABELS[doc.confidentialityLevel] }}
+              </span>
+              <span class="text-caption text-text-muted">v{{ doc.version }}</span>
+              <span class="text-caption text-text-muted">· {{ visibilityLabel(doc.visibility) }}</span>
             </div>
+            <p v-if="doc.rejectionReason" class="mt-2 text-caption text-danger">
+              Rejected: {{ doc.rejectionReason }}
+            </p>
           </div>
           <div class="flex shrink-0 items-center gap-3 text-body-sm">
             <a
@@ -282,6 +404,14 @@ async function removeDocument(doc: DocumentListItem) {
             </a>
             <template v-if="canManage">
               <button
+                v-if="doc.status === 'draft' || doc.status === 'rejected'"
+                class="text-brand-primary hover:underline disabled:opacity-50"
+                :disabled="busyId === doc.id"
+                @click="submitForReview(doc)"
+              >
+                Submit
+              </button>
+              <button
                 class="text-text-secondary hover:underline"
                 @click="openEdit(doc)"
               >
@@ -291,6 +421,36 @@ async function removeDocument(doc: DocumentListItem) {
                 Delete
               </button>
             </template>
+            <template v-if="canApprove && (doc.status === 'submitted' || doc.status === 'under_review')">
+              <button
+                class="text-success hover:underline disabled:opacity-50"
+                :disabled="busyId === doc.id"
+                @click="approve(doc)"
+              >
+                Approve
+              </button>
+              <button
+                class="text-brand-primary hover:underline disabled:opacity-50"
+                :disabled="busyId === doc.id"
+                @click="approve(doc, true)"
+              >
+                Publish
+              </button>
+              <button
+                class="text-danger hover:underline disabled:opacity-50"
+                :disabled="busyId === doc.id"
+                @click="reject(doc)"
+              >
+                Reject
+              </button>
+            </template>
+            <button
+              v-if="canManage && (doc.status === 'approved' || doc.status === 'published')"
+              class="text-text-secondary hover:underline"
+              @click="archive(doc)"
+            >
+              Archive
+            </button>
           </div>
         </div>
       </VcsCard>
@@ -330,6 +490,16 @@ async function removeDocument(doc: DocumentListItem) {
             :options="[
               { label: 'All staff', value: 'staff' },
               { label: 'Admins only', value: 'admin' },
+            ]"
+          />
+          <VcsSelect
+            v-model="uploadForm.confidentialityLevel"
+            label="Confidentiality"
+            :options="[
+              { label: 'Public', value: 'public' },
+              { label: 'Internal', value: 'internal' },
+              { label: 'Restricted', value: 'restricted' },
+              { label: 'Confidential', value: 'confidential' },
             ]"
           />
         </div>
@@ -384,9 +554,40 @@ async function removeDocument(doc: DocumentListItem) {
               { label: 'Admins only', value: 'admin' },
             ]"
           />
+          <VcsSelect
+            v-model="editForm.confidentialityLevel"
+            label="Confidentiality"
+            :options="[
+              { label: 'Public', value: 'public' },
+              { label: 'Internal', value: 'internal' },
+              { label: 'Restricted', value: 'restricted' },
+              { label: 'Confidential', value: 'confidential' },
+            ]"
+          />
+        </div>
+        <div class="rounded-md border border-border-default p-3">
+          <p class="text-body-sm font-semibold text-text-primary">New version</p>
+          <p class="mt-1 text-caption text-text-muted">
+            Uploading a replacement keeps the current file as the previous version.
+          </p>
+          <input
+            type="file"
+            class="mt-2 block w-full text-body-sm text-text-secondary"
+            @change="onVersionFile"
+          >
+          <p v-if="versionError" class="mt-2 text-caption text-danger">{{ versionError }}</p>
+          <VcsButton
+            class="mt-2"
+            size="sm"
+            variant="secondary"
+            :loading="versionBusy"
+            @click="uploadVersion"
+          >
+            Upload as new version
+          </VcsButton>
         </div>
         <p class="text-body-sm text-text-muted">
-          To replace the file itself, delete this document and upload a new one.
+          Metadata edits apply to this version only; earlier versions are retained.
         </p>
       </div>
       <template #footer>

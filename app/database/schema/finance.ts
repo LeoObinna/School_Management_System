@@ -30,6 +30,11 @@ import {
   invoiceStatusEnum,
   paymentStatusEnum,
   paymentMethodEnum,
+  feeStructureApprovalEnum,
+  financeApprovalTypeEnum,
+  financeApprovalStatusEnum,
+  studentDiscountTypeEnum,
+  instalmentStatusEnum,
 } from './enums'
 
 // ---------------------------------------------------------------------------
@@ -52,6 +57,18 @@ export const feeStructures = sqliteTable(
     isActive: integer('is_active', { mode: 'boolean' })
       .default(true)
       .notNull(),
+    // Owner approval (requirements §6.5): admin/accountant prepare a
+    // structure, the owner signs it off before invoices can use it.
+    // Existing rows are grandfathered as approved.
+    approvalStatus: feeStructureApprovalEnum('approval_status')
+      .default('approved')
+      .notNull(),
+    approvedById: text('approved_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    approvedAt: text('approved_at'),
+    rejectionReason: text('rejection_reason'),
+    submittedAt: text('submitted_at'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -237,5 +254,175 @@ export const paymentReceipts = sqliteTable(
   (t) => ({
     receiptNoIdx: uniqueIndex('payment_receipts_no_idx').on(t.receiptNumber),
     paymentIdx: index('payment_receipts_payment_idx').on(t.paymentId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Maker-checker approval requests (requirements §5.4 / §19.5)
+//
+// A finance officer (maker) submits a large refund or invoice
+// adjustment; a second person holding `payments.approve` (checker)
+// approves or rejects it. Nothing is applied until approval, and the
+// full trail (who asked, who decided, when) is retained.
+// ---------------------------------------------------------------------------
+export const financeApprovalRequests = sqliteTable(
+  'finance_approval_requests',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    type: financeApprovalTypeEnum('type').notNull(),
+    status: financeApprovalStatusEnum('status').default('pending').notNull(),
+    // Exactly one of these is set, depending on `type`.
+    paymentId: text('payment_id').references(() => payments.id, {
+      onDelete: 'restrict',
+    }),
+    invoiceId: text('invoice_id').references(() => studentInvoices.id, {
+      onDelete: 'restrict',
+    }),
+    // Amount in kobo (refund value or adjustment write-off).
+    amount: integer('amount').notNull(),
+    reason: text('reason').notNull(),
+    requestedById: text('requested_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    requestedAt: text('requested_at').notNull(),
+    decidedById: text('decided_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    decidedAt: text('decided_at'),
+    decisionNotes: text('decision_notes'),
+    // Set when the approved action has actually been written.
+    appliedAt: text('applied_at'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    statusIdx: index('finance_approvals_status_idx').on(t.status),
+    typeIdx: index('finance_approvals_type_idx').on(t.type),
+    paymentIdx: index('finance_approvals_payment_idx').on(t.paymentId),
+    invoiceIdx: index('finance_approvals_invoice_idx').on(t.invoiceId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Student discounts / scholarships (requirements §5.4 / §16.1)
+//
+// A row grants a student a fee reduction for a session. Either a fixed
+// kobo amount or a percentage (stored in basis points, 0–10000 so
+// 12.5% = 1250) of the invoice subtotal. The automatic sibling discount
+// is NOT stored here — it is derived from school settings + sibling
+// enrolment at invoice time and recorded in invoice_discount_applications.
+// ---------------------------------------------------------------------------
+export const studentDiscounts = sqliteTable(
+  'student_discounts',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => academicSessions.id, { onDelete: 'cascade' }),
+    type: studentDiscountTypeEnum('type').default('scholarship').notNull(),
+    name: text('name').notNull(),
+    // Fixed amount in kobo. Mutually exclusive with percentBasisPoints
+    // (enforced in the service).
+    amountKobo: integer('amount_kobo'),
+    // Percentage in basis points (10000 = 100%). Null when amountKobo set.
+    percentBasisPoints: integer('percent_basis_points'),
+    isActive: integer('is_active', { mode: 'boolean' })
+      .default(true)
+      .notNull(),
+    reason: text('reason'),
+    approvedById: text('approved_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdById: text('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    studentIdx: index('student_discounts_student_idx').on(
+      t.studentId,
+      t.sessionId,
+    ),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Invoice discount applications — audit trail of every discount line
+// applied to an invoice (manual, scholarship, sibling, etc.).
+// ---------------------------------------------------------------------------
+export const invoiceDiscountApplications = sqliteTable(
+  'invoice_discount_applications',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    invoiceId: text('invoice_id')
+      .notNull()
+      .references(() => studentInvoices.id, { onDelete: 'cascade' }),
+    studentDiscountId: text('student_discount_id').references(
+      () => studentDiscounts.id,
+      { onDelete: 'set null' },
+    ),
+    type: studentDiscountTypeEnum('type').default('other').notNull(),
+    description: text('description').notNull(),
+    amountKobo: integer('amount_kobo').notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    invoiceIdx: index('invoice_discounts_invoice_idx').on(t.invoiceId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Invoice instalments (requirements §5.4 / §19).
+//
+// Splits an invoice balance into dated collection lines. Payment
+// verification and refunds re-allocate the amount paid oldest-first, so
+// each instalment's status stays in sync with reality.
+// ---------------------------------------------------------------------------
+export const invoiceInstalments = sqliteTable(
+  'invoice_instalments',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    invoiceId: text('invoice_id')
+      .notNull()
+      .references(() => studentInvoices.id, { onDelete: 'cascade' }),
+    sequence: integer('sequence').notNull(),
+    amountKobo: integer('amount_kobo').notNull(),
+    dueDate: text('due_date').notNull(),
+    amountPaid: integer('amount_paid').default(0).notNull(),
+    status: instalmentStatusEnum('status').default('pending').notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    invoiceSeqIdx: uniqueIndex('invoice_instalments_seq_idx').on(
+      t.invoiceId,
+      t.sequence,
+    ),
   }),
 )

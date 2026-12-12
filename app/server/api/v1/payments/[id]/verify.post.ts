@@ -11,6 +11,10 @@ import {
   verifyPayment,
 } from '~/server/services/finance'
 import { writeAudit } from '~/server/utils/audit'
+import {
+  getNotificationQueue,
+  sendNotification,
+} from '~/server/utils/notifications-queue'
 
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'payments.verify')
@@ -20,6 +24,17 @@ export default defineEventHandler(async (event) => {
   const data = parseBody(paymentVerifySchema, await readBody(event))
   const actor = await getFinanceActor(auth)
   const payment = await verifyPayment(id, data, actor)
+  const queue = getNotificationQueue(event)
+  if (queue) {
+    try {
+      await sendNotification(queue, {
+        kind: 'payment.verified',
+        paymentId: payment.id,
+      })
+    } catch (error) {
+      console.error('[payments] failed to enqueue payment.verified:', error)
+    }
+  }
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'payment.verify',

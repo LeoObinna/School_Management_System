@@ -6,7 +6,10 @@ import {
   feeStructureUpdateSchema,
   idParamSchema,
 } from '~/shared/schemas'
-import { updateFeeStructure } from '~/server/services/finance'
+import {
+  getFinanceActor,
+  updateFeeStructure,
+} from '~/server/services/finance'
 import { writeAudit } from '~/server/utils/audit'
 
 export default defineEventHandler(async (event) => {
@@ -18,13 +21,14 @@ export default defineEventHandler(async (event) => {
     feeStructureUpdateSchema,
     await readBody(event),
   )
-  const structure = await updateFeeStructure(id, data)
+  const actor = await getFinanceActor(auth)
+  const structure = await updateFeeStructure(id, data, actor)
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'fee_structure.update',
     resource: 'fee_structure',
     resourceId: structure.id,
-    description: `Updated fee structure "${structure.name}".`,
+    description: `Updated fee structure "${structure.name}" (${structure.approvalStatus}).`,
   })
   return structure
 })

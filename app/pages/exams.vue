@@ -2,6 +2,7 @@
 import { useAuthStore } from '~/stores/auth'
 import { academicsApi } from '~/services/academics'
 import { examsApi } from '~/services/exams'
+import { peopleApi } from '~/services/people'
 import { formatApiError } from '~/utils/errors'
 import { EXAM_STATUSES } from '~/shared/schemas'
 import type {
@@ -13,6 +14,8 @@ import type {
   ReportCardDetail,
   ResultPublicationDetail,
   SchoolClass,
+  Student,
+  StudentEnrollmentDetail,
   Subject,
   Term,
 } from '~/shared/types'
@@ -28,6 +31,7 @@ const canSubmit = computed(() => auth.can('exam_results.submit'))
 const canApprove = computed(() => auth.can('exam_results.approve'))
 const canPublish = computed(() => auth.can('exam_results.publish'))
 const canGenerateReport = computed(() => auth.can('report_cards.generate'))
+const canPublishReport = computed(() => auth.can('report_cards.publish'))
 
 // --- Reference data --------------------------------------------------------
 const loading = ref(false)
@@ -108,12 +112,16 @@ async function loadTerms(sessionId: string) {
   if (!sessionId) {
     terms.value = []
     firstTermId.value = ''
+    reportTermId.value = ''
     return
   }
   const page = await academicsApi.listTerms({ sessionId, perPage: 50 })
   terms.value = page.data
   firstTermId.value =
     terms.value.find((t) => t.isCurrent)?.id ?? terms.value[0]?.id ?? ''
+  if (!terms.value.some((term) => term.id === reportTermId.value)) {
+    reportTermId.value = firstTermId.value
+  }
 }
 
 async function loadExams() {
@@ -157,7 +165,10 @@ watch(
   async () => loadExams(),
 )
 
-onMounted(loadBase)
+onMounted(async () => {
+  await loadBase()
+  if (canGenerateReport.value) await loadReportStudents()
+})
 
 function className(id: string) {
   return classes.value.find((c) => c.id === id)?.name ?? '—'
@@ -321,35 +332,130 @@ async function publishPub(pub: ResultPublicationDetail) {
 }
 
 // --- Report cards ----------------------------------------------------------
+const reportStudents = ref<Student[]>([])
 const reportStudentId = ref('')
+const reportTermId = ref('')
+const reportEnrollment = ref<StudentEnrollmentDetail | null>(null)
 const reportCard = ref<ReportCardDetail | null>(null)
+const reportCards = ref<ReportCardDetail[]>([])
 const reportError = ref<string | null>(null)
 const reportBusy = ref(false)
+const reportContextLoading = ref(false)
+const reportForm = reactive({
+  attendanceSummary: '',
+  teacherRemark: '',
+  principalRemark: '',
+})
+
+const reportStudentOptions = computed(() =>
+  reportStudents.value.map((student) => ({
+    label: `${student.firstName} ${student.lastName} (${student.admissionNumber})`,
+    value: student.id,
+  })),
+)
+const reportTermOptions = computed(() =>
+  terms.value.map((term) => ({ label: term.name, value: term.id })),
+)
+const latestReportVersion = computed(() =>
+  Math.max(0, ...reportCards.value.map((card) => card.version)),
+)
+const canPublishSelectedReport = computed(() => {
+  const card = reportCard.value
+  return Boolean(
+    canPublishReport.value &&
+    card &&
+    card.status !== 'published' &&
+    !card.archivedAt &&
+    card.version === latestReportVersion.value,
+  )
+})
+
+async function loadReportStudents() {
+  try {
+    const page = await peopleApi.listStudents({ perPage: 100 })
+    reportStudents.value = page.data
+    if (!reportStudentId.value) {
+      reportStudentId.value = page.data[0]?.id ?? ''
+    }
+  } catch (e) {
+    reportError.value = formatApiError(e)
+  }
+}
+
+function selectReportVersion(card: ReportCardDetail) {
+  reportCard.value = card
+}
+
+async function loadReportContext() {
+  reportCard.value = null
+  reportCards.value = []
+  reportEnrollment.value = null
+  Object.assign(reportForm, {
+    attendanceSummary: '',
+    teacherRemark: '',
+    principalRemark: '',
+  })
+  if (!reportStudentId.value || !filters.sessionId || !reportTermId.value) return
+
+  reportContextLoading.value = true
+  reportError.value = null
+  try {
+    const [profile, history] = await Promise.all([
+      peopleApi.getStudentProfile(reportStudentId.value),
+      examsApi.listStudentReportCards(reportStudentId.value, {
+        sessionId: filters.sessionId,
+        termId: reportTermId.value,
+        perPage: 50,
+      }),
+    ])
+    reportEnrollment.value = profile.enrollments.find(
+      (enrollment) =>
+        enrollment.sessionId === filters.sessionId &&
+        enrollment.status === 'active',
+    ) ?? null
+    reportCards.value = [...history.data].sort((a, b) => b.version - a.version)
+    reportCard.value = reportCards.value.find((card) => !card.archivedAt) ??
+      reportCards.value[0] ?? null
+    if (reportCard.value) {
+      Object.assign(reportForm, {
+        attendanceSummary: reportCard.value.attendanceSummary ?? '',
+        teacherRemark: reportCard.value.teacherRemark ?? '',
+        principalRemark: reportCard.value.principalRemark ?? '',
+      })
+    }
+  } catch (e) {
+    reportError.value = formatApiError(e)
+  } finally {
+    reportContextLoading.value = false
+  }
+}
+
+watch(reportStudentId, loadReportContext)
+watch(reportTermId, loadReportContext)
 
 async function generateReport() {
-  if (!reportStudentId.value || !filters.sessionId || !firstTermId.value) return
+  const enrollment = reportEnrollment.value
+  if (
+    !reportStudentId.value ||
+    !filters.sessionId ||
+    !reportTermId.value ||
+    !enrollment
+  ) return
+
   reportBusy.value = true
   reportError.value = null
   try {
-    // Look up the student's class enrollment by listing results first.
-    const summary = await examsApi.getStudentResults(
-      reportStudentId.value,
-      filters.sessionId,
-      firstTermId.value,
-    )
-    if (!summary.classId) {
-      throw new Error('Student is not actively enrolled.')
-    }
-    reportCard.value = await examsApi.generateReportCard(
-      reportStudentId.value,
-      {
-        studentId: reportStudentId.value,
-        sessionId: filters.sessionId,
-        termId: firstTermId.value,
-        classId: summary.classId,
-        sectionId: summary.publicationStatus === 'published' ? null : null,
-      },
-    )
+    reportCard.value = await examsApi.generateReportCard(reportStudentId.value, {
+      studentId: reportStudentId.value,
+      sessionId: filters.sessionId,
+      termId: reportTermId.value,
+      classId: enrollment.classId,
+      sectionId: enrollment.sectionId,
+      attendanceSummary: reportForm.attendanceSummary.trim() || null,
+      teacherRemark: reportForm.teacherRemark.trim() || null,
+      principalRemark: reportForm.principalRemark.trim() || null,
+    })
+    await loadReportContext()
   } catch (e) {
     reportError.value = formatApiError(e)
   } finally {
@@ -358,12 +464,22 @@ async function generateReport() {
 }
 
 async function publishReport() {
-  if (!reportCard.value) return
+  if (!reportCard.value || !canPublishSelectedReport.value) return
+  reportBusy.value = true
+  reportError.value = null
   try {
-    reportCard.value = await examsApi.publishReportCard(reportCard.value.id)
+    await examsApi.publishReportCard(reportCard.value.id)
+    await loadReportContext()
   } catch (e) {
     reportError.value = formatApiError(e)
+  } finally {
+    reportBusy.value = false
   }
+}
+
+function formatReportDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
 </script>
 
@@ -512,49 +628,171 @@ async function publishReport() {
     </VcsCard>
 
     <!-- Report card generator -->
-    <VcsCard v-if="canGenerateReport" title="Generate report card">
+    <VcsCard v-if="canGenerateReport" title="Report cards">
+      <template #actions>
+        <span class="text-caption text-text-muted">Versioned generation and publishing</span>
+      </template>
       <p class="text-body-sm text-text-secondary">
-        Compute and (optionally) publish a student's report card from
-        stored assessment + exam scores.
+        Generate a report card from stored scores. Regenerating updates the current
+        draft; after publication it creates a correction draft instead.
       </p>
-      <div class="mt-4 flex flex-wrap gap-2">
-        <VcsInput
-          v-model="reportStudentId"
-          label="Student UUID"
-          placeholder="Student UUID"
-          class="flex-1"
-        />
-        <VcsButton :loading="reportBusy" @click="generateReport">
-          {{ reportBusy ? 'Generating…' : 'Generate' }}
+
+      <form class="mt-5 space-y-4" @submit.prevent="generateReport">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="reportStudentId"
+            label="Student"
+            :options="reportStudentOptions"
+            placeholder="Select a student"
+            required
+          />
+          <VcsSelect
+            v-model="reportTermId"
+            label="Term"
+            :options="reportTermOptions"
+            placeholder="Select a term"
+            required
+          />
+        </div>
+
+        <p v-if="reportContextLoading" class="text-body-sm text-text-muted" role="status">
+          Loading enrollment and report-card history…
+        </p>
+        <div
+          v-else-if="reportEnrollment"
+          class="rounded-md bg-surface-subtle p-3 text-body-sm text-text-secondary"
+        >
+          <span class="font-medium text-text-primary">Enrollment:</span>
+          {{ reportEnrollment.className }}
+          <template v-if="reportEnrollment.sectionName">
+            · {{ reportEnrollment.sectionName }}
+          </template>
+          · {{ reportEnrollment.sessionName }}
+        </div>
+        <p
+          v-else-if="reportStudentId && reportTermId"
+          class="rounded-md bg-warning/10 p-3 text-body-sm text-warning"
+        >
+          This student has no active enrollment in the selected session, so a
+          report card cannot be generated.
+        </p>
+
+        <div class="grid gap-4 lg:grid-cols-3">
+          <label class="block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Attendance summary</span>
+            <textarea
+              v-model="reportForm.attendanceSummary"
+              rows="3"
+              maxlength="2000"
+              class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            />
+          </label>
+          <label class="block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Class teacher's remark</span>
+            <textarea
+              v-model="reportForm.teacherRemark"
+              rows="3"
+              maxlength="5000"
+              class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            />
+          </label>
+          <label class="block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Principal's remark</span>
+            <textarea
+              v-model="reportForm.principalRemark"
+              rows="3"
+              maxlength="5000"
+              class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            />
+          </label>
+        </div>
+
+        <VcsButton
+          type="submit"
+          :loading="reportBusy"
+          :disabled="!reportEnrollment || reportContextLoading || !reportTermId"
+        >
+          Generate / update draft
         </VcsButton>
-      </div>
-      <p v-if="reportError" class="mt-2 text-body-sm text-danger">
+      </form>
+
+      <p v-if="reportError" class="mt-3 text-body-sm text-danger" role="alert">
         {{ reportError }}
       </p>
-      <div
+
+      <section
         v-if="reportCard"
-        class="mt-4 rounded-md border border-border-default p-4"
+        class="mt-5 rounded-md border border-border-default p-4"
       >
-        <p class="text-body-sm font-medium text-text-primary">
-          {{ reportCard.studentName }} ({{ reportCard.admissionNumber }})
-        </p>
-        <p class="text-caption text-text-muted">
-          {{ reportCard.className }} · {{ reportCard.termName }}
-        </p>
-        <p class="mt-2 text-body-sm text-text-secondary">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-body font-semibold text-text-primary">
+                {{ reportCard.studentName }} · Version {{ reportCard.version }}
+              </h3>
+              <VcsStatusBadge :status="reportCard.status" />
+              <VcsBadge v-if="reportCard.archivedAt" tone="neutral">Archived</VcsBadge>
+            </div>
+            <p class="mt-1 text-caption text-text-muted">
+              {{ reportCard.admissionNumber }} · {{ reportCard.className }}
+              <template v-if="reportCard.sectionName"> · {{ reportCard.sectionName }}</template>
+              · {{ reportCard.termName }}
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <VcsButton
+              size="sm"
+              variant="secondary"
+              :to="`/report-cards/${reportCard.id}`"
+            >
+              Preview
+            </VcsButton>
+            <VcsButton
+              v-if="canPublishSelectedReport"
+              size="sm"
+              :loading="reportBusy"
+              @click="publishReport"
+            >
+              Publish latest version
+            </VcsButton>
+          </div>
+        </div>
+        <p class="mt-3 text-body-sm text-text-secondary">
           Total: {{ reportCard.totalScore ?? '—' }} ·
           Average: {{ reportCard.averageScore ?? '—' }}% ·
           Grade: {{ reportCard.overallGrade ?? '—' }}
         </p>
-        <VcsButton
-          v-if="reportCard.status !== 'published' && canPublish"
-          size="sm"
-          class="mt-3"
-          @click="publishReport"
-        >
-          Publish
-        </VcsButton>
-      </div>
+        <p v-if="reportCard.archivedAt" class="mt-2 text-caption text-text-muted">
+          This version is retained for staff history and is not visible to families.
+        </p>
+      </section>
+
+      <section v-if="reportCards.length" class="mt-5 border-t border-border-default pt-4">
+        <h3 class="text-body-sm font-semibold text-text-primary">Version history</h3>
+        <p class="mt-1 text-caption text-text-muted">
+          Publishing the latest version atomically archives every earlier version.
+        </p>
+        <ul class="mt-3 space-y-2">
+          <li
+            v-for="version in reportCards"
+            :key="version.id"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border-default p-3"
+            :class="version.id === reportCard?.id ? 'bg-brand-primary/5' : ''"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-body-sm font-medium text-text-primary">v{{ version.version }}</span>
+              <VcsStatusBadge :status="version.status" />
+              <VcsBadge v-if="version.archivedAt" tone="neutral">Archived</VcsBadge>
+              <span class="text-caption text-text-muted">
+                Updated {{ formatReportDate(version.updatedAt) }}
+              </span>
+            </div>
+            <VcsButton size="sm" variant="ghost" @click="selectReportVersion(version)">
+              View summary
+            </VcsButton>
+          </li>
+        </ul>
+      </section>
     </VcsCard>
 
     <!-- Create / edit exam modal -->

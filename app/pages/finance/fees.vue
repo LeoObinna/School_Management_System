@@ -20,10 +20,12 @@ definePageMeta({ layout: 'staff', permissions: ['fees.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('fees.manage_structure'))
+const canApprove = computed(() => auth.can('fees.approve'))
 
 // --- Reference data --------------------------------------------------------
 const loading = ref(false)
 const loadError = ref<string | null>(null)
+const saveNotice = ref<string | null>(null)
 const structures = ref<FeeStructureDetail[]>([])
 const sessions = ref<AcademicSession[]>([])
 const classes = ref<SchoolClass[]>([])
@@ -99,6 +101,7 @@ function blankItem(): ItemDraft {
 
 function openCreate() {
   editingId.value = null
+  saveNotice.value = null
   Object.assign(form, {
     name: '',
     classId: '',
@@ -112,6 +115,7 @@ function openCreate() {
 
 function openEdit(s: FeeStructureDetail) {
   editingId.value = s.id
+  saveNotice.value = null
   Object.assign(form, {
     name: s.name,
     classId: s.classId ?? '',
@@ -164,12 +168,14 @@ async function submitForm() {
     items,
   }
   try {
-    if (editingId.value) {
-      await financeApi.updateFeeStructure(editingId.value, payload)
-    } else {
-      await financeApi.createFeeStructure(payload)
-    }
+    const saved = editingId.value
+      ? await financeApi.updateFeeStructure(editingId.value, payload)
+      : await financeApi.createFeeStructure(payload)
     editOpen.value = false
+    saveNotice.value =
+      saved.approvalStatus === 'approved'
+        ? null
+        : 'Saved and submitted for owner approval.'
     await loadStructures()
   } catch (e) {
     formError.value = formatApiError(e)
@@ -249,9 +255,41 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
   if (!confirm(`Remove fee item "${item.name}"?`)) return
   try {
     await financeApi.deleteFeeItem(s.id, item.id)
+    saveNotice.value = canApprove.value
+      ? null
+      : 'Saved and submitted for owner approval.'
     await loadStructures()
   } catch (e) {
     loadError.value = formatApiError(e)
+  }
+}
+
+// --- Owner approval -------------------------------------------------------
+const approvalBusy = ref<string | null>(null)
+
+async function approveStructure(s: FeeStructureDetail) {
+  approvalBusy.value = s.id
+  try {
+    await financeApi.approveFeeStructure(s.id)
+    await loadStructures()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    approvalBusy.value = null
+  }
+}
+
+async function rejectStructure(s: FeeStructureDetail) {
+  const reason = window.prompt(`Reason for rejecting "${s.name}"?`)
+  if (!reason?.trim()) return
+  approvalBusy.value = s.id
+  try {
+    await financeApi.rejectFeeStructure(s.id, reason.trim())
+    await loadStructures()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    approvalBusy.value = null
   }
 }
 </script>
@@ -260,7 +298,7 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
   <div class="space-y-6">
     <VcsPageHeader
       title="Fee structures"
-      description="Templates of fees charged per session and class."
+      description="Templates of fees charged per session and class. Changes need owner approval before invoices can use them."
     >
       <template #actions>
         <VcsButton v-if="canManage" @click="openCreate">
@@ -295,12 +333,37 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
     </p>
 
     <div v-else class="space-y-4">
+      <p
+        v-if="saveNotice"
+        class="rounded-md bg-success/10 p-3 text-body-sm text-success"
+      >
+        {{ saveNotice }}
+      </p>
+
       <VcsCard v-if="structures.length === 0" flush>
         <VcsEmptyState title="No fee structures in this session." />
       </VcsCard>
 
       <VcsCard v-for="s in structures" :key="s.id" :title="s.name">
         <template #actions>
+          <VcsButton
+            v-if="canApprove && s.approvalStatus !== 'approved'"
+            variant="secondary"
+            size="sm"
+            :disabled="approvalBusy === s.id"
+            @click="approveStructure(s)"
+          >
+            Approve
+          </VcsButton>
+          <VcsButton
+            v-if="canApprove && s.approvalStatus !== 'rejected'"
+            variant="danger"
+            size="sm"
+            :disabled="approvalBusy === s.id"
+            @click="rejectStructure(s)"
+          >
+            Reject
+          </VcsButton>
           <VcsButton
             v-if="canManage"
             variant="ghost"
@@ -316,8 +379,15 @@ async function removeItem(s: FeeStructureDetail, item: FeeItem) {
             <p class="text-body-sm text-text-secondary">
               {{ className(s.classId) }} · {{ s.sessionName }}
             </p>
+            <VcsStatusBadge :status="s.approvalStatus" />
             <VcsStatusBadge :status="s.isActive ? 'Active' : 'Inactive'" />
           </div>
+          <p
+            v-if="s.rejectionReason"
+            class="text-body-sm text-danger"
+          >
+            Rejected: {{ s.rejectionReason }}
+          </p>
 
           <VcsTable>
             <template #caption>Fee items for {{ s.name }}</template>

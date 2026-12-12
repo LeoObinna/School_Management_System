@@ -1,17 +1,30 @@
 /**
- * Staff document library services (README §23, Phase 14B).
+ * Staff document library services (README §23, Phase 14B) plus the
+ * document lifecycle from requirements §7: four confidentiality
+ * levels, lifecycle statuses, version linkage and a two-person
+ * approval trail.
  *
  * Documents are R2 objects with D1 metadata. Admins see everything;
- * other staff (teachers) only see documents with visibility 'staff'.
- * Routes own the R2 byte transfer and purge returned object keys on
- * delete. Visibility is enforced in both list and single-read paths so
- * a teacher cannot guess an admin-only document id.
+ * other staff only see approved/published documents whose legacy
+ * visibility is 'staff' and whose confidentiality is public/internal.
+ * Bytes are always served through the authorized download endpoint.
  */
-import { and, asc, desc, eq, like, or, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  like,
+  or,
+  type SQL,
+} from 'drizzle-orm'
 import { documents, users } from '../../database/schema'
 import type {
+  DocumentApprove,
   DocumentCreate,
   DocumentListQuery,
+  DocumentReject,
   DocumentUpdate,
 } from '../../shared/schemas'
 import type { DocumentAccess, DocumentListItem } from '../../shared/types'
@@ -24,6 +37,9 @@ async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
 }
 
+const READER_STATUSES = ['approved', 'published'] as const
+const READER_LEVELS = ['public', 'internal'] as const
+
 function listSelect(client: SmsDb) {
   return client
     .select({
@@ -35,9 +51,15 @@ function listSelect(client: SmsDb) {
 }
 
 function visibilityWhere(actor: ActorProfile): SQL | undefined {
-  // Admins (super_admin or admin) bypass the visibility filter.
+  // Admins bypass the reader filter.
   if (actor.isAdmin) return undefined
-  return eq(documents.visibility, 'staff')
+  // Legacy `visibility` is retained so pre-existing admin-only rows do
+  // not become readable when the lifecycle columns default to internal.
+  return and(
+    eq(documents.visibility, 'staff'),
+    inArray(documents.confidentialityLevel, [...READER_LEVELS]),
+    inArray(documents.status, [...READER_STATUSES]),
+  )
 }
 
 export async function listDocuments(
@@ -54,12 +76,30 @@ export async function listDocuments(
   if (query.ownerId) where.push(eq(documents.ownerId, query.ownerId))
   if (query.category) where.push(eq(documents.category, query.category))
   if (query.visibility) {
-    // A non-admin requesting 'admin' visibility would get nothing; still
-    // apply it (the caller gets an empty list, not a leak).
     if (!actor.isAdmin && query.visibility === 'admin') {
       return { data: [] }
     }
     where.push(eq(documents.visibility, query.visibility))
+  }
+  if (query.status) {
+    if (
+      !actor.isAdmin &&
+      !(READER_STATUSES as readonly string[]).includes(query.status)
+    ) {
+      return { data: [] }
+    }
+    where.push(eq(documents.status, query.status))
+  }
+  if (query.confidentialityLevel) {
+    if (
+      !actor.isAdmin &&
+      !(READER_LEVELS as readonly string[]).includes(query.confidentialityLevel)
+    ) {
+      return { data: [] }
+    }
+    where.push(
+      eq(documents.confidentialityLevel, query.confidentialityLevel),
+    )
   }
   if (query.search) {
     const term = `%${query.search}%`
@@ -93,9 +133,17 @@ export async function getDocumentForActor(
   if (!row) {
     throw smsNotFound('Document not found.')
   }
-  if (!actor.isAdmin && row.document.visibility === 'admin') {
-    // Surface as 404 (not 403) to avoid leaking existence.
-    throw smsNotFound('Document not found.')
+  if (!actor.isAdmin) {
+    const readable =
+      row.document.visibility === 'staff' &&
+      (READER_LEVELS as readonly string[]).includes(
+        row.document.confidentialityLevel,
+      ) &&
+      (READER_STATUSES as readonly string[]).includes(row.document.status)
+    if (!readable) {
+      // Surface as 404 (not 403) to avoid leaking existence.
+      throw smsNotFound('Document not found.')
+    }
   }
   return {
     document: toJsonModel(row.document),
@@ -118,6 +166,11 @@ export async function createDocument(
       description: input.description ?? null,
       category: input.category ?? null,
       visibility: input.visibility,
+      confidentialityLevel: input.confidentialityLevel,
+      status: 'draft',
+      version: 1,
+      replacesDocumentId: input.replacesDocumentId ?? null,
+      expiresAt: input.expiresAt ?? null,
       ownerType: input.ownerType,
       ownerId: input.ownerId ?? null,
       objectKey: input.objectKey,
@@ -159,6 +212,10 @@ export async function updateDocument(
   if (input.description !== undefined) values.description = input.description
   if (input.category !== undefined) values.category = input.category
   if (input.visibility !== undefined) values.visibility = input.visibility
+  if (input.confidentialityLevel !== undefined) {
+    values.confidentialityLevel = input.confidentialityLevel
+  }
+  if (input.expiresAt !== undefined) values.expiresAt = input.expiresAt
   values.updatedAt = new Date().toISOString()
 
   await client
@@ -192,4 +249,174 @@ export async function deleteDocument(
     throw smsNotFound('Document not found.')
   }
   return row.objectKey
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle transitions (§7.2)
+// ---------------------------------------------------------------------------
+
+async function reload(id: string): Promise<DocumentListItem> {
+  const client = await db()
+  const [row] = await listSelect(client)
+    .where(eq(documents.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Document not found.')
+  return toJsonModel<DocumentListItem>({
+    ...row.document,
+    createdByName: row.createdByName,
+  })
+}
+
+/** Uploader sends a draft/rejected document for review. */
+export async function submitDocument(
+  id: string,
+  actor: ActorProfile,
+): Promise<DocumentListItem> {
+  const client = await db()
+  const [existing] = await client
+    .select()
+    .from(documents)
+    .where(eq(documents.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Document not found.')
+  if (!actor.isAdmin && existing.createdById !== actor.userId) {
+    throw smsForbidden()
+  }
+  await client
+    .update(documents)
+    .set({
+      status: 'submitted',
+      submittedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(documents.id, id))
+  return reload(id)
+}
+
+/**
+ * Approver publishes or approves a document. Two-person rule: a
+ * restricted/confidential document cannot be approved by its uploader.
+ */
+export async function approveDocument(
+  id: string,
+  input: DocumentApprove,
+  actor: ActorProfile,
+): Promise<DocumentListItem> {
+  const client = await db()
+  const [existing] = await client
+    .select()
+    .from(documents)
+    .where(eq(documents.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Document not found.')
+  const needsSecondPerson =
+    existing.confidentialityLevel === 'restricted' ||
+    existing.confidentialityLevel === 'confidential'
+  if (needsSecondPerson && existing.createdById === actor.userId) {
+    throw smsForbidden(
+      'Restricted and confidential documents must be approved by a second person.',
+    )
+  }
+  const now = new Date().toISOString()
+  await client
+    .update(documents)
+    .set({
+      status: input.publish ? 'published' : 'approved',
+      approvedById: actor.userId,
+      approvedAt: now,
+      rejectionReason: null,
+      updatedAt: now,
+    })
+    .where(eq(documents.id, id))
+  return reload(id)
+}
+
+/** Approver rejects with a reason; the uploader is notified by the route. */
+export async function rejectDocument(
+  id: string,
+  input: DocumentReject,
+  actor: ActorProfile,
+): Promise<DocumentListItem> {
+  const client = await db()
+  const [existing] = await client
+    .select({ id: documents.id })
+    .from(documents)
+    .where(eq(documents.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Document not found.')
+  await client
+    .update(documents)
+    .set({
+      status: 'rejected',
+      rejectionReason: input.reason,
+      approvedById: actor.userId,
+      approvedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(documents.id, id))
+  return reload(id)
+}
+
+/**
+ * Creates the next version of an existing document as a new row. The
+ * previous row is retained (never overwritten), satisfying §7.1 rule 4.
+ */
+export async function createDocumentVersion(
+  sourceId: string,
+  input: DocumentCreate,
+  actor: ActorProfile,
+): Promise<DocumentListItem> {
+  const client = await db()
+  const [source] = await client
+    .select()
+    .from(documents)
+    .where(eq(documents.id, sourceId))
+    .limit(1)
+  if (!source) throw smsNotFound('Document not found.')
+  if (!actor.isAdmin && source.createdById !== actor.userId) {
+    throw smsForbidden()
+  }
+  const [created] = await client
+    .insert(documents)
+    .values({
+      title: input.title,
+      description: input.description ?? source.description,
+      category: input.category ?? source.category,
+      visibility: input.visibility ?? source.visibility,
+      confidentialityLevel:
+        input.confidentialityLevel ?? source.confidentialityLevel,
+      status: 'draft',
+      version: source.version + 1,
+      replacesDocumentId: source.id,
+      expiresAt: input.expiresAt ?? source.expiresAt,
+      ownerType: source.ownerType,
+      ownerId: source.ownerId,
+      objectKey: input.objectKey,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      createdById: actor.userId,
+    })
+    .returning({ id: documents.id })
+  if (!created) throw smsNotFound('Document version could not be saved.')
+  return reload(created.id)
+}
+
+export async function archiveDocument(
+  id: string,
+  actor: ActorProfile,
+): Promise<DocumentListItem> {
+  const client = await db()
+  if (!actor.isAdmin) throw smsForbidden()
+  const [existing] = await client
+    .select({ id: documents.id })
+    .from(documents)
+    .where(eq(documents.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Document not found.')
+  await client
+    .update(documents)
+    .set({ status: 'archived', updatedAt: new Date().toISOString() })
+    .where(eq(documents.id, id))
+  return reload(id)
 }

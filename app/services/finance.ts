@@ -5,25 +5,36 @@
 import { api } from './api'
 import type {
   FeeStructureDetail,
+  FinanceApprovalRequest,
   FinanceSummary,
+  InvoiceAdjustmentResult,
   InvoiceDetail,
+  InvoiceInstalment,
   InvoiceListItem,
   OfficeBankDetails,
   OutstandingRow,
   Paginated,
   PaymentDetail,
-  PaymentListItem,
+  PaymentListResult,
   PaymentReceipt,
+  PaymentRefundResult,
   PaystackConfigStatus,
   PaystackInitializeResult,
   PaystackVerifyResult,
+  StudentDiscount,
+  StudentDiscountWithStudent,
 } from '~/shared/types'
 import type {
   FeeStructureCreate,
   FeeStructureListQuery,
   FeeStructureUpdate,
   FeeItemUpsert,
+  FinanceApprovalApprove,
+  FinanceApprovalReject,
+  FinanceApprovalRequestQuery,
   FinanceSummaryQuery,
+  InstalmentPlanCreate,
+  InvoiceAdjustmentCreate,
   InvoiceCreate,
   InvoiceListQuery,
   InvoiceUpdate,
@@ -33,6 +44,9 @@ import type {
   PaymentRefund,
   PaymentVerify,
   PaystackInitialize,
+  StudentDiscountCreate,
+  StudentDiscountListQuery,
+  StudentDiscountUpdate,
 } from '~/shared/schemas'
 
 type Params = Record<string, string | number | boolean | undefined>
@@ -47,6 +61,10 @@ export const financeApi = {
     api.get<FeeStructureDetail>(`/fee-structures/${id}`),
   updateFeeStructure: (id: string, body: FeeStructureUpdate) =>
     api.put<FeeStructureDetail>(`/fee-structures/${id}`, body),
+  approveFeeStructure: (id: string) =>
+    api.post<FeeStructureDetail>(`/fee-structures/${id}/approve`),
+  rejectFeeStructure: (id: string, reason: string) =>
+    api.post<FeeStructureDetail>(`/fee-structures/${id}/reject`, { reason }),
   addFeeItem: (id: string, body: FeeItemUpsert) =>
     api.post<FeeStructureDetail>(`/fee-structures/${id}/items`, body),
   updateFeeItem: (
@@ -76,10 +94,31 @@ export const financeApi = {
     api.post<InvoiceDetail>(`/invoices/${id}/issue`),
   voidInvoice: (id: string) =>
     api.post<InvoiceDetail>(`/invoices/${id}/void`),
+  adjustInvoice: (id: string, body: InvoiceAdjustmentCreate) =>
+    api.post<InvoiceAdjustmentResult>(`/invoices/${id}/adjustments`, body),
+
+  // --- Instalment plans (§5.4 / §19) --------------------------------------
+  listInvoiceInstalments: (id: string) =>
+    api.get<InvoiceInstalment[]>(`/invoices/${id}/instalments`),
+  generateInvoiceInstalments: (id: string, body: InstalmentPlanCreate) =>
+    api.post<InvoiceInstalment[]>(`/invoices/${id}/instalments`, body),
+
+  // --- Scholarships & discounts (§5.4 / §16.1) ---------------------------
+  listDiscounts: (params?: Partial<StudentDiscountListQuery>) =>
+    api.get<{ data: StudentDiscountWithStudent[]; total: number }>(
+      '/finance/discounts',
+      { params: params as Params },
+    ),
+  createDiscount: (body: StudentDiscountCreate) =>
+    api.post<StudentDiscount>('/finance/discounts', body),
+  updateDiscount: (id: string, body: StudentDiscountUpdate) =>
+    api.put<StudentDiscount>(`/finance/discounts/${id}`, body),
+  deleteDiscount: (id: string) =>
+    api.del<{ ok: boolean }>(`/finance/discounts/${id}`),
 
   // --- Payments ----------------------------------------------------------
   listPayments: (params?: Partial<PaymentListQuery>) =>
-    api.get<{ data: PaymentListItem[] }>('/payments', { params }),
+    api.get<PaymentListResult>('/payments', { params }),
   getPayment: (id: string) =>
     api.get<PaymentDetail>(`/payments/${id}`),
   recordPayment: (body: PaymentCreate) =>
@@ -87,9 +126,28 @@ export const financeApi = {
   verifyPayment: (id: string, body: PaymentVerify = {}) =>
     api.post<PaymentDetail>(`/payments/${id}/verify`, body),
   refundPayment: (id: string, body: PaymentRefund = {}) =>
-    api.post<PaymentDetail>(`/payments/${id}/refund`, body),
+    api.post<PaymentRefundResult>(`/payments/${id}/refund`, body),
   getReceipt: (id: string) =>
     api.get<PaymentReceipt>(`/payments/${id}/receipt`),
+
+  // --- Maker-checker approvals (§5.4 / §19.5) ------------------------------
+  listApprovalRequests: (params?: Partial<FinanceApprovalRequestQuery>) =>
+    api.get<{ data: FinanceApprovalRequest[]; total: number }>(
+      '/finance/approval-requests',
+      { params },
+    ),
+  getApprovalRequest: (id: string) =>
+    api.get<FinanceApprovalRequest>(`/finance/approval-requests/${id}`),
+  approveApprovalRequest: (id: string, body: FinanceApprovalApprove = {}) =>
+    api.post<FinanceApprovalRequest>(
+      `/finance/approval-requests/${id}/approve`,
+      body,
+    ),
+  rejectApprovalRequest: (id: string, body: FinanceApprovalReject) =>
+    api.post<FinanceApprovalRequest>(
+      `/finance/approval-requests/${id}/reject`,
+      body,
+    ),
 
   // --- Paystack online checkout (Phase 15) --------------------------------
   getPaystackConfig: () =>

@@ -83,13 +83,17 @@ export const PERMISSION_SLUGS = [
   'report_cards.publish',
   'fees.view',
   'fees.manage_structure',
+  'fees.approve',
+  'fees.discounts.manage',
   'invoices.view',
   'invoices.create',
   'invoices.update',
+  'invoices.instalments.manage',
   'payments.view',
   'payments.record',
   'payments.verify',
   'payments.refund',
+  'payments.approve',
   'receipts.view',
   'receipts.generate',
   'finance.export',
@@ -117,8 +121,19 @@ export const PERMISSION_SLUGS = [
   'gallery.manage',
   'documents.view',
   'documents.manage',
+  'documents.approve',
   'inventory.view',
   'inventory.manage',
+  'security.view',
+  'security.gate.manage',
+  'security.student_gate.manage',
+  'security.pickup.manage',
+  'security.pickup.request',
+  'security.visitors.manage',
+  'security.incidents.report',
+  'security.incidents.manage',
+  'security.emergency.manage',
+  'security.emergency.respond',
   'reports.view',
   'reports.export',
   'audit_logs.view',
@@ -154,7 +169,15 @@ export const PERMISSIONS: PermissionSeed[] = PERMISSION_SLUGS.map((slug) => ({
 // Roles (README §7)
 // ---------------------------------------------------------------------------
 export interface RoleSeed {
-  slug: 'super_admin' | 'admin' | 'teacher' | 'student' | 'parent'
+  slug:
+    | 'super_admin'
+    | 'admin'
+    | 'owner'
+    | 'accountant'
+    | 'security'
+    | 'teacher'
+    | 'student'
+    | 'parent'
   name: string
   description: string
   isSystem: boolean
@@ -174,6 +197,27 @@ export const ROLES: RoleSeed[] = [
     description:
       'Broad school operations across people, academics, admissions, attendance, results, finance and communications.',
     isSystem: true,
+  },
+  {
+    slug: 'owner',
+    name: 'Owner / Proprietor',
+    description:
+      'Oversight and approvals: enrolment, finance, academic performance, staff and governance reports.',
+    isSystem: false,
+  },
+  {
+    slug: 'accountant',
+    name: 'Accountant',
+    description:
+      'Finance module: fee structures, invoices, payments, receipts, expenses and financial reports.',
+    isSystem: false,
+  },
+  {
+    slug: 'security',
+    name: 'Security Officer',
+    description:
+      'Gate and safety module: staff attendance, drop-off/pick-up, visitors, incidents and emergencies.',
+    isSystem: false,
   },
   {
     slug: 'teacher',
@@ -202,9 +246,13 @@ export const ROLES: RoleSeed[] = [
 // also granted all rows explicitly for transparent reporting.
 const ALL: PermissionSlug[] = PERMISSION_SLUGS.slice()
 
-// Admin: broad operations, but not role/permission administration or
-// system-level audit access.
-const ADMIN_EXCLUDE: PermissionSlug[] = ['roles.manage', 'audit_logs.view']
+// Admin: broad operations, but not role/permission administration,
+// system-level audit access, or owner-only fee approval (§6.5).
+const ADMIN_EXCLUDE: PermissionSlug[] = [
+  'roles.manage',
+  'audit_logs.view',
+  'fees.approve',
+]
 
 // Teacher: classroom delivery and grading. No finance access.
 const TEACHER_PERMISSIONS: PermissionSlug[] = [
@@ -246,6 +294,8 @@ const TEACHER_PERMISSIONS: PermissionSlug[] = [
   'gallery.view',
   'documents.view',
   'inventory.view',
+  'security.incidents.report',
+  'security.emergency.respond',
   'reports.view',
 ]
 
@@ -286,11 +336,102 @@ const PARENT_PERMISSIONS: PermissionSlug[] = [
   'messages.send',
   'events.view',
   'gallery.view',
+  'security.pickup.request',
+]
+
+// Owner: read-only oversight across every domain plus approvals where
+// the requirements assign the owner as final approver.
+const OWNER_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'parents.view',
+  'teachers.view',
+  'staff.view',
+  'academic_sessions.view',
+  'terms.view',
+  'classes.view',
+  'sections.view',
+  'subjects.view',
+  'enrollments.view',
+  'attendance.view',
+  'exam_results.view',
+  'report_cards.view',
+  'fees.view',
+  'fees.approve',
+  'fees.discounts.manage',
+  'invoices.view',
+  'invoices.instalments.manage',
+  'payments.view',
+  'payments.approve',
+  'receipts.view',
+  'finance.export',
+  'admissions.view',
+  'documents.view',
+  'documents.approve',
+  'security.view',
+  'reports.view',
+  'reports.export',
+  'announcements.view',
+  'notifications.view',
+  'messages.view',
+  'events.view',
+  'gallery.view',
+]
+
+// Accountant: finance only — no grades, medical or discipline records.
+const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'parents.view',
+  'fees.view',
+  'fees.manage_structure',
+  'fees.discounts.manage',
+  'invoices.view',
+  'invoices.create',
+  'invoices.update',
+  'invoices.instalments.manage',
+  'payments.view',
+  'payments.record',
+  'payments.verify',
+  'payments.refund',
+  'receipts.view',
+  'receipts.generate',
+  'finance.export',
+  'documents.view',
+  'reports.view',
+  'reports.export',
+  'announcements.view',
+  'notifications.view',
+  'messages.view',
+  'events.view',
+  'gallery.view',
+]
+
+// Security: gate and safety only — no grades, fees, medical or private
+// teacher-parent messages.
+const SECURITY_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'teachers.view',
+  'staff.view',
+  'security.view',
+  'security.gate.manage',
+  'security.student_gate.manage',
+  'security.pickup.manage',
+  'security.visitors.manage',
+  'security.incidents.report',
+  'security.incidents.manage',
+  'security.emergency.respond',
+  'notifications.view',
+  'messages.view',
 ]
 
 export const ROLE_PERMISSIONS: Record<RoleSeed['slug'], PermissionSlug[]> = {
   super_admin: ALL,
   admin: ALL.filter((slug) => !ADMIN_EXCLUDE.includes(slug)),
+  owner: OWNER_PERMISSIONS,
+  accountant: ACCOUNTANT_PERMISSIONS,
+  security: SECURITY_PERMISSIONS,
   teacher: TEACHER_PERMISSIONS,
   student: STUDENT_PERMISSIONS,
   parent: PARENT_PERMISSIONS,

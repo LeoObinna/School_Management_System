@@ -14,6 +14,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   like,
   lte,
   or,
@@ -30,6 +31,7 @@ import { toJsonList, toJsonModel } from '../utils/serialize'
 import {
   announcements,
   messages,
+  notificationDeliveries,
   notifications,
   users,
 } from '../../database/schema'
@@ -48,6 +50,8 @@ import type {
   Message,
   MessageListItem,
   Notification,
+  NotificationDelivery,
+  NotificationListItem,
   Paginated,
 } from '../../shared/types'
 import {
@@ -423,7 +427,7 @@ export async function archiveAnnouncement(
 export async function listNotifications(
   query: NotificationListQuery,
   actor: CommunicationActor,
-): Promise<Paginated<Notification>> {
+): Promise<Paginated<NotificationListItem>> {
   const client = await db()
   const where: Array<SQL | undefined> = [
     eq(notifications.userId, actor.userId),
@@ -454,8 +458,31 @@ export async function listNotifications(
     .limit(query.perPage)
     .offset((query.page - 1) * query.perPage)
 
+  const deliveriesByNotification = new Map<string, NotificationDelivery[]>()
+  if (rows.length > 0) {
+    const deliveryRows = await client
+      .select()
+      .from(notificationDeliveries)
+      .where(
+        inArray(
+          notificationDeliveries.notificationId,
+          rows.map((row) => row.id),
+        ),
+      )
+      .orderBy(desc(notificationDeliveries.createdAt))
+    for (const delivery of toJsonList<NotificationDelivery>(deliveryRows)) {
+      if (!delivery.notificationId) continue
+      const entries = deliveriesByNotification.get(delivery.notificationId) ?? []
+      entries.push(delivery)
+      deliveriesByNotification.set(delivery.notificationId, entries)
+    }
+  }
+
   return {
-    data: toJsonList<Notification>(rows),
+    data: rows.map((row) => ({
+      ...toJsonModel<Notification>(row),
+      deliveries: deliveriesByNotification.get(row.id) ?? [],
+    })),
     meta: {
       currentPage: query.page,
       perPage: query.perPage,

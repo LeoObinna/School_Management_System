@@ -342,7 +342,7 @@ onMounted(async () => {
               <th scope="col">Adm no.</th>
               <th scope="col">Name</th>
               <th scope="col">Status</th>
-              <th v-if="canUpdate || canDelete" scope="col" class="text-right">Actions</th>
+              <th scope="col" class="text-right">Actions</th>
             </tr>
           </template>
           <tr
@@ -357,8 +357,15 @@ onMounted(async () => {
               {{ student.firstName }} {{ student.lastName }}
             </td>
             <td><VcsStatusBadge :status="student.status" /></td>
-            <td v-if="canUpdate || canDelete" class="text-right" @click.stop>
+            <td class="text-right" @click.stop>
               <div class="flex flex-wrap justify-end gap-2">
+                <VcsButton
+                  size="sm"
+                  variant="ghost"
+                  :to="`/students/${student.id}`"
+                >
+                  View profile
+                </VcsButton>
                 <VcsButton
                   v-if="canUpdate"
                   size="sm"

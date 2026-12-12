@@ -69,20 +69,28 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-6">
-    <header>
-      <h1 class="font-display text-2xl font-semibold text-text-primary">
-        Welcome back{{ dashboard ? `, ${dashboard.profile.firstName}` : '' }}
-      </h1>
-      <p v-if="dashboard" class="mt-1 text-sm text-text-secondary">
-        {{ dashboard.profile.admissionNumber }}
-        <span v-if="dashboard.activeEnrollment">
-          · {{ dashboard.activeEnrollment.className
-          }}<template v-if="dashboard.activeEnrollment.sectionName">
-            ({{ dashboard.activeEnrollment.sectionName }})</template
-          >
-          · {{ dashboard.activeEnrollment.sessionName }}
-        </span>
-      </p>
+    <header class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-semibold text-text-primary">
+          Welcome back{{ dashboard ? `, ${dashboard.profile.firstName}` : '' }}
+        </h1>
+        <p v-if="dashboard" class="mt-1 text-sm text-text-secondary">
+          {{ dashboard.profile.admissionNumber }}
+          <span v-if="dashboard.activeEnrollment">
+            · {{ dashboard.activeEnrollment.className
+            }}<template v-if="dashboard.activeEnrollment.sectionName">
+              ({{ dashboard.activeEnrollment.sectionName }})</template
+            >
+            · {{ dashboard.activeEnrollment.sessionName }}
+          </span>
+        </p>
+      </div>
+      <NuxtLink
+        to="/portal/student/profile"
+        class="text-sm text-brand-primary hover:underline"
+      >
+        My profile →
+      </NuxtLink>
     </header>
 
     <div
@@ -182,9 +190,14 @@ onMounted(async () => {
 
       <!-- Recent published scores -->
       <section class="rounded-xl border border-border-default bg-surface p-6">
-        <h2 class="text-base font-semibold text-text-primary">
-          Recent results
-        </h2>
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-base font-semibold text-text-primary">
+            Recent results
+          </h2>
+          <NuxtLink to="/my-results" class="text-sm text-brand-primary hover:underline">
+            View results →
+          </NuxtLink>
+        </div>
         <p
           v-if="dashboard.recentScores.length === 0"
           class="mt-3 text-sm text-text-muted"
