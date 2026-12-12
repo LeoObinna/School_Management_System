@@ -20,10 +20,13 @@ import type {
   IncidentReportItem,
   IncidentSeverity,
   PickupAuthorizationItem,
+  PickupQrCredential,
   SecurityOverview,
   StaffGateLogListItem,
+  StaffHoursReconciliation,
   StudentGateLogListItem,
   VisitorLogItem,
+  VisitorPreRegistrationItem,
 } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['security.view'] })
@@ -36,7 +39,14 @@ const canVisitors = computed(() => auth.can('security.visitors.manage'))
 const canIncidents = computed(() => auth.can('security.incidents.manage'))
 const canEmergency = computed(() => auth.can('security.emergency.manage'))
 
-type Tab = 'gate' | 'pickup' | 'visitors' | 'incidents' | 'emergency' | 'campus'
+type Tab =
+  | 'gate'
+  | 'pickup'
+  | 'visitors'
+  | 'incidents'
+  | 'emergency'
+  | 'campus'
+  | 'hours'
 const tab = ref<Tab>('gate')
 
 const overview = ref<SecurityOverview | null>(null)
@@ -52,6 +62,10 @@ const visitors = ref<VisitorLogItem[]>([])
 const incidents = ref<IncidentReportItem[]>([])
 const activeEmergency = ref<EmergencyAlertItem | null>(null)
 const crossCheck = ref<AttendanceGateCrossCheck | null>(null)
+const preRegistrations = ref<VisitorPreRegistrationItem[]>([])
+const qrCredential = ref<PickupQrCredential | null>(null)
+const qrOpen = ref(false)
+const hours = ref<StaffHoursReconciliation | null>(null)
 
 // Select option sources ------------------------------------------------
 const teacherOptions = ref<Array<{ label: string; value: string }>>([])
@@ -142,6 +156,18 @@ async function loadPickups() {
 
 async function loadVisitors() {
   visitors.value = (await securityApi.visitors.list({ perPage: 100, order: 'desc' })).data
+  preRegistrations.value = (
+    await securityApi.visitorPreRegistrations.list({ perPage: 100 })
+  ).data
+}
+
+async function loadHours() {
+  const to = new Date()
+  const from = new Date(to.getTime() - 29 * 86_400_000)
+  hours.value = await securityApi.staffHours({
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+  })
 }
 
 async function loadIncidents() {
@@ -159,6 +185,7 @@ async function refreshTab() {
     else if (tab.value === 'visitors') await loadVisitors()
     else if (tab.value === 'incidents') await loadIncidents()
     else if (tab.value === 'campus') await loadCampus()
+    else if (tab.value === 'hours') await loadHours()
   } catch (e) {
     actionError.value = formatApiError(e)
   }
@@ -394,6 +421,101 @@ async function checkoutVisitor(item: VisitorLogItem) {
 }
 
 // ---------------------------------------------------------------------
+// Visitor pre-registration (§5.5)
+// ---------------------------------------------------------------------
+const preRegFormOpen = ref(false)
+const preRegForm = reactive({
+  visitorName: '',
+  phone: '',
+  organization: '',
+  purpose: '',
+  hostName: '',
+  expectedAt: '',
+  notes: '',
+})
+
+function openPreRegForm() {
+  Object.assign(preRegForm, {
+    visitorName: '',
+    phone: '',
+    organization: '',
+    purpose: '',
+    hostName: '',
+    expectedAt: '',
+    notes: '',
+  })
+  preRegFormOpen.value = true
+}
+
+async function submitPreRegistration() {
+  if (!preRegForm.visitorName.trim() || !preRegForm.purpose.trim() || !preRegForm.expectedAt) {
+    actionError.value = 'Name, purpose and expected time are required.'
+    return
+  }
+  loading.value = true
+  actionError.value = null
+  try {
+    await securityApi.visitorPreRegistrations.create({
+      visitorName: preRegForm.visitorName.trim(),
+      phone: preRegForm.phone || undefined,
+      organization: preRegForm.organization || undefined,
+      purpose: preRegForm.purpose.trim(),
+      hostName: preRegForm.hostName.trim() || 'Front desk',
+      expectedAt: new Date(preRegForm.expectedAt).toISOString(),
+      notes: preRegForm.notes || undefined,
+    })
+    preRegFormOpen.value = false
+    flash('Visitor pre-registered.')
+    await loadVisitors()
+  } catch (e) {
+    actionError.value = formatApiError(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function checkInPreRegistration(item: VisitorPreRegistrationItem) {
+  await run(
+    () => securityApi.visitorPreRegistrations.checkIn(item.id),
+    'Visitor checked in.',
+  )
+}
+
+async function cancelPreRegistration(item: VisitorPreRegistrationItem) {
+  await run(
+    () => securityApi.visitorPreRegistrations.cancel(item.id),
+    'Pre-registration cancelled.',
+  )
+}
+
+// ---------------------------------------------------------------------
+// Pick-up QR credential (§5.5)
+// ---------------------------------------------------------------------
+async function issueQr(item: PickupAuthorizationItem) {
+  loading.value = true
+  actionError.value = null
+  try {
+    qrCredential.value = await securityApi.pickup.issueQr(item.id)
+    qrOpen.value = true
+  } catch (e) {
+    actionError.value = formatApiError(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+// ---------------------------------------------------------------------
+// Emergency parent broadcast (§6)
+// ---------------------------------------------------------------------
+async function notifyParents() {
+  if (!activeEmergency.value) return
+  await run(
+    () => securityApi.emergency.notifyParents(activeEmergency.value!.id),
+    'Parents notified.',
+  )
+}
+
+// ---------------------------------------------------------------------
 // Incidents
 // ---------------------------------------------------------------------
 const incidentFormOpen = ref(false)
@@ -530,6 +652,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'incidents', label: 'Incidents' },
   { id: 'emergency', label: 'Emergency' },
   { id: 'campus', label: 'On campus' },
+  { id: 'hours', label: 'Staff hours' },
 ]
 </script>
 
@@ -843,6 +966,14 @@ const TABS: Array<{ id: Tab; label: string }> = [
               <VcsButton
                 v-if="p.status === 'approved'"
                 size="sm"
+                variant="secondary"
+                @click="issueQr(p)"
+              >
+                QR code
+              </VcsButton>
+              <VcsButton
+                v-if="p.status === 'approved'"
+                size="sm"
                 variant="danger"
                 @click="reviewPickup(p, 'revoked')"
               >
@@ -859,7 +990,46 @@ const TABS: Array<{ id: Tab; label: string }> = [
     <VcsCard v-else-if="tab === 'visitors'">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-h5 text-text-primary">Visitor register</h2>
-        <VcsButton v-if="canVisitors" @click="openVisitorForm">Check in visitor</VcsButton>
+        <div class="flex flex-wrap gap-2">
+          <VcsButton v-if="canVisitors" variant="secondary" @click="openPreRegForm">
+            Pre-register visitor
+          </VcsButton>
+          <VcsButton v-if="canVisitors" @click="openVisitorForm">Check in visitor</VcsButton>
+        </div>
+      </div>
+
+      <!-- Pre-registered visitors expected today / upcoming -->
+      <div v-if="canVisitors && preRegistrations.length > 0" class="mt-4">
+        <h3 class="text-body-sm font-semibold uppercase tracking-wide text-text-muted">
+          Expected visitors
+        </h3>
+        <VcsTable class="mt-2">
+          <template #header>
+            <tr>
+              <th scope="col">Visitor</th>
+              <th scope="col">Host</th>
+              <th scope="col">Expected</th>
+              <th scope="col">Code</th>
+              <th scope="col">Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </template>
+          <tr v-for="p in preRegistrations" :key="p.id">
+            <td>{{ p.visitorName }}<span v-if="p.organization" class="text-text-muted"> · {{ p.organization }}</span></td>
+            <td>{{ p.hostName }}</td>
+            <td>{{ fmtDateTime(p.expectedAt) }}</td>
+            <td class="font-mono">{{ p.referenceCode }}</td>
+            <td><VcsStatusBadge :status="p.status" /></td>
+            <td class="space-x-2 whitespace-nowrap">
+              <template v-if="p.status === 'expected'">
+                <VcsButton size="sm" @click="checkInPreRegistration(p)">Check in</VcsButton>
+                <VcsButton size="sm" variant="ghost" @click="cancelPreRegistration(p)">
+                  Cancel
+                </VcsButton>
+              </template>
+            </td>
+          </tr>
+        </VcsTable>
       </div>
       <VcsTable class="mt-3">
         <template #caption>Visitors</template>
@@ -962,6 +1132,9 @@ const TABS: Array<{ id: Tab; label: string }> = [
           <VcsButton v-if="canEmergency" variant="danger" @click="resolveEmergency">
             Resolve emergency
           </VcsButton>
+          <VcsButton v-if="canEmergency" variant="secondary" @click="notifyParents">
+            Notify all parents
+          </VcsButton>
         </div>
       </VcsCard>
 
@@ -1015,6 +1188,53 @@ const TABS: Array<{ id: Tab; label: string }> = [
       </VcsCard>
     </div>
 
+    <!-- Staff hours reconciliation (§6 / §17) -->
+    <div v-else-if="tab === 'hours'" class="space-y-4">
+      <VcsCard>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-h5 text-text-primary">Gate hours &amp; leave reconciliation</h2>
+            <p class="mt-1 text-body-sm text-text-secondary">
+              {{ hours?.from ?? '—' }} → {{ hours?.to ?? '—' }} · closed in/out
+              intervals only. Approved leave is never counted as an absence.
+            </p>
+          </div>
+          <VcsButton variant="secondary" :disabled="loading" @click="loadHours">
+            Refresh
+          </VcsButton>
+        </div>
+        <VcsTable class="mt-3">
+          <template #header>
+            <tr>
+              <th scope="col">Person</th>
+              <th scope="col">Staff no.</th>
+              <th scope="col">Days present</th>
+              <th scope="col">Hours worked</th>
+              <th scope="col">Late (min)</th>
+              <th scope="col">Leave days</th>
+              <th scope="col">Unexplained</th>
+            </tr>
+          </template>
+          <tr v-for="row in hours?.rows ?? []" :key="`${row.personType}:${row.personId}`">
+            <td>{{ row.personName }}</td>
+            <td>{{ row.staffNumber ?? '—' }}</td>
+            <td>{{ row.daysPresent }}</td>
+            <td>{{ row.hoursWorked }}</td>
+            <td>{{ row.lateMinutes }}</td>
+            <td>{{ row.approvedLeaveDays }}</td>
+            <td :class="row.unexplainedAbsences > 0 ? 'font-semibold text-danger' : ''">
+              {{ row.unexplainedAbsences }}
+            </td>
+          </tr>
+        </VcsTable>
+        <VcsEmptyState
+          v-if="!hours || hours.rows.length === 0"
+          title="No gate activity"
+          description="Staff gate scans in this period will appear here."
+        />
+      </VcsCard>
+    </div>
+
     <!-- Modals -->
     <VcsModal :open="pickupFormOpen" title="Add pick-up person" @close="pickupFormOpen = false">
       <form class="space-y-3" @submit.prevent="submitPickup">
@@ -1054,6 +1274,44 @@ const TABS: Array<{ id: Tab; label: string }> = [
           <VcsButton type="submit" :loading="loading">Check in</VcsButton>
         </div>
       </form>
+    </VcsModal>
+
+    <VcsModal
+      :open="preRegFormOpen"
+      title="Pre-register visitor"
+      @close="preRegFormOpen = false"
+    >
+      <form class="space-y-3" @submit.prevent="submitPreRegistration">
+        <VcsInput v-model="preRegForm.visitorName" label="Visitor name" />
+        <VcsInput v-model="preRegForm.phone" label="Phone" type="tel" />
+        <VcsInput v-model="preRegForm.organization" label="Organisation" />
+        <VcsInput v-model="preRegForm.purpose" label="Purpose of visit" />
+        <VcsInput v-model="preRegForm.hostName" label="Host" />
+        <VcsInput v-model="preRegForm.expectedAt" label="Expected at" type="datetime-local" />
+        <div class="flex justify-end gap-2 pt-2">
+          <VcsButton type="button" variant="secondary" @click="preRegFormOpen = false">Cancel</VcsButton>
+          <VcsButton type="submit" :loading="loading">Pre-register</VcsButton>
+        </div>
+      </form>
+    </VcsModal>
+
+    <VcsModal :open="qrOpen" title="Pick-up QR credential" @close="qrOpen = false">
+      <div v-if="qrCredential" class="space-y-3 text-center">
+        <p class="text-body-sm text-text-secondary">
+          {{ qrCredential.personName }} collecting {{ qrCredential.studentName }}
+        </p>
+        <img
+          :src="qrCredential.qrDataUrl"
+          alt="Pick-up QR code"
+          class="mx-auto h-64 w-64"
+        >
+        <p class="break-all font-mono text-caption text-text-muted">
+          {{ qrCredential.token }}
+        </p>
+        <p v-if="qrCredential.expiresAt" class="text-caption text-text-muted">
+          Expires {{ fmtDateTime(qrCredential.expiresAt) }}
+        </p>
+      </div>
     </VcsModal>
 
     <VcsModal :open="incidentFormOpen" title="Report incident" @close="incidentFormOpen = false">

@@ -11,6 +11,8 @@ import type {
   AssessmentTypeUpdate,
   ExamCreate,
   ExamListQuery,
+  ExamModerationDecision,
+  ExamPaperLock,
   ExamScoreBulk,
   ExamScoreCsvBulk,
   ExamSubjectUpsert,
@@ -66,6 +68,12 @@ export const examsApi = {
     api.post<ExamDetail>(`/exams/${id}/open`),
   closeExam: (id: string) =>
     api.post<ExamDetail>(`/exams/${id}/close`),
+  submitForModeration: (id: string) =>
+    api.post<ExamDetail>(`/exams/${id}/submit-moderation`, {}),
+  moderate: (id: string, body: ExamModerationDecision) =>
+    api.post<ExamDetail>(`/exams/${id}/moderate`, body),
+  setPaperLock: (id: string, body: ExamPaperLock) =>
+    api.post<ExamDetail>(`/exams/${id}/paper-lock`, body),
 
   // --- Exam subjects ----------------------------------------------------
   addExamSubject: (examId: string, body: ExamSubjectUpsert) =>

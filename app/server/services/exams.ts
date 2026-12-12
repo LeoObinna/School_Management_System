@@ -862,6 +862,11 @@ export async function updateExam(
   if (!existing) {
     throw smsNotFound('Exam not found.')
   }
+  if (existing.paperLockedAt) {
+    throw smsConflict(
+      'The exam paper is locked. Unlock it before editing the exam.',
+    )
+  }
   const merged = {
     sessionId: input.sessionId ?? existing.sessionId,
     termId: input.termId !== undefined ? input.termId : existing.termId,
@@ -894,6 +899,105 @@ export async function setExamStatus(
   if (!row) {
     throw smsNotFound('Exam not found.')
   }
+  return getExam(id)
+}
+
+// ---------------------------------------------------------------------------
+// Head-of-department moderation + secure paper locking (requirements §6)
+// ---------------------------------------------------------------------------
+
+/** Teacher/admin sends a drafted exam to the head of department. */
+export async function submitExamForModeration(
+  id: string,
+): Promise<ExamDetail> {
+  const client = await db()
+  const [existing] = await client
+    .select({
+      id: exams.id,
+      moderationStatus: exams.moderationStatus,
+      paperLockedAt: exams.paperLockedAt,
+    })
+    .from(exams)
+    .where(eq(exams.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Exam not found.')
+  if (existing.paperLockedAt) {
+    throw smsConflict('Unlock the paper before sending it for moderation.')
+  }
+  if (existing.moderationStatus === 'submitted') {
+    throw smsConflict('This exam is already awaiting moderation.')
+  }
+  await client
+    .update(exams)
+    .set({
+      moderationStatus: 'submitted',
+      moderationNotes: null,
+      moderatedById: null,
+      moderatedAt: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(exams.id, id))
+  return getExam(id)
+}
+
+/** Head of department approves or rejects a submitted exam paper. */
+export async function moderateExam(
+  id: string,
+  decision: { decision: 'approved' | 'rejected'; notes?: string | null },
+  actorId: string,
+): Promise<ExamDetail> {
+  const client = await db()
+  const [existing] = await client
+    .select({ id: exams.id, moderationStatus: exams.moderationStatus })
+    .from(exams)
+    .where(eq(exams.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Exam not found.')
+  if (existing.moderationStatus !== 'submitted') {
+    throw smsConflict('Only a submitted exam can be moderated.')
+  }
+  await client
+    .update(exams)
+    .set({
+      moderationStatus: decision.decision,
+      moderatedById: actorId,
+      moderatedAt: new Date().toISOString(),
+      moderationNotes: decision.notes ?? null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(exams.id, id))
+  return getExam(id)
+}
+
+/**
+ * Locks or unlocks the examination paper. Locking is the control that
+ * prevents silent edits after moderation and stops score entry until an
+ * authorised officer releases it.
+ */
+export async function setExamPaperLock(
+  id: string,
+  locked: boolean,
+  actorId: string,
+): Promise<ExamDetail> {
+  const client = await db()
+  const [existing] = await client
+    .select({ id: exams.id, moderationStatus: exams.moderationStatus })
+    .from(exams)
+    .where(eq(exams.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Exam not found.')
+  if (locked && existing.moderationStatus !== 'approved') {
+    throw smsConflict('Only an approved exam paper can be locked.')
+  }
+  const now = new Date().toISOString()
+  await client
+    .update(exams)
+    .set({
+      paperLockedAt: locked ? now : null,
+      paperLockedById: locked ? actorId : null,
+      updatedAt: now,
+    })
+    .where(eq(exams.id, id))
   return getExam(id)
 }
 
@@ -1347,12 +1451,18 @@ export async function bulkUpsertExamScores(
       sessionId: exams.sessionId,
       termId: exams.termId,
       classId: exams.classId,
+      paperLockedAt: exams.paperLockedAt,
     })
     .from(exams)
     .where(eq(exams.id, es.examId))
     .limit(1)
   if (!exam) {
     throw smsNotFound('Exam not found.')
+  }
+  if (exam.paperLockedAt) {
+    throw smsConflict(
+      'The exam paper is locked. An exam officer must unlock it before scores can change.',
+    )
   }
   await assertScoresUnlocked(
     client,

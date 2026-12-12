@@ -4735,3 +4735,124 @@ trusts a client-supplied family id.
   pins the case where a parent's `assignments.view` grant would otherwise
   mark them as staff.
 - No production migration, commit or deploy was performed in this phase.
+
+---
+
+## Phase 26 — Operational completeness (2026-12-12)
+
+Closes the remaining "partial" checklist items that are data- or
+workflow-backed. Migration `0012_phase26_operations.sql` is the only
+schema change.
+
+**Account security (§8 / §15)**
+- `users` gains `failed_login_attempts`, `locked_until`,
+  `last_failed_login_at`. `shared/utils/login-lock.ts` is the pure policy:
+  5 consecutive failures lock the account for 15 minutes; an expired lock
+  restarts the counter. Login returns HTTP 423 with `Retry-After` while
+  locked, resets counters on success, and inserts one
+  `security.account_locked` notification per admin/owner on the locking
+  failure. `POST /users/:id/unlock` (users.update) lifts it early; the
+  users page shows a Locked badge and Unlock action.
+
+**Gallery videos (§4)**
+- `gallery_images` gains `media_type` and `duration_seconds`; one album
+  endpoint (`readUploadByMime`) accepts photos *or* videos, with a
+  `gallery_video` envelope (100 MB, mp4/webm/mov + magic-byte sniffing).
+  Albums report `videoCount`; the manage grid uploads with an optional
+  length and the public gallery renders `<video controls>` tiles.
+
+**Owner dashboard (§3 / §5)**
+- `GET /reports/owner` (`reports.view`) aggregates enrolment by
+  status/class, billed/collected/outstanding kobo, overdue invoices,
+  refunds awaiting approval, staffing (teachers, staff, checked-in, late,
+  approved leave today), safety (on-campus, open incidents, active
+  emergency, expiring documents) and academic publication/moderation
+  counts. New `/reports/owner` page; nav entry under Attendance & reports.
+
+**Transcripts (§3 / §6)**
+- `server/services/transcripts.ts` groups every exam score by session →
+  term → class with per-subject score/max/grade and term + cumulative
+  averages. `GET /students/:id/transcript` is scoped to staff, the
+  student themselves, or their linked parents. `/transcripts/:id` renders
+  the record with a print action.
+
+**Staff leave + hours reconciliation (§6 / §17)**
+- `staff_leave_requests` stores teacher *or* staff leave with a
+  `pending → approved/rejected/cancelled` lifecycle. New permissions
+  `staff.leave.request` (teacher, admin, owner, security, accountant) and
+  `staff.leave.manage` (admin, owner). Separation of duties: a requester
+  cannot approve their own leave. `GET /security/staff-hours` joins closed
+  gate in/out intervals with approved leave to report days present, hours
+  worked, late minutes and unexplained absences. New `/staff/leave` page
+  and a "Staff hours" tab in the security console.
+
+**Visitor pre-registration (§5.5 / §6.3)**
+- `visitor_pre_registrations` with reference code, expected window and
+  `expected → checked_in/cancelled` states. Guard check-in creates the
+  normal visitor log (badge + on-site) and links it back, so the expected
+  list and live register cannot disagree. Routes under
+  `/security/visitors/pre-registrations`; panel on the Visitors tab.
+
+**Pick-up QR + scanner (§5.5)**
+- `pickup_authorizations` gains an opaque `qr_token` and expiry.
+  `POST /security/pickup-authorizations/:id/qr` issues (rotates) the token
+  and returns a server-rendered PNG data URL (`qrcode`). Verification now
+  accepts either the short PIN or the QR token, with token expiry checked
+  separately from the authorisation window.
+
+**Emergency mass parent notification (§6)**
+- `POST /security/emergency/:id/notify-parents` broadcasts an active
+  alert to every active parent account as a `security.emergency`
+  notification. "Notify all parents" button on the emergency tab.
+
+**Exam moderation + paper locking (§6)**
+- `exams` gains `moderation_status`, moderator/notes and
+  `paper_locked_at/by`. Draft → submitted → approved/rejected via
+  `/exams/:id/submit-moderation` and `/exams/:id/moderate`
+  (exam_results.approve). Only approved papers can be locked
+  (`/exams/:id/paper-lock`); while locked, exam edits and score entry are
+  rejected with 409. List cards show moderation state and lock status.
+
+**Document expiry + catalogue (§7)**
+- `documents.expiry_notified_at` makes the daily
+  `process-document-expiry` cron idempotent: it flips passed documents to
+  `expired` and sends one renewal reminder per document entering the
+  30-day window. Manual `POST /documents/process-expiry` and
+  `GET /documents/expiring`; documents page shows the renewal worklist.
+  `shared/utils/document-categories.ts` adds dedicated HR, medical and
+  finance (plus admissions/policies/incidents/resources) catalogue types,
+  used by the upload form.
+
+**Student lifecycle (§16)**
+- `students` gains `entry_type` (new/transfer-in/returning/sibling/
+  scholarship) and `exit_reason/exit_date/exit_notes`.
+  `POST /students/:id/exit` records withdrawal/graduation/transfer-out/
+  expulsion, closes the active enrolment, flips the status and deactivates
+  the linked login (sessions revoked); `POST /students/:id/restore`
+  reverses it. Student profile exposes Record exit and a Transcript link.
+
+**Class teacher vs subject teacher (§17)**
+- `teacher_class_assignments` responses now expose `assignmentRole`
+  (`class_teacher` when `isPrimaryTeacher`, else `subject_teacher`); the
+  list accepts `role` as a filter and create accepts `role` as the
+  readable form of the stored flag.
+
+**Verification (2026-12-12)**
+- `npm run type-check` exit 0; `npm run test` — **893/893 across 73
+  files** (new: login-lock 7, staff-hours 10, document categories 4, and
+  the public gallery media expectation); `npm run build:worker` exit 0.
+- Migration `0012_phase26_operations.sql` applied locally (35 statements)
+  and `npm run db:d1:seed` re-run; `staff.leave.*` permissions, visitor
+  pre-registration table and lock columns verified in local D1.
+- Not performed (manual steps, not requested): production migration,
+  commit, deploy. Remaining partial items are listed honestly below.
+
+**Still partial after Phase 26**
+- Refund/adjustment maker-checker and scholarship/sibling/instalment
+  workflows existed before this phase; no new work was needed here.
+- Shared-calendar role filtering, dashboard chart visualisation, backup/
+  disaster-recovery evidence, offline gate mode, parent consent for
+  photos/biometrics, custody/court-order gate handling, 2FA and formal
+  invitation-based onboarding remain open.
+- Admission-to-alumni reporting exists across admissions, enrolment and
+  the new exit workflow, but there is no single alumni portal/segment.

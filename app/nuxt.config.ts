@@ -45,6 +45,7 @@ export default defineNuxtConfig({
         'publish-scheduled-announcements',
         'publish-scheduled-assignments',
         'send-fee-reminders',
+        'process-document-expiry',
       ],
     },
     // Inline the @jsquash WASM codecs (gallery thumbnails) as compiled

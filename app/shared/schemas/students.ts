@@ -35,3 +35,33 @@ export const myResultsQuerySchema = z.object({
 })
 
 export type MyResultsQuery = z.infer<typeof myResultsQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Student entry / exit lifecycle (requirements §16)
+// ---------------------------------------------------------------------------
+
+export const studentEntryTypeSchema = z.enum([
+  'new',
+  'transfer_in',
+  'returning',
+  'sibling',
+  'scholarship',
+])
+export type StudentEntryType = z.infer<typeof studentEntryTypeSchema>
+
+export const studentExitReasonSchema = z.enum([
+  'withdrawal',
+  'graduation',
+  'transfer_out',
+  'expulsion',
+  'other',
+])
+export type StudentExitReason = z.infer<typeof studentExitReasonSchema>
+
+/** Records the exit transition; the service applies the matching status. */
+export const studentExitCreateSchema = z.object({
+  reason: studentExitReasonSchema,
+  exitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  notes: z.string().trim().max(2000).nullable().optional(),
+})
+export type StudentExitCreate = z.infer<typeof studentExitCreateSchema>

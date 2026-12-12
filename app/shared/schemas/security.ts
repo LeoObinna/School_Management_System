@@ -263,3 +263,84 @@ export const emergencyListQuerySchema = paginationQuerySchema.extend({
   status: emergencyStatusSchema.optional(),
 })
 export type EmergencyListQuery = z.infer<typeof emergencyListQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Visitor pre-registration (requirements §5.5 / §6.3)
+// ---------------------------------------------------------------------------
+
+export const visitorPreRegistrationStatusSchema = z.enum([
+  'expected',
+  'checked_in',
+  'cancelled',
+  'no_show',
+])
+export type VisitorPreRegistrationStatus = z.infer<
+  typeof visitorPreRegistrationStatusSchema
+>
+
+export const visitorPreRegistrationCreateSchema = z.object({
+  visitorName: z.string().trim().min(1).max(150),
+  phone: phoneSchema,
+  organization: z.string().trim().max(150).nullable().optional(),
+  purpose: z.string().trim().min(1).max(500),
+  hostName: z.string().trim().min(1).max(150),
+  expectedAt: z.string().datetime(),
+  expectedUntil: z.string().datetime().nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+})
+export type VisitorPreRegistrationCreate = z.infer<
+  typeof visitorPreRegistrationCreateSchema
+>
+
+export const visitorPreRegistrationListQuerySchema =
+  paginationQuerySchema.extend({
+    status: visitorPreRegistrationStatusSchema.optional(),
+    date: dateStringSchema.optional(),
+    search: z.string().trim().max(255).optional(),
+  })
+export type VisitorPreRegistrationListQuery = z.infer<
+  typeof visitorPreRegistrationListQuerySchema
+>
+
+/** Guard checks a pre-registered visitor in, creating the visitor log. */
+export const visitorPreRegistrationCheckInSchema = z.object({
+  badgeNumber: z.string().trim().max(50).nullable().optional(),
+})
+export type VisitorPreRegistrationCheckIn = z.infer<
+  typeof visitorPreRegistrationCheckInSchema
+>
+
+export const visitorPreRegistrationCancelSchema = z.object({
+  reason: z.string().trim().max(1000).nullable().optional(),
+})
+export type VisitorPreRegistrationCancel = z.infer<
+  typeof visitorPreRegistrationCancelSchema
+>
+
+// ---------------------------------------------------------------------------
+// Pick-up QR credential (requirements §5.5)
+// ---------------------------------------------------------------------------
+
+export const pickupQrIssueSchema = z.object({
+  /** QR validity window; defaults to the authorisation's own validity. */
+  expiresInMinutes: z.coerce.number().int().min(5).max(60 * 24 * 30).optional(),
+})
+export type PickupQrIssue = z.infer<typeof pickupQrIssueSchema>
+
+/** Scanner accepts either the short PIN or the QR token. */
+export const pickupScanSchema = z.object({
+  code: z.string().trim().min(4).max(200),
+})
+export type PickupScan = z.infer<typeof pickupScanSchema>
+
+// ---------------------------------------------------------------------------
+// Emergency parent broadcast (requirements §6)
+// ---------------------------------------------------------------------------
+
+export const emergencyNotifyParentsSchema = z.object({
+  /** Optional override appended to the alert message. */
+  message: z.string().trim().max(1000).nullable().optional(),
+})
+export type EmergencyNotifyParents = z.infer<
+  typeof emergencyNotifyParentsSchema
+>

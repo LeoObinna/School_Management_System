@@ -63,6 +63,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/attendance', label: 'Attendance', permission: 'attendance.view' },
       { to: '/reports', label: 'Reports', permission: 'reports.view' },
+      { to: '/reports/owner', label: 'Owner dashboard', permission: 'reports.view' },
     ],
   },
   {
@@ -96,6 +97,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/security', label: 'Security & safety', permission: 'security.view' },
       { to: '/security/report', label: 'Report incident', permission: 'security.incidents.report' },
+      { to: '/staff/leave', label: 'Staff leave', permission: 'staff.leave.request' },
     ],
   },
   {

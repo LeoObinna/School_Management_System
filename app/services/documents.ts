@@ -38,6 +38,17 @@ export const documentsApi = {
   /** Authorized download URL (the endpoint streams bytes inline/attachment). */
   downloadUrl: (id: string) =>
     `${useRuntimeConfig().public.apiBaseUrl}/documents/${id}/download`,
+
+  /** Documents inside the expiry/renewal window (§7). */
+  expiring: (days?: number) =>
+    api.get<{ data: DocumentListItem[] }>('/documents/expiring', {
+      params: days ? { days } : undefined,
+    }),
+  processExpiry: () =>
+    api.post<{ markedExpired: number; remindersSent: number }>(
+      '/documents/process-expiry',
+      {},
+    ),
 }
 
 export type { DocumentCreate }

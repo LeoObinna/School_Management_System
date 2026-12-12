@@ -285,3 +285,27 @@ export const reportCardListQuerySchema = paginationQuerySchema.extend({
   status: z.enum(RESULT_STATUSES).optional(),
 })
 export type ReportCardListQuery = z.infer<typeof reportCardListQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Exam moderation + secure paper locking (requirements §6)
+// ---------------------------------------------------------------------------
+
+export const EXAM_MODERATION_STATUSES = [
+  'draft',
+  'submitted',
+  'approved',
+  'rejected',
+] as const
+export const examModerationDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  notes: z.string().trim().max(2000).nullable().optional(),
+})
+export type ExamModerationDecision = z.infer<
+  typeof examModerationDecisionSchema
+>
+
+export const examPaperLockSchema = z.object({
+  locked: z.coerce.boolean(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+})
+export type ExamPaperLock = z.infer<typeof examPaperLockSchema>

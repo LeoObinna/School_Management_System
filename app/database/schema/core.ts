@@ -39,6 +39,14 @@ export const users = sqliteTable(
       .notNull(),
     emailVerifiedAt: text('email_verified_at'),
     lastLoginAt: text('last_login_at'),
+    // Credential lockout (requirements §15 / §8). Consecutive failed
+    // logins are counted per account; once the threshold is reached the
+    // account is locked until `locked_until` and admins are alerted.
+    failedLoginAttempts: integer('failed_login_attempts')
+      .default(0)
+      .notNull(),
+    lockedUntil: text('locked_until'),
+    lastFailedLoginAt: text('last_failed_login_at'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

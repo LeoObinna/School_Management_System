@@ -141,8 +141,21 @@ async function toggleActive(user: UserListItem) {
   }
 }
 
-async function softDelete(user: UserListItem) {
-  if (
+/** A lock is only real while `lockedUntil` is in the future. */
+function isLocked(user: UserListItem): boolean {
+  return !!user.lockedUntil && Date.parse(user.lockedUntil) > Date.now()
+}
+
+async function unlock(user: UserListItem) {
+  try {
+    await usersApi.unlockUser(user.id)
+    await refresh()
+  } catch (e) {
+    error.value = formatApiError(e)
+  }
+}
+
+async function softDelete(user: UserListItem) {  if (
     !confirm(
       `Permanently deactivate ${user.email}? They will not be able to log in. This is reversible from the user record.`,
     )
@@ -327,6 +340,12 @@ onMounted(async () => {
         <td class="text-text-secondary">{{ formatRoles(user.roles) }}</td>
         <td>
           <VcsStatusBadge :status="user.isActive ? 'active' : 'inactive'" />
+          <span
+            v-if="isLocked(user)"
+            class="ml-2 text-caption font-semibold text-danger"
+          >
+            Locked
+          </span>
         </td>
         <td class="text-text-secondary">{{ formatDate(user.lastLoginAt) }}</td>
         <td v-if="canUpdate || canDelete">
@@ -354,6 +373,14 @@ onMounted(async () => {
               @click="openReset(user)"
             >
               Reset password
+            </VcsButton>
+            <VcsButton
+              v-if="canUpdate && isLocked(user)"
+              variant="secondary"
+              size="sm"
+              @click="unlock(user)"
+            >
+              Unlock
             </VcsButton>
             <VcsButton
               v-if="canUpdate"

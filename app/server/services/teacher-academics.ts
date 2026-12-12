@@ -168,6 +168,7 @@ const assignmentDetailSelect = {
   subjectId: teacherClassAssignments.subjectId,
   sessionId: teacherClassAssignments.sessionId,
   isPrimaryTeacher: teacherClassAssignments.isPrimaryTeacher,
+  assignmentRole: sql<string>`CASE WHEN ${teacherClassAssignments.isPrimaryTeacher} = 1 THEN 'class_teacher' ELSE 'subject_teacher' END`,
   createdAt: teacherClassAssignments.createdAt,
   teacherName: sql<string>`trim(${teachers.firstName} || ' ' || ${teachers.lastName})`,
   className: classes.name,
@@ -215,6 +216,13 @@ export async function listAssignments(
   }
   if (filters.sessionId) {
     where.push(eq(teacherClassAssignments.sessionId, filters.sessionId))
+  }
+  if (filters.role) {
+    where.push(
+      filters.role === 'class_teacher'
+        ? eq(teacherClassAssignments.isPrimaryTeacher, true)
+        : eq(teacherClassAssignments.isPrimaryTeacher, false),
+    )
   }
   const rows = await assignmentDetailQuery(client)
     .where(where.length ? and(...where) : undefined)
@@ -319,7 +327,8 @@ export async function createAssignment(
       sectionId: input.sectionId ?? null,
       subjectId: input.subjectId,
       sessionId: input.sessionId,
-      isPrimaryTeacher: input.isPrimaryTeacher ?? false,
+      isPrimaryTeacher:
+        input.isPrimaryTeacher ?? input.role === 'class_teacher',
     })
     .returning({ id: teacherClassAssignments.id })
 

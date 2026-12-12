@@ -32,6 +32,7 @@ export const usersApi = {
     api.post<{ message: string }>(`/users/${id}/reset-password`, body),
   setUserRoles: (id: string, body: UserRolesUpdate) =>
     api.put<UserDetail>(`/users/${id}/roles`, body),
+  unlockUser: (id: string) => api.post<UserDetail>(`/users/${id}/unlock`),
 }
 
 export const rolesApi = {

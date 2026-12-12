@@ -15,6 +15,7 @@ import type {
   FinanceByTermReport,
   FinanceFeePurposeReport,
   OverviewReport,
+  OwnerDashboard,
   Paginated,
 } from '~/shared/types'
 import type {
@@ -48,6 +49,7 @@ export const reportsApi = {
     api.get<AdmissionsPipelineReport>('/reports/admissions', {
       params: params as Params,
     }),
+  owner: () => api.get<OwnerDashboard>('/reports/owner'),
 }
 
 /**

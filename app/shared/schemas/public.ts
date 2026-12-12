@@ -145,6 +145,9 @@ export const publicImageSchema = z.object({
   thumbUrl: z.string(),
   caption: z.string().nullable(),
   fileName: z.string(),
+  /** Photos and videos share the album; the page picks the player. */
+  mediaType: z.enum(['image', 'video']).default('image'),
+  durationSeconds: z.number().nullable().optional(),
 })
 export const publicAlbumDetailSchema = publicAlbumSchema.extend({
   images: z.array(publicImageSchema),

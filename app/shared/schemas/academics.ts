@@ -214,6 +214,20 @@ export type TeacherSubjectListQuery = z.infer<
 // ---------------------------------------------------------------------------
 // Teacher class assignments (teacher + class/[section] + subject + session)
 // ---------------------------------------------------------------------------
+/**
+ * Explicit role distinction (requirements §17): a class teacher is the
+ * accountable homeroom teacher for a class/section, a subject teacher
+ * only teaches their subject there. `isPrimaryTeacher` remains the stored
+ * flag; `role` is the readable term used by filters and badges.
+ */
+export const teacherAssignmentRoleSchema = z.enum([
+  'class_teacher',
+  'subject_teacher',
+])
+export type TeacherAssignmentRole = z.infer<
+  typeof teacherAssignmentRoleSchema
+>
+
 export const teacherAssignmentCreateSchema = z.object({
   teacherId: uuidSchema,
   classId: uuidSchema,
@@ -221,6 +235,7 @@ export const teacherAssignmentCreateSchema = z.object({
   subjectId: uuidSchema,
   sessionId: uuidSchema,
   isPrimaryTeacher: z.boolean().optional(),
+  role: teacherAssignmentRoleSchema.optional(),
 })
 export type TeacherAssignmentCreate = z.infer<
   typeof teacherAssignmentCreateSchema
@@ -232,6 +247,7 @@ export const teacherAssignmentListQuerySchema = z.object({
   sectionId: uuidSchema.optional(),
   subjectId: uuidSchema.optional(),
   sessionId: uuidSchema.optional(),
+  role: teacherAssignmentRoleSchema.optional(),
 })
 export type TeacherAssignmentListQuery = z.infer<
   typeof teacherAssignmentListQuerySchema

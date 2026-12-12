@@ -30,6 +30,7 @@ import {
   sections,
   academicSessions,
   terms,
+  users,
 } from '../../database/schema'
 import type {
   EnrollmentCreate,
@@ -42,6 +43,7 @@ import type {
   StaffListQuery,
   StaffUpdate,
   StudentCreate,
+  StudentExitCreate,
   StudentListQuery,
   StudentParentBody,
   StudentParentUpdate,
@@ -261,6 +263,91 @@ export async function archiveStudent(id: string): Promise<Student> {
     .returning()
   if (!row) {
     throw smsNotFound('Student not found.')
+  }
+  return toJsonModel<Student>(row)
+}
+
+// ---------------------------------------------------------------------------
+// Student exit lifecycle (requirements §16)
+// ---------------------------------------------------------------------------
+
+const EXIT_STATUS = {
+  withdrawal: 'withdrawn',
+  graduation: 'graduated',
+  transfer_out: 'transferred',
+  expulsion: 'withdrawn',
+  other: 'withdrawn',
+} as const
+
+/**
+ * Multi-step exit: records the reason/date, closes the active
+ * enrolment, flips the student status and deactivates the linked login.
+ * Historical enrolments, grades and invoices are untouched.
+ */
+export async function recordStudentExit(
+  id: string,
+  input: StudentExitCreate,
+): Promise<Student> {
+  const client = await db()
+  const existing = await getStudentOrThrow(id)
+  const now = new Date().toISOString()
+  const [row] = await client
+    .update(students)
+    .set({
+      status: EXIT_STATUS[input.reason],
+      exitReason: input.reason,
+      exitDate: input.exitDate,
+      exitNotes: input.notes ?? null,
+      updatedAt: now,
+    })
+    .where(and(eq(students.id, id), activeStudent))
+    .returning()
+  if (!row) throw smsNotFound('Student not found.')
+
+  await client
+    .update(studentEnrollments)
+    .set({
+      status: input.reason === 'graduation' ? 'completed' : 'withdrawn',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(studentEnrollments.studentId, id),
+        eq(studentEnrollments.status, 'active'),
+      ),
+    )
+
+  if (existing.userId) {
+    await client
+      .update(users)
+      .set({ isActive: false, updatedAt: now })
+      .where(eq(users.id, existing.userId))
+  }
+
+  return toJsonModel<Student>(row)
+}
+
+/** Reverses an exit (e.g. a withdrawal recorded in error). */
+export async function restoreStudent(id: string): Promise<Student> {
+  const client = await db()
+  const [row] = await client
+    .update(students)
+    .set({
+      status: 'active',
+      exitReason: null,
+      exitDate: null,
+      exitNotes: null,
+      deletedAt: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(students.id, id))
+    .returning()
+  if (!row) throw smsNotFound('Student not found.')
+  if (row.userId) {
+    await client
+      .update(users)
+      .set({ isActive: true, updatedAt: new Date().toISOString() })
+      .where(eq(users.id, row.userId))
   }
   return toJsonModel<Student>(row)
 }

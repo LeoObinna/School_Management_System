@@ -199,6 +199,7 @@ function refreshDetail(detail: GalleryAlbumDetail) {
 
 const uploadFile = ref<File | null>(null)
 const uploadCaption = ref('')
+const uploadDuration = ref<string>('')
 const uploading = ref(false)
 const uploadError = ref<string | null>(null)
 
@@ -219,10 +220,14 @@ async function submitUpload() {
   const form = new FormData()
   form.append('file', file)
   form.append('caption', uploadCaption.value.trim())
+  if (uploadDuration.value.trim()) {
+    form.append('durationSeconds', uploadDuration.value.trim())
+  }
   try {
     refreshDetail(await galleryApi.uploadImage(selected.value.id, form))
     uploadFile.value = null
     uploadCaption.value = ''
+    uploadDuration.value = ''
     await loadAlbums()
   } catch (e) {
     uploadError.value = formatApiError(e)
@@ -288,7 +293,10 @@ async function deleteImage(image: GalleryImage) {
           {{ album.description }}
         </p>
         <dl class="mt-3 space-y-1 text-caption text-text-muted">
-          <div>{{ album.imageCount }} image(s)</div>
+          <div>
+            {{ album.imageCount }} photo(s)
+            <span v-if="album.videoCount"> · {{ album.videoCount }} video(s)</span>
+          </div>
           <div v-if="album.eventName">Event: {{ album.eventName }}</div>
         </dl>
         <div v-if="canManage" class="mt-4 flex gap-3 text-caption">
@@ -398,7 +406,17 @@ async function deleteImage(image: GalleryImage) {
             :key="image.id"
             class="overflow-hidden rounded-md border border-border-default bg-surface-subtle"
           >
+            <video
+              v-if="image.mediaType === 'video'"
+              :src="galleryApi.imageUrl(selected.id, image.id)"
+              :poster="image.thumbObjectKey ? tileSrc(selected.id, image) : undefined"
+              controls
+              playsinline
+              preload="metadata"
+              class="h-32 w-full bg-black object-cover"
+            />
             <img
+              v-else
               :src="tileSrc(selected.id, image)"
               :alt="image.caption || image.fileName"
               loading="lazy"
@@ -436,15 +454,27 @@ async function deleteImage(image: GalleryImage) {
 
         <div v-if="canManage" class="border-t border-border-default pt-4">
           <h3 class="mb-2 text-caption font-semibold uppercase tracking-wide text-text-muted">
-            Upload image
+            Upload photo or video
           </h3>
           <div class="flex flex-wrap items-end gap-3">
-            <input type="file" class="text-body-sm text-text-secondary" @change="onFileChange">
+            <input
+              type="file"
+              accept="image/*,video/mp4,video/webm,video/quicktime"
+              class="text-body-sm text-text-secondary"
+              @change="onFileChange"
+            >
             <VcsInput
               v-model="uploadCaption"
               label="Caption"
               :maxlength="500"
               class="w-full sm:w-56"
+            />
+            <VcsInput
+              v-model="uploadDuration"
+              label="Video length (s, optional)"
+              type="number"
+              min="0"
+              class="w-full sm:w-40"
             />
             <VcsButton :disabled="uploading" @click="submitUpload">
               {{ uploading ? 'Uploading…' : 'Upload' }}

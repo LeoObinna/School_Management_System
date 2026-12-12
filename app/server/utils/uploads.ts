@@ -14,6 +14,9 @@ export const UPLOAD_LIMITS: Record<UploadCategory, number> = {
   resource: 50 * 1024 * 1024,
   admission_document: 10 * 1024 * 1024,
   gallery_image: 25 * 1024 * 1024,
+  // Gallery videos (mp4/webm/mov) share the album table; 100 MB keeps a
+  // short event clip workable without letting the Worker buffer huge files.
+  gallery_video: 100 * 1024 * 1024,
   // Lesson-note attachments share the assignment attachment envelope.
   lesson_note_attachment: 25 * 1024 * 1024,
   // Logos are small branding assets; 5 MB is generous for a raster source.
@@ -31,6 +34,7 @@ export type UploadCategory =
   | 'resource'
   | 'admission_document'
   | 'gallery_image'
+  | 'gallery_video'
   | 'lesson_note_attachment'
   | 'school_logo'
   | 'school_document'
@@ -42,6 +46,7 @@ export type UploadCategory =
 const ALLOWED_MIME_PREFIXES = [
   'application/pdf',
   'image/',
+  'video/',
   'text/',
   'application/msword',
   'application/vnd.ms-excel',
@@ -55,6 +60,7 @@ const ALLOWED_MIME_PREFIXES = [
 const MIME_EXTENSIONS: Record<string, string[]> = {
   'application/pdf': ['pdf'],
   'image/': ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'],
+  'video/': ['mp4', 'webm', 'mov', 'm4v'],
   'text/': ['txt', 'csv', 'md', 'json', 'log'],
   'application/msword': ['doc'],
   'application/vnd.ms-excel': ['xls'],
@@ -82,6 +88,7 @@ const CATEGORY_MIME_PREFIXES: Partial<Record<UploadCategory, string[]>> = {
 const CATEGORY_MIME_EXACT: Partial<Record<UploadCategory, string[]>> = {
   school_logo: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
   security_photo: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+  gallery_video: ['video/mp4', 'video/webm', 'video/quicktime'],
 }
 
 export interface ValidatedUpload {
@@ -209,6 +216,9 @@ const SIGNATURES: Signature[] = [
   },
   { mime: 'image/jpeg', offset: 0, sig: [0xff, 0xd8, 0xff] },
   { mime: 'image/gif', offset: 0, sig: [0x47, 0x49, 0x46, 0x38] }, // GIF8
+  // ISO base media container ("....ftyp") covers MP4 and MOV.
+  { mime: 'video/mp4', offset: 4, sig: [0x66, 0x74, 0x79, 0x70] }, // ftyp
+  { mime: 'video/webm', offset: 0, sig: [0x1a, 0x45, 0xdf, 0xa3] }, // EBML
   { mime: 'application/zip', offset: 0, sig: [0x50, 0x4b, 0x03, 0x04] },
   { mime: 'application/zip', offset: 0, sig: [0x50, 0x4b, 0x05, 0x06] }, // empty archive
   { mime: 'application/zip', offset: 0, sig: [0x50, 0x4b, 0x07, 0x08] }, // spanned
@@ -310,5 +320,7 @@ export function assertSniffMatchesDeclared(
   }
   if (sniffed === 'text/plain' && declaredMime.startsWith('text/')) return
   if (sniffed === 'image/svg+xml' && declaredMime === 'image/svg+xml') return
+  // The ftyp container is shared by MP4/MOV; accept any declared video.
+  if (sniffed === 'video/mp4' && declaredMime.startsWith('video/')) return
   throw new Error('File content does not match the declared type.')
 }

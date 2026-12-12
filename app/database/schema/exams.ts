@@ -31,7 +31,7 @@ import {
   sections,
   subjects,
 } from './academics'
-import { resultStatusEnum } from './enums'
+import { resultStatusEnum, examModerationStatusEnum } from './enums'
 import { users } from './core'
 
 // ---------------------------------------------------------------------------
@@ -82,6 +82,21 @@ export const exams = sqliteTable(
     startDate: text('start_date'),
     endDate: text('end_date'),
     status: text('status').default('closed').notNull(), // open/closed
+    // Head-of-department moderation + secure paper locking (requirements
+    // §6). A locked paper cannot be edited or have scores entered until
+    // an authorised officer unlocks it.
+    moderationStatus: examModerationStatusEnum('moderation_status')
+      .default('draft')
+      .notNull(),
+    moderatedById: text('moderated_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    moderatedAt: text('moderated_at'),
+    moderationNotes: text('moderation_notes'),
+    paperLockedAt: text('paper_locked_at'),
+    paperLockedById: text('paper_locked_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

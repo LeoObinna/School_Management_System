@@ -16,7 +16,7 @@ import {
   index,
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
-import { audienceEnum } from './enums'
+import { audienceEnum, galleryMediaTypeEnum } from './enums'
 
 // ---------------------------------------------------------------------------
 // Events
@@ -75,7 +75,8 @@ export const galleryAlbums = sqliteTable('gallery_albums', {
 })
 
 // ---------------------------------------------------------------------------
-// Gallery images (R2 metadata)
+// Gallery media (R2 metadata) — photos and videos share one table so an
+// album can mix both; `media_type` drives how the UI renders the tile.
 // ---------------------------------------------------------------------------
 export const galleryImages = sqliteTable(
   'gallery_images',
@@ -91,6 +92,9 @@ export const galleryImages = sqliteTable(
     fileName: text('file_name').notNull(),
     mimeType: text('mime_type'),
     sizeBytes: integer('size_bytes'),
+    mediaType: galleryMediaTypeEnum('media_type').default('image').notNull(),
+    /** Video length in seconds; null for photos. */
+    durationSeconds: integer('duration_seconds'),
     caption: text('caption'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
@@ -98,5 +102,6 @@ export const galleryImages = sqliteTable(
   },
   (t) => ({
     albumIdx: index('gallery_images_album_idx').on(t.albumId),
+    mediaTypeIdx: index('gallery_images_media_type_idx').on(t.mediaType),
   }),
 )

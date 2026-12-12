@@ -83,6 +83,15 @@ export const galleryImageCaptionSchema = z
   .nullable()
   .optional()
 
+/** Optional video length (seconds) supplied alongside a gallery upload. */
+export const galleryMediaDurationSchema = z.coerce
+  .number()
+  .int()
+  .min(0)
+  .max(43_200)
+  .nullable()
+  .optional()
+
 // ---------------------------------------------------------------------------
 // Inferred types
 // ---------------------------------------------------------------------------

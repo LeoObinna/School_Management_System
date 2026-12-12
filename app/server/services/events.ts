@@ -273,6 +273,11 @@ export async function listAlbums(
         SELECT cast(count(*) as integer) FROM gallery_images
         WHERE gallery_images.album_id = ${galleryAlbums.id}
       )`,
+      videoCount: sql<number>`(
+        SELECT cast(count(*) as integer) FROM gallery_images
+        WHERE gallery_images.album_id = ${galleryAlbums.id}
+          AND gallery_images.media_type = 'video'
+      )`,
     })
     .from(galleryAlbums)
     .leftJoin(events, eq(galleryAlbums.eventId, events.id))
@@ -284,6 +289,7 @@ export async function listAlbums(
   const data: GalleryAlbumListItem[] = rows.map((r) => ({
     ...toJsonModel<GalleryAlbum>(r.album),
     imageCount: Number(r.imageCount) || 0,
+    videoCount: Number(r.videoCount) || 0,
     eventName: r.eventName ?? null,
   }))
 
@@ -351,6 +357,11 @@ export async function createAlbum(
         SELECT cast(count(*) as integer) FROM gallery_images
         WHERE gallery_images.album_id = ${galleryAlbums.id}
       )`,
+      videoCount: sql<number>`(
+        SELECT cast(count(*) as integer) FROM gallery_images
+        WHERE gallery_images.album_id = ${galleryAlbums.id}
+          AND gallery_images.media_type = 'video'
+      )`,
     })
     .from(galleryAlbums)
     .leftJoin(events, eq(galleryAlbums.eventId, events.id))
@@ -359,6 +370,7 @@ export async function createAlbum(
   return {
     ...toJsonModel<GalleryAlbum>(listRow!.album),
     imageCount: Number(listRow!.imageCount) || 0,
+    videoCount: Number(listRow!.videoCount) || 0,
     eventName: listRow!.eventName ?? null,
   }
 }
@@ -392,6 +404,11 @@ export async function updateAlbum(
         SELECT cast(count(*) as integer) FROM gallery_images
         WHERE gallery_images.album_id = ${galleryAlbums.id}
       )`,
+      videoCount: sql<number>`(
+        SELECT cast(count(*) as integer) FROM gallery_images
+        WHERE gallery_images.album_id = ${galleryAlbums.id}
+          AND gallery_images.media_type = 'video'
+      )`,
     })
     .from(galleryAlbums)
     .leftJoin(events, eq(galleryAlbums.eventId, events.id))
@@ -400,6 +417,7 @@ export async function updateAlbum(
   return {
     ...toJsonModel<GalleryAlbum>(listRow!.album),
     imageCount: Number(listRow!.imageCount) || 0,
+    videoCount: Number(listRow!.videoCount) || 0,
     eventName: listRow!.eventName ?? null,
   }
 }
@@ -434,6 +452,8 @@ export interface StoredImageInput {
   fileName: string
   mimeType: string
   sizeBytes: number
+  mediaType?: 'image' | 'video'
+  durationSeconds?: number | null
   caption?: string | null
 }
 
@@ -450,6 +470,8 @@ export async function addImage(
     fileName: input.fileName,
     mimeType: input.mimeType,
     sizeBytes: input.sizeBytes,
+    mediaType: input.mediaType ?? 'image',
+    durationSeconds: input.durationSeconds ?? null,
     caption: input.caption ?? null,
   })
   return getAlbum(albumId)

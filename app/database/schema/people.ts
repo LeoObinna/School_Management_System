@@ -17,7 +17,15 @@ import {
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
 import { classes, sections } from './academics'
-import { studentStatusEnum, genderEnum } from './enums'
+import {
+  studentStatusEnum,
+  genderEnum,
+  studentEntryTypeEnum,
+  studentExitReasonEnum,
+  staffGatePersonTypeEnum,
+  staffLeaveTypeEnum,
+  staffLeaveStatusEnum,
+} from './enums'
 
 // ---------------------------------------------------------------------------
 // Students
@@ -50,6 +58,12 @@ export const students = sqliteTable(
       () => sections.id,
     ),
     enrolledAt: text('enrolled_at'),
+    // Entry / exit lifecycle (requirements §16). Status changes are
+    // auditable; exit details are retained for alumni and compliance.
+    entryType: studentEntryTypeEnum('entry_type').default('new').notNull(),
+    exitReason: studentExitReasonEnum('exit_reason'),
+    exitDate: text('exit_date'),
+    exitNotes: text('exit_notes'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -212,5 +226,55 @@ export const studentParents = sqliteTable(
   (t) => ({
     pk: primaryKey({ columns: [t.studentId, t.parentId] }),
     parentIdx: index('student_parents_parent_idx').on(t.parentId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Staff leave requests (requirements §6 / §17)
+//
+// Both teachers and non-teaching staff request leave; an administrator
+// approves or rejects. Approved leave feeds the gate/work-hours
+// reconciliation so approved absence is never counted as lateness.
+// ---------------------------------------------------------------------------
+export const staffLeaveRequests = sqliteTable(
+  'staff_leave_requests',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    personType: staffGatePersonTypeEnum('person_type').notNull(),
+    teacherId: text('teacher_id').references(() => teachers.id, {
+      onDelete: 'cascade',
+    }),
+    staffProfileId: text('staff_profile_id').references(
+      () => staffProfiles.id,
+      { onDelete: 'cascade' },
+    ),
+    requestedById: text('requested_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    leaveType: staffLeaveTypeEnum('leave_type').default('annual').notNull(),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    days: integer('days').notNull(),
+    reason: text('reason').notNull(),
+    status: staffLeaveStatusEnum('status').default('pending').notNull(),
+    decidedById: text('decided_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    decidedAt: text('decided_at'),
+    decisionNotes: text('decision_notes'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    statusIdx: index('staff_leave_status_idx').on(t.status),
+    rangeIdx: index('staff_leave_range_idx').on(t.startDate, t.endDate),
+    teacherIdx: index('staff_leave_teacher_idx').on(t.teacherId),
+    staffIdx: index('staff_leave_staff_idx').on(t.staffProfileId),
   }),
 )

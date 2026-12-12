@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { documentsApi } from '~/services/documents'
+import { DOCUMENT_CATEGORIES } from '~/shared/utils/document-categories'
 import { formatApiError } from '~/utils/errors'
 import type {
   DocumentConfidentiality,
@@ -49,6 +50,7 @@ async function loadDocuments() {
 
 onMounted(() => {
   void loadDocuments()
+  void loadExpiring()
 })
 
 // ---------------------------------------------------------------------------
@@ -293,6 +295,35 @@ function reject(doc: DocumentListItem) {
 function archive(doc: DocumentListItem) {
   return runLifecycle(doc, () => documentsApi.archive(doc.id))
 }
+
+// ---------------------------------------------------------------------------
+// Expiry / renewal worklist (§7)
+// ---------------------------------------------------------------------------
+
+const expiring = ref<DocumentListItem[]>([])
+const expiryBusy = ref(false)
+
+async function loadExpiring() {
+  try {
+    expiring.value = (await documentsApi.expiring()).data
+  } catch {
+    // Non-admins may lack visibility; the panel simply stays hidden.
+    expiring.value = []
+  }
+}
+
+async function runExpiryPass() {
+  expiryBusy.value = true
+  loadError.value = null
+  try {
+    await documentsApi.processExpiry()
+    await Promise.all([loadDocuments(), loadExpiring()])
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    expiryBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -309,6 +340,42 @@ function archive(doc: DocumentListItem) {
     <p v-if="notice" class="rounded-md bg-warning/10 p-3 text-body-sm text-warning">
       {{ notice }}
     </p>
+
+    <!-- Expiry / renewal worklist (§7) -->
+    <VcsCard v-if="expiring.length > 0">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-body font-semibold text-text-primary">
+            Expiring documents
+          </h2>
+          <p class="mt-1 text-body-sm text-text-secondary">
+            {{ expiring.length }} document(s) expired or expiring within 30 days.
+            Upload a renewal to keep the record valid.
+          </p>
+        </div>
+        <VcsButton
+          v-if="canManage"
+          variant="secondary"
+          size="sm"
+          :disabled="expiryBusy"
+          @click="runExpiryPass"
+        >
+          {{ expiryBusy ? 'Processing…' : 'Run expiry pass' }}
+        </VcsButton>
+      </div>
+      <ul class="mt-3 divide-y divide-border-default text-body-sm">
+        <li
+          v-for="doc in expiring"
+          :key="doc.id"
+          class="flex flex-wrap items-center justify-between gap-2 py-2"
+        >
+          <span class="font-medium text-text-primary">{{ doc.title }}</span>
+          <span class="text-danger">
+            {{ doc.expiresAt ? new Date(doc.expiresAt).toLocaleDateString() : '—' }}
+          </span>
+        </li>
+      </ul>
+    </VcsCard>
 
     <!-- Filters -->
     <div class="flex flex-wrap items-end gap-3">
@@ -478,12 +545,18 @@ function archive(doc: DocumentListItem) {
           />
         </label>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <VcsInput
-            v-model="uploadForm.category"
-            label="Category"
-            maxlength="100"
-            placeholder="e.g. Policy, Certificate"
-          />
+          <label class="block space-y-1.5">
+            <span class="block text-body-sm font-semibold text-text-primary">Category</span>
+            <select
+              v-model="uploadForm.category"
+              class="w-full rounded-md border border-border-strong bg-surface px-3.5 py-3 text-body text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25"
+            >
+              <option value="">Uncategorised</option>
+              <option v-for="cat in DOCUMENT_CATEGORIES" :key="cat" :value="cat">
+                {{ cat }}
+              </option>
+            </select>
+          </label>
           <VcsSelect
             v-model="uploadForm.visibility"
             label="Visibility"

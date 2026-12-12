@@ -7,13 +7,17 @@ import type {
   AttendanceGateCrossCheck,
   CampusPresence,
   EmergencyAlertItem,
+  EmergencyParentNotificationResult,
   IncidentReportItem,
   Paginated,
   PickupAuthorizationItem,
+  PickupQrCredential,
   SecurityOverview,
   StaffGateLogListItem,
+  StaffHoursReconciliation,
   StudentGateLogListItem,
   VisitorLogItem,
+  VisitorPreRegistrationItem,
 } from '~/shared/types'
 import type {
   EmergencyCreate,
@@ -26,12 +30,16 @@ import type {
   PickupAuthorizationListQuery,
   PickupAuthorizationReview,
   PickupAuthorizationUpdate,
+  PickupQrIssue,
   StaffGateLogCreate,
   StaffGateLogListQuery,
   StudentGateLogCreate,
   StudentGateLogListQuery,
   VisitorCreate,
   VisitorListQuery,
+  VisitorPreRegistrationCheckIn,
+  VisitorPreRegistrationCreate,
+  VisitorPreRegistrationListQuery,
 } from '~/shared/schemas'
 
 type Params = Record<string, string | number | boolean | undefined>
@@ -95,7 +103,39 @@ export const securityApi = {
         `/security/pickup-authorizations/${id}/photo`,
         form,
       ),
+    issueQr: (id: string, body?: PickupQrIssue) =>
+      api.post<PickupQrCredential>(
+        `/security/pickup-authorizations/${id}/qr`,
+        body ?? {},
+      ),
   },
+
+  visitorPreRegistrations: {
+    list: (params?: Partial<VisitorPreRegistrationListQuery>) =>
+      api.get<Paginated<VisitorPreRegistrationItem>>(
+        '/security/visitors/pre-registrations',
+        { params: params as Params },
+      ),
+    create: (body: VisitorPreRegistrationCreate) =>
+      api.post<VisitorPreRegistrationItem>(
+        '/security/visitors/pre-registrations',
+        body,
+      ),
+    checkIn: (id: string, body?: VisitorPreRegistrationCheckIn) =>
+      api.post<VisitorPreRegistrationItem>(
+        `/security/visitors/pre-registrations/${id}/check-in`,
+        body ?? {},
+      ),
+    cancel: (id: string) =>
+      api.post<VisitorPreRegistrationItem>(
+        `/security/visitors/pre-registrations/${id}/cancel`,
+      ),
+  },
+
+  staffHours: (params?: { from?: string; to?: string }) =>
+    api.get<StaffHoursReconciliation>('/security/staff-hours', {
+      params: params as Params,
+    }),
 
   visitors: {
     list: (params?: Partial<VisitorListQuery>) =>
@@ -135,6 +175,11 @@ export const securityApi = {
       api.post<EmergencyAlertItem>(
         `/security/emergency/${id}/headcount`,
         body,
+      ),
+    notifyParents: (id: string, body?: { message?: string | null }) =>
+      api.post<EmergencyParentNotificationResult>(
+        `/security/emergency/${id}/notify-parents`,
+        body ?? {},
       ),
   },
 }

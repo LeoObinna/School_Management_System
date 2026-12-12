@@ -333,6 +333,8 @@ describe('public gallery (Phase 18B)', () => {
         thumbUrl: `${PUBLIC_IMAGE_BASE_URL}/${UUID_C}?variant=thumb`,
         caption: 'Finish line',
         fileName: 'img-1.jpg',
+        mediaType: 'image',
+        durationSeconds: null,
       },
     ])
 

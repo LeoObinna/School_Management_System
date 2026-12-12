@@ -36,6 +36,8 @@ export const PERMISSION_SLUGS = [
   'staff.create',
   'staff.update',
   'staff.delete',
+  'staff.leave.request',
+  'staff.leave.manage',
   'academic_sessions.view',
   'academic_sessions.manage',
   'terms.view',
@@ -296,6 +298,7 @@ const TEACHER_PERMISSIONS: PermissionSlug[] = [
   'inventory.view',
   'security.incidents.report',
   'security.emergency.respond',
+  'staff.leave.request',
   'reports.view',
 ]
 
@@ -372,6 +375,8 @@ const OWNER_PERMISSIONS: PermissionSlug[] = [
   'security.view',
   'reports.view',
   'reports.export',
+  'staff.leave.manage',
+  'staff.leave.request',
   'announcements.view',
   'notifications.view',
   'messages.view',
@@ -406,6 +411,7 @@ const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'messages.view',
   'events.view',
   'gallery.view',
+  'staff.leave.request',
 ]
 
 // Security: gate and safety only — no grades, fees, medical or private
@@ -425,6 +431,7 @@ const SECURITY_PERMISSIONS: PermissionSlug[] = [
   'security.emergency.respond',
   'notifications.view',
   'messages.view',
+  'staff.leave.request',
 ]
 
 export const ROLE_PERMISSIONS: Record<RoleSeed['slug'], PermissionSlug[]> = {

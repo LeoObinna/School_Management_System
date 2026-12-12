@@ -132,20 +132,34 @@ onBeforeUnmount(() => {
             title="No photos in this album yet"
           />
           <div v-else class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-            <button
-              v-for="(image, i) in openAlbum.images"
-              :key="image.id"
-              type="button"
-              class="group aspect-square overflow-hidden rounded-md bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-              @click="lightboxIndex = i"
-            >
-              <img
-                :src="image.thumbUrl"
-                :alt="image.caption || image.fileName"
-                class="h-full w-full object-cover transition-transform duration-[var(--duration-normal)] group-hover:scale-[1.03]"
-                loading="lazy"
+            <template v-for="(image, i) in openAlbum.images" :key="image.id">
+              <div
+                v-if="image.mediaType === 'video'"
+                class="aspect-square overflow-hidden rounded-md bg-black"
               >
-            </button>
+                <video
+                  :src="image.url"
+                  :poster="image.thumbUrl"
+                  controls
+                  playsinline
+                  preload="metadata"
+                  class="h-full w-full object-cover"
+                />
+              </div>
+              <button
+                v-else
+                type="button"
+                class="group aspect-square overflow-hidden rounded-md bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                @click="lightboxIndex = i"
+              >
+                <img
+                  :src="image.thumbUrl"
+                  :alt="image.caption || image.fileName"
+                  class="h-full w-full object-cover transition-transform duration-[var(--duration-normal)] group-hover:scale-[1.03]"
+                  loading="lazy"
+                >
+              </button>
+            </template>
           </div>
         </template>
 

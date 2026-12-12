@@ -14,12 +14,18 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
+  isNotNull,
+  isNull,
   like,
+  lt,
+  lte,
   or,
   type SQL,
 } from 'drizzle-orm'
-import { documents, users } from '../../database/schema'
+import { documents, notifications, users } from '../../database/schema'
+import { DOCUMENT_EXPIRY_WARNING_DAYS } from '../../shared/utils/document-categories'
 import type {
   DocumentApprove,
   DocumentCreate,
@@ -419,4 +425,119 @@ export async function archiveDocument(
     .set({ status: 'archived', updatedAt: new Date().toISOString() })
     .where(eq(documents.id, id))
   return reload(id)
+}
+
+// ---------------------------------------------------------------------------
+// Expiry processing (requirements §7)
+// ---------------------------------------------------------------------------
+
+const LIVE_STATUSES = ['draft', 'submitted', 'under_review', 'approved', 'published'] as const
+
+/**
+ * Documents whose expiry falls inside the warning window (or has already
+ * passed) and are still live. Drives the renewal panel on the documents
+ * page.
+ */
+export async function listExpiringDocuments(
+  withinDays: number = DOCUMENT_EXPIRY_WARNING_DAYS,
+  nowIso: string = new Date().toISOString(),
+): Promise<DocumentListItem[]> {
+  const client = await db()
+  const cutoff = new Date(
+    Date.parse(nowIso) + Math.max(0, withinDays) * 86_400_000,
+  ).toISOString()
+  const rows = await listSelect(client)
+    .where(
+      and(
+        isNotNull(documents.expiresAt),
+        lte(documents.expiresAt, cutoff),
+        inArray(documents.status, [...LIVE_STATUSES]),
+      ),
+    )
+    .orderBy(asc(documents.expiresAt))
+  return rows.map((row) =>
+    toJsonModel<DocumentListItem>({
+      ...row.document,
+      createdByName: row.createdByName,
+    }),
+  )
+}
+
+export interface DocumentExpiryOutcome {
+  markedExpired: number
+  remindersSent: number
+}
+
+/**
+ * Scheduled expiry pass. Two independent steps:
+ *   1. Flip live documents whose expiry has passed to `expired`.
+ *   2. Send ONE in-app renewal reminder to the uploader for each live
+ *      document entering the 30-day window (`expiry_notified_at` makes
+ *      this idempotent across cron runs).
+ */
+export async function processDocumentExpiry(
+  nowIso: string = new Date().toISOString(),
+  clientOverride?: SmsDb,
+): Promise<DocumentExpiryOutcome> {
+  const client = clientOverride ?? (await db())
+
+  const expiredRows = await client
+    .update(documents)
+    .set({ status: 'expired', updatedAt: nowIso })
+    .where(
+      and(
+        isNotNull(documents.expiresAt),
+        lt(documents.expiresAt, nowIso),
+        inArray(documents.status, [...LIVE_STATUSES]),
+      ),
+    )
+    .returning({ id: documents.id })
+
+  const cutoff = new Date(
+    Date.parse(nowIso) + DOCUMENT_EXPIRY_WARNING_DAYS * 86_400_000,
+  ).toISOString()
+  const due = await client
+    .select({
+      id: documents.id,
+      title: documents.title,
+      expiresAt: documents.expiresAt,
+      createdById: documents.createdById,
+    })
+    .from(documents)
+    .where(
+      and(
+        isNotNull(documents.expiresAt),
+        gte(documents.expiresAt, nowIso),
+        lte(documents.expiresAt, cutoff),
+        inArray(documents.status, ['approved', 'published'] as const),
+        isNull(documents.expiryNotifiedAt),
+      ),
+    )
+
+  const pending = due.filter((row) => row.createdById)
+  if (pending.length > 0) {
+    await client.insert(notifications).values(
+      pending.map((row) => ({
+        userId: row.createdById!,
+        type: 'document.expiry',
+        title: 'Document nearing expiry',
+        body: `"${row.title}" expires on ${row.expiresAt}. Upload a renewal to keep it valid.`,
+        link: '/documents',
+      })),
+    )
+    await client
+      .update(documents)
+      .set({ expiryNotifiedAt: nowIso })
+      .where(
+        inArray(
+          documents.id,
+          pending.map((row) => row.id),
+        ),
+      )
+  }
+
+  return {
+    markedExpired: expiredRows.length,
+    remindersSent: pending.length,
+  }
 }

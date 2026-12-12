@@ -257,6 +257,37 @@ async function toggleExamStatus(e: ExamListItem) {
   }
 }
 
+// --- Moderation + paper locking (§6) --------------------------------------
+async function submitModeration(e: ExamListItem) {
+  try {
+    await examsApi.submitForModeration(e.id)
+    await loadExams()
+  } catch (err) {
+    loadError.value = formatApiError(err)
+  }
+}
+
+async function moderateExam(e: ExamListItem, decision: 'approved' | 'rejected') {
+  const notes = decision === 'rejected'
+    ? (window.prompt('Reason for rejection (optional):') ?? null)
+    : null
+  try {
+    await examsApi.moderate(e.id, { decision, notes })
+    await loadExams()
+  } catch (err) {
+    loadError.value = formatApiError(err)
+  }
+}
+
+async function togglePaperLock(e: ExamListItem) {
+  try {
+    await examsApi.setPaperLock(e.id, { locked: !e.paperLockedAt })
+    await loadExams()
+  } catch (err) {
+    loadError.value = formatApiError(err)
+  }
+}
+
 // --- Manage exam subjects + scores ----------------------------------------
 const manageOpen = ref(false)
 const managing = ref<ExamDetail | null>(null)
@@ -533,6 +564,15 @@ function formatReportDate(value: string): string {
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="text-base font-semibold text-text-primary">{{ e.name }}</h2>
               <VcsStatusBadge :status="e.status" />
+              <span class="text-caption text-text-muted">
+                Moderation: {{ e.moderationStatus }}
+              </span>
+              <span
+                v-if="e.paperLockedAt"
+                class="text-caption font-semibold text-danger"
+              >
+                Paper locked
+              </span>
             </div>
             <p class="mt-1 text-caption text-text-muted">
               {{ e.className }} · {{ e.sessionName }}
@@ -541,6 +581,34 @@ function formatReportDate(value: string): string {
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <VcsButton
+              v-if="isAdmin && (e.moderationStatus === 'draft' || e.moderationStatus === 'rejected')"
+              size="sm"
+              variant="secondary"
+              @click="submitModeration(e)"
+            >
+              Submit for moderation
+            </VcsButton>
+            <template v-if="canApprove && e.moderationStatus === 'submitted'">
+              <VcsButton size="sm" @click="moderateExam(e, 'approved')">
+                Approve
+              </VcsButton>
+              <VcsButton
+                size="sm"
+                variant="secondary"
+                @click="moderateExam(e, 'rejected')"
+              >
+                Reject
+              </VcsButton>
+            </template>
+            <VcsButton
+              v-if="canApprove && e.moderationStatus === 'approved'"
+              size="sm"
+              variant="secondary"
+              @click="togglePaperLock(e)"
+            >
+              {{ e.paperLockedAt ? 'Unlock paper' : 'Lock paper' }}
+            </VcsButton>
             <VcsButton
               v-if="isAdmin"
               size="sm"

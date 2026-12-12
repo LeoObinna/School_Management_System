@@ -56,6 +56,11 @@ const studentBaseSchema = z.object({
   currentClassId: uuidSchema.optional(),
   currentSectionId: uuidSchema.optional(),
   enrolledAt: dateStringSchema.optional(),
+  // Entry type (requirements §16): transfer-in, returning and sibling
+  // enrolments follow the same record but are reported distinctly.
+  entryType: z
+    .enum(['new', 'transfer_in', 'returning', 'sibling', 'scholarship'])
+    .optional(),
   // Optional link to an existing login account (students.view portal).
   userId: uuidSchema.nullable().optional(),
 })

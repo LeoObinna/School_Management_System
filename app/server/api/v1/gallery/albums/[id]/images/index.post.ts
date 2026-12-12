@@ -2,9 +2,13 @@
 import { defineEventHandler, getRouterParam, setResponseStatus } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { parseInput } from '~/server/utils/validation'
-import { galleryImageCaptionSchema, idParamSchema } from '~/shared/schemas'
+import {
+  galleryImageCaptionSchema,
+  galleryMediaDurationSchema,
+  idParamSchema,
+} from '~/shared/schemas'
 import { addImage } from '~/server/services/events'
-import { formString, readUpload } from '~/server/utils/multipart'
+import { formString, readUploadByMime } from '~/server/utils/multipart'
 import {
   buildObjectKey,
   deleteObjects,
@@ -21,12 +25,23 @@ import { writeAudit } from '~/server/utils/audit'
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'gallery.manage')
   const { id } = parseInput(idParamSchema, { id: getRouterParam(event, 'id') })
-  const { form, file, meta } = await readUpload(event, 'gallery_image')
+
+  // Photos and videos share one album endpoint. The declared MIME picks
+  // the validation envelope (and the tile renderer); the server still
+  // sniffs the bytes in readUploadByMime.
+  const { form, file, meta } = await readUploadByMime(event, (mime) =>
+    mime.startsWith('video/') ? 'gallery_video' : 'gallery_image',
+  )
+  const mediaType = meta.mimeType.startsWith('video/') ? 'video' : 'image'
 
   const captionParsed = galleryImageCaptionSchema.safeParse(
     formString(form, 'caption'),
   )
   const caption = captionParsed.success ? captionParsed.data : null
+
+  const durationParsed = galleryMediaDurationSchema.safeParse(
+    formString(form, 'durationSeconds'),
+  )
 
   const objectKey = buildObjectKey(
     'gallery/albums',
@@ -63,6 +78,8 @@ export default defineEventHandler(async (event) => {
       fileName: meta.fileName,
       mimeType: meta.mimeType,
       sizeBytes: meta.sizeBytes,
+      mediaType,
+      durationSeconds: durationParsed.success ? durationParsed.data : null,
       caption,
     })
     const stored = album.images.find((img) => img.objectKey === objectKey)

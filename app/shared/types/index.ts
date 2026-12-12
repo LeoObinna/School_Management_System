@@ -69,6 +69,9 @@ export interface UserListItem {
   isActive: boolean
   emailVerifiedAt: string | null
   lastLoginAt: string | null
+  failedLoginAttempts: number
+  lockedUntil: string | null
+  lastFailedLoginAt: string | null
   createdAt: string
   updatedAt: string
   roles: string[]
@@ -254,6 +257,8 @@ export interface TeacherClassAssignmentDetail
   sectionName: string | null
   subjectName: string
   sessionName: string
+  /** Explicit term for `isPrimaryTeacher` (requirements §17). */
+  assignmentRole: 'class_teacher' | 'subject_teacher'
 }
 
 // ---------------------------------------------------------------------------
@@ -286,6 +291,20 @@ export type StudentStatus =
 // People (README §14, Phase 4)
 // ---------------------------------------------------------------------------
 
+export type StudentEntryType =
+  | 'new'
+  | 'transfer_in'
+  | 'returning'
+  | 'sibling'
+  | 'scholarship'
+
+export type StudentExitReason =
+  | 'withdrawal'
+  | 'graduation'
+  | 'transfer_out'
+  | 'expulsion'
+  | 'other'
+
 export interface Student {
   id: string
   userId: string | null
@@ -304,6 +323,10 @@ export interface Student {
   currentClassId: string | null
   currentSectionId: string | null
   enrolledAt: string | null
+  entryType: StudentEntryType
+  exitReason: StudentExitReason | null
+  exitDate: string | null
+  exitNotes: string | null
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -773,6 +796,7 @@ export interface Document {
   approvedAt: string | null
   rejectionReason: string | null
   expiresAt: string | null
+  expiryNotifiedAt: string | null
   submittedAt: string | null
   createdById: string | null
   createdAt: string
@@ -829,6 +853,13 @@ export interface InventoryItemListItem extends InventoryItem {
 
 export type ExamStatus = 'open' | 'closed'
 
+/** Head-of-department moderation state for an exam paper. */
+export type ExamModerationStatus =
+  | 'draft'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+
 export interface AssessmentType {
   id: string
   name: string
@@ -872,6 +903,12 @@ export interface Exam {
   startDate: string | null
   endDate: string | null
   status: ExamStatus
+  moderationStatus: ExamModerationStatus
+  moderatedById: string | null
+  moderatedAt: string | null
+  moderationNotes: string | null
+  paperLockedAt: string | null
+  paperLockedById: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1678,8 +1715,12 @@ export interface GalleryAlbum {
 
 export interface GalleryAlbumListItem extends GalleryAlbum {
   imageCount: number
+  videoCount: number
   eventName: string | null
 }
+
+/** Gallery media kind — photos and a dedicated video library (§4). */
+export type GalleryMediaType = 'image' | 'video'
 
 export interface GalleryImage {
   id: string
@@ -1689,6 +1730,8 @@ export interface GalleryImage {
   fileName: string
   mimeType: string | null
   sizeBytes: number | null
+  mediaType: GalleryMediaType
+  durationSeconds: number | null
   caption: string | null
   createdAt: string
 }
@@ -1959,6 +2002,8 @@ export interface PublicImage {
   thumbUrl: string
   caption: string | null
   fileName: string
+  mediaType: 'image' | 'video'
+  durationSeconds?: number | null
 }
 
 /** GET /api/v1/public/gallery/albums/:id */
@@ -2300,6 +2345,13 @@ export type PickupAuthorizationStatus =
   | 'rejected'
   | 'revoked'
 export type VisitorStatus = 'on_site' | 'departed'
+
+/** Visitor pre-registration state (§5.5 / §6.3). */
+export type VisitorPreRegistrationStatus =
+  | 'expected'
+  | 'checked_in'
+  | 'cancelled'
+  | 'no_show'
 export type IncidentSeverity = 'low' | 'medium' | 'high' | 'critical'
 export type IncidentStatus = 'open' | 'investigating' | 'resolved'
 export type EmergencyType = 'fire' | 'lockdown' | 'medical' | 'other'
@@ -2355,6 +2407,8 @@ export interface PickupAuthorization {
   status: PickupAuthorizationStatus
   isOneTime: boolean
   accessCode: string | null
+  qrToken: string | null
+  qrTokenExpiresAt: string | null
   validFrom: string | null
   validUntil: string | null
   createdById: string | null
@@ -2505,3 +2559,190 @@ export interface AttendanceGateCrossCheck {
   scannedNoAttendance: AttendanceCrossCheckRow[]
 }
 
+// ---------------------------------------------------------------------------
+// Phase 26 — visitor pre-registration (§5.5 / §6.3)
+// ---------------------------------------------------------------------------
+
+export interface VisitorPreRegistration {
+  id: string
+  visitorName: string
+  phone: string | null
+  organization: string | null
+  purpose: string
+  hostName: string
+  expectedAt: string
+  expectedUntil: string | null
+  status: VisitorPreRegistrationStatus
+  referenceCode: string
+  visitorLogId: string | null
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VisitorPreRegistrationItem
+  extends VisitorPreRegistration {
+  createdByName: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Phase 26 — pick-up QR credential (§5.5)
+// ---------------------------------------------------------------------------
+
+export interface PickupQrCredential {
+  authorizationId: string
+  studentName: string
+  personName: string
+  token: string
+  /** PNG data URL rendered server-side. */
+  qrDataUrl: string
+  expiresAt: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Phase 26 — emergency parent broadcast (§6)
+// ---------------------------------------------------------------------------
+
+export interface EmergencyParentNotificationResult {
+  alertId: string
+  recipients: number
+  notificationsCreated: number
+  notifiedAt: string
+}
+
+// ---------------------------------------------------------------------------
+// Phase 26 — staff leave + hours reconciliation (§6 / §17)
+// ---------------------------------------------------------------------------
+
+export type StaffLeaveType =
+  | 'annual'
+  | 'sick'
+  | 'maternity'
+  | 'compassionate'
+  | 'unpaid'
+  | 'other'
+export type StaffLeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+
+export interface StaffLeaveRequest {
+  id: string
+  personType: 'teacher' | 'staff'
+  teacherId: string | null
+  staffProfileId: string | null
+  requestedById: string | null
+  leaveType: StaffLeaveType
+  startDate: string
+  endDate: string
+  days: number
+  reason: string
+  status: StaffLeaveStatus
+  decidedById: string | null
+  decidedAt: string | null
+  decisionNotes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StaffLeaveRequestItem extends StaffLeaveRequest {
+  personName: string
+  staffNumber: string | null
+  requestedByName: string | null
+  decidedByName: string | null
+}
+
+/** One person's gate-derived hours for a period. */
+export interface StaffHoursRow {
+  personType: 'teacher' | 'staff'
+  personId: string
+  personName: string
+  staffNumber: string | null
+  daysPresent: number
+  hoursWorked: number
+  lateMinutes: number
+  earlyDepartureMinutes: number
+  approvedLeaveDays: number
+  /** Days present where no approved leave covers an absence. */
+  unexplainedAbsences: number
+}
+
+export interface StaffHoursReconciliation {
+  from: string
+  to: string
+  rows: StaffHoursRow[]
+}
+
+// ---------------------------------------------------------------------------
+// Phase 26 — transcripts (§3 / §6)
+// ---------------------------------------------------------------------------
+
+export interface TranscriptSubjectRow {
+  subjectId: string
+  subjectName: string
+  subjectCode: string | null
+  score: number | null
+  maxScore: number | null
+  grade: string | null
+  remark: string | null
+}
+
+export interface TranscriptTermRow {
+  termId: string | null
+  termName: string
+  sessionId: string
+  sessionName: string
+  className: string
+  subjects: TranscriptSubjectRow[]
+  average: number | null
+  position: number | null
+}
+
+export interface StudentTranscript {
+  student: {
+    id: string
+    admissionNumber: string
+    firstName: string
+    lastName: string
+    currentClassName: string | null
+  }
+  terms: TranscriptTermRow[]
+  cumulativeAverage: number | null
+  generatedAt: string
+}
+
+// ---------------------------------------------------------------------------
+// Phase 26 — owner operations dashboard (§3 / §5)
+// ---------------------------------------------------------------------------
+
+export interface OwnerDashboard {
+  asOf: string
+  enrolment: {
+    totalActive: number
+    byStatus: Array<{ status: string; count: number }>
+    byClass: Array<{ className: string; count: number }>
+    applicationsPending: number
+  }
+  finance: {
+    billedKobo: number
+    collectedKobo: number
+    outstandingKobo: number
+    overdueInvoices: number
+    refundsPendingApproval: number
+  }
+  staffing: {
+    activeTeachers: number
+    activeStaff: number
+    checkedInToday: number
+    lateToday: number
+    onApprovedLeaveToday: number
+  }
+  safety: {
+    studentsOnCampus: number
+    openIncidents: number
+    activeEmergency: EmergencyAlert | null
+    expiringDocuments: number
+  }
+  academic: {
+    publishedResults: number
+    pendingModeration: number
+  }
+}

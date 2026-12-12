@@ -54,6 +54,34 @@ export const studentStatusEnum = sqliteEnum([
   'archived',
 ] as const)
 
+/**
+ * How a student entered the school (requirements §16 enrolment types)
+ * and why they left. Exit is a separate, auditable transition so the
+ * historical enrolment rows stay untouched.
+ */
+export const studentEntryTypeEnum = sqliteEnum([
+  'new',
+  'transfer_in',
+  'returning',
+  'sibling',
+  'scholarship',
+] as const)
+
+export const studentExitReasonEnum = sqliteEnum([
+  'withdrawal',
+  'graduation',
+  'transfer_out',
+  'expulsion',
+  'other',
+] as const)
+
+/** Multi-step exit approval (requirements §16). */
+export const studentExitStatusEnum = sqliteEnum([
+  'pending',
+  'approved',
+  'rejected',
+] as const)
+
 // Enrollment status
 export const enrollmentStatusEnum = sqliteEnum([
   'active',
@@ -320,6 +348,42 @@ export const emergencyTypeEnum = sqliteEnum([
 ] as const)
 
 export const emergencyStatusEnum = sqliteEnum(['active', 'resolved'] as const)
+
+/** Visitor pre-registration lifecycle (requirements §5.5 / §6.3). */
+export const visitorPreRegistrationStatusEnum = sqliteEnum([
+  'expected',
+  'checked_in',
+  'cancelled',
+  'no_show',
+] as const)
+
+/** Staff leave request lifecycle (requirements §6 / §17). */
+export const staffLeaveTypeEnum = sqliteEnum([
+  'annual',
+  'sick',
+  'maternity',
+  'compassionate',
+  'unpaid',
+  'other',
+] as const)
+
+export const staffLeaveStatusEnum = sqliteEnum([
+  'pending',
+  'approved',
+  'rejected',
+  'cancelled',
+] as const)
+
+/** Head-of-department exam moderation (requirements §6). */
+export const examModerationStatusEnum = sqliteEnum([
+  'draft',
+  'submitted',
+  'approved',
+  'rejected',
+] as const)
+
+/** Gallery media kind — photos and a dedicated video library (§4). */
+export const galleryMediaTypeEnum = sqliteEnum(['image', 'video'] as const)
 
 // ---------------------------------------------------------------------------
 // Document lifecycle (requirements §7)

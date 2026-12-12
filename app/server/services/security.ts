@@ -19,12 +19,14 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   like,
   or,
   sql,
   type SQL,
 } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
+import QRCode from 'qrcode'
 import {
   attendanceRecords,
   attendanceSessions,
@@ -32,21 +34,30 @@ import {
   emergencyAlerts,
   emergencyHeadcounts,
   incidentReports,
+  notifications,
+  parents,
+  permissions,
   pickupAuthorizations,
+  rolePermissions,
   staffGateLogs,
+  staffLeaveRequests,
   staffProfiles,
   studentEnrollments,
   studentGateLogs,
+  studentParents,
   students,
   teacherClassAssignments,
   teachers,
+  userRoles,
   users,
   visitorLogs,
+  visitorPreRegistrations,
 } from '../../database/schema'
 import type {
   EmergencyCreate,
   EmergencyHeadcountInput,
   EmergencyListQuery,
+  EmergencyNotifyParents,
   IncidentCreate,
   IncidentListQuery,
   IncidentUpdate,
@@ -54,12 +65,16 @@ import type {
   PickupAuthorizationListQuery,
   PickupAuthorizationReview,
   PickupAuthorizationUpdate,
+  PickupQrIssue,
   StaffGateLogCreate,
   StaffGateLogListQuery,
   StudentGateLogCreate,
   StudentGateLogListQuery,
   VisitorCreate,
   VisitorListQuery,
+  VisitorPreRegistrationCheckIn,
+  VisitorPreRegistrationCreate,
+  VisitorPreRegistrationListQuery,
 } from '../../shared/schemas'
 import type {
   AttendanceCrossCheckRow,
@@ -68,13 +83,16 @@ import type {
   CampusPresencePerson,
   EmergencyAlertItem,
   EmergencyHeadcount,
+  EmergencyParentNotificationResult,
   IncidentReportItem,
   Paginated,
   PickupAuthorizationItem,
+  PickupQrCredential,
   SecurityOverview,
   StaffGateLogListItem,
   StudentGateLogListItem,
   VisitorLogItem,
+  VisitorPreRegistrationItem,
 } from '../../shared/types'
 import {
   smsConflict,
@@ -683,13 +701,19 @@ export async function reviewPickupAuthorization(
   return getPickupAuthorization(id)
 }
 
-/** Guard verifies a pick-up PIN/code and sees the person + child. */
+/** Guard verifies a pick-up PIN/code (or scanned QR token). */
 export async function verifyPickupCode(
   code: string,
 ): Promise<PickupAuthorizationItem> {
   const client = await db()
+  const trimmed = code.trim()
   const [row] = await pickupSelect(client)
-    .where(eq(pickupAuthorizations.accessCode, code))
+    .where(
+      or(
+        eq(pickupAuthorizations.accessCode, trimmed),
+        eq(pickupAuthorizations.qrToken, trimmed),
+      ),
+    )
     .limit(1)
   if (!row) {
     throw smsNotFound('No pick-up authorisation matches this code.')
@@ -698,6 +722,11 @@ export async function verifyPickupCode(
     throw smsForbidden('This pick-up person is not approved.')
   }
   const now = new Date().toISOString()
+  if (row.auth.qrToken === trimmed) {
+    if (!row.auth.qrTokenExpiresAt || now > row.auth.qrTokenExpiresAt) {
+      throw smsForbidden('This QR code has expired.')
+    }
+  }
   if (row.auth.validFrom && now < row.auth.validFrom) {
     throw smsForbidden('This authorisation is not yet valid.')
   }
@@ -705,6 +734,72 @@ export async function verifyPickupCode(
     throw smsForbidden('This authorisation has expired.')
   }
   return mapPickup(row)
+}
+
+/**
+ * Issues (or rotates) the scannable QR credential for one approved
+ * pick-up person. The token is opaque and independent of the short PIN,
+ * so a screenshot can be revoked by re-issuing without changing the PIN.
+ */
+export async function issuePickupQr(
+  id: string,
+  input: PickupQrIssue,
+  actor: ActorProfile,
+): Promise<PickupQrCredential> {
+  const client = await db()
+  const [row] = await pickupSelect(client)
+    .where(eq(pickupAuthorizations.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Pick-up authorisation not found.')
+  if (row.auth.status !== 'approved') {
+    throw smsConflict('Approve this pick-up person before issuing a QR code.')
+  }
+  if (
+    !actor.isStaff &&
+    (row.auth.createdById !== actor.userId ||
+      !actor.children.includes(row.auth.studentId))
+  ) {
+    throw smsForbidden()
+  }
+
+  const now = Date.now()
+  const fallback = new Date(
+    now + (input.expiresInMinutes ?? 60 * 24 * 30) * 60_000,
+  ).toISOString()
+  const requested = row.auth.validUntil
+    ? new Date(
+        Math.min(
+          now + (input.expiresInMinutes ?? 60 * 24 * 30) * 60_000,
+          Date.parse(row.auth.validUntil),
+        ),
+      ).toISOString()
+    : fallback
+  const expiresAt = requested
+  const token = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, '')
+
+  await client
+    .update(pickupAuthorizations)
+    .set({
+      qrToken: token,
+      qrTokenExpiresAt: expiresAt,
+      updatedAt: new Date(now).toISOString(),
+    })
+    .where(eq(pickupAuthorizations.id, id))
+
+  const qrDataUrl = await QRCode.toDataURL(token, {
+    margin: 1,
+    width: 320,
+    errorCorrectionLevel: 'M',
+  })
+
+  return {
+    authorizationId: row.auth.id,
+    studentName: `${row.studentFirst} ${row.studentLast}`,
+    personName: row.auth.name,
+    token,
+    qrDataUrl,
+    expiresAt,
+  }
 }
 
 /** Object key for a pick-up photo, scoped to the caller. */
@@ -959,7 +1054,48 @@ export async function createIncident(
     })
     .returning({ id: incidentReports.id })
   if (!created) throw smsFieldError('form', 'Incident could not be saved.')
+  if (input.escalated) {
+    await notifyIncidentEscalation(client, created.id, input.title, input.severity)
+  }
   return getIncident(created.id)
+}
+
+/**
+ * Escalated incidents must reach someone who can act: every account
+ * holding `security.incidents.manage` receives an in-app notification.
+ */
+async function notifyIncidentEscalation(
+  client: SmsDb,
+  incidentId: string,
+  title: string,
+  severity: string,
+): Promise<void> {
+  const rows = await client
+    .select({ id: users.id })
+    .from(userRoles)
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+    .innerJoin(
+      permissions,
+      eq(permissions.id, rolePermissions.permissionId),
+    )
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(
+      and(
+        eq(permissions.slug, 'security.incidents.manage'),
+        eq(users.isActive, true),
+      ),
+    )
+  const recipientIds = [...new Set(rows.map((r) => r.id))]
+  if (recipientIds.length === 0) return
+  await client.insert(notifications).values(
+    recipientIds.map((userId) => ({
+      userId,
+      type: 'security.incident.escalated',
+      title: `Escalated incident: ${severity}`,
+      body: title,
+      link: `/security?incident=${incidentId}`,
+    })),
+  )
 }
 
 async function getIncident(id: string): Promise<IncidentReportItem> {
@@ -1528,4 +1664,252 @@ export async function studentClassIds(
       ),
     )
   return [...new Set(rows.map((r) => r.classId))]
+}
+
+// ---------------------------------------------------------------------------
+// Visitor pre-registration (requirements §5.5 / §6.3)
+// ---------------------------------------------------------------------------
+
+function preRegistrationSelect(client: SmsDb) {
+  const creator = alias(users, 'visitor_pre_reg_creator')
+  return client
+    .select({ record: visitorPreRegistrations, createdByName: creator.name })
+    .from(visitorPreRegistrations)
+    .leftJoin(creator, eq(visitorPreRegistrations.createdById, creator.id))
+}
+
+function mapPreRegistration(row: {
+  record: typeof visitorPreRegistrations.$inferSelect
+  createdByName: string | null
+}): VisitorPreRegistrationItem {
+  return toJsonModel<VisitorPreRegistrationItem>({
+    ...row.record,
+    createdByName: row.createdByName ?? null,
+  })
+}
+
+/** Short, human-quotable code shown to the visitor. */
+export function generateVisitorReference(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let out = 'VIS-'
+  for (let i = 0; i < 6; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)]
+  }
+  return out
+}
+
+export async function listVisitorPreRegistrations(
+  query: VisitorPreRegistrationListQuery,
+): Promise<Paginated<VisitorPreRegistrationItem>> {
+  const client = await db()
+  const filter = and(
+    query.status ? eq(visitorPreRegistrations.status, query.status) : undefined,
+    query.date
+      ? dateLike(visitorPreRegistrations.expectedAt, query.date)
+      : undefined,
+    query.search
+      ? or(
+          like(visitorPreRegistrations.visitorName, `%${query.search}%`),
+          like(visitorPreRegistrations.hostName, `%${query.search}%`),
+          like(visitorPreRegistrations.referenceCode, `%${query.search}%`),
+        )
+      : undefined,
+  )
+  const totalRows = await client
+    .select({ n: countExpr() })
+    .from(visitorPreRegistrations)
+    .where(filter)
+  const total = Number(totalRows[0]?.n) || 0
+  const rows = await preRegistrationSelect(client)
+    .where(filter)
+    .orderBy(desc(visitorPreRegistrations.expectedAt))
+    .limit(query.perPage)
+    .offset((query.page - 1) * query.perPage)
+  return {
+    data: rows.map(mapPreRegistration),
+    meta: {
+      currentPage: query.page,
+      perPage: query.perPage,
+      total,
+      lastPage: Math.max(1, Math.ceil(total / query.perPage)),
+    },
+  }
+}
+
+export async function createVisitorPreRegistration(
+  input: VisitorPreRegistrationCreate,
+  actor: ActorProfile,
+): Promise<VisitorPreRegistrationItem> {
+  const client = await db()
+  const now = new Date().toISOString()
+  const [created] = await client
+    .insert(visitorPreRegistrations)
+    .values({
+      visitorName: input.visitorName,
+      phone: input.phone || null,
+      organization: input.organization ?? null,
+      purpose: input.purpose,
+      hostName: input.hostName,
+      expectedAt: input.expectedAt,
+      expectedUntil: input.expectedUntil ?? null,
+      status: 'expected',
+      referenceCode: generateVisitorReference(),
+      notes: input.notes ?? null,
+      createdById: actor.userId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: visitorPreRegistrations.id })
+  if (!created) throw smsFieldError('form', 'Visitor could not be pre-registered.')
+  const [row] = await preRegistrationSelect(client)
+    .where(eq(visitorPreRegistrations.id, created.id))
+    .limit(1)
+  if (!row) throw smsNotFound('Pre-registration not found.')
+  return mapPreRegistration(row)
+}
+
+export async function cancelVisitorPreRegistration(
+  id: string,
+): Promise<VisitorPreRegistrationItem> {
+  const client = await db()
+  const [existing] = await client
+    .select({ id: visitorPreRegistrations.id, status: visitorPreRegistrations.status })
+    .from(visitorPreRegistrations)
+    .where(eq(visitorPreRegistrations.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Pre-registration not found.')
+  if (existing.status !== 'expected') {
+    throw smsConflict('Only an expected visitor can be cancelled.')
+  }
+  await client
+    .update(visitorPreRegistrations)
+    .set({ status: 'cancelled', updatedAt: new Date().toISOString() })
+    .where(eq(visitorPreRegistrations.id, id))
+  const [row] = await preRegistrationSelect(client)
+    .where(eq(visitorPreRegistrations.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Pre-registration not found.')
+  return mapPreRegistration(row)
+}
+
+/**
+ * Guard closes the loop: check-in creates the normal visitor log (badge
+ * and on-site status) and links it back to the pre-registration so the
+ * expected list and the live register never disagree.
+ */
+export async function checkInVisitorPreRegistration(
+  id: string,
+  input: VisitorPreRegistrationCheckIn,
+  actor: ActorProfile,
+): Promise<VisitorPreRegistrationItem> {
+  const client = await db()
+  const [existing] = await client
+    .select()
+    .from(visitorPreRegistrations)
+    .where(eq(visitorPreRegistrations.id, id))
+    .limit(1)
+  if (!existing) throw smsNotFound('Pre-registration not found.')
+  if (existing.status !== 'expected') {
+    throw smsConflict('This visitor is not expected any more.')
+  }
+  const now = new Date().toISOString()
+  const [log] = await client
+    .insert(visitorLogs)
+    .values({
+      visitorName: existing.visitorName,
+      phone: existing.phone,
+      organization: existing.organization,
+      purpose: existing.purpose,
+      hostName: existing.hostName,
+      badgeNumber: input.badgeNumber ?? null,
+      status: 'on_site',
+      checkInAt: now,
+      recordedById: actor.userId,
+      notes: existing.notes,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning({ id: visitorLogs.id })
+  if (!log) throw smsFieldError('form', 'Visitor check-in failed.')
+  await client
+    .update(visitorPreRegistrations)
+    .set({
+      status: 'checked_in',
+      visitorLogId: log.id,
+      updatedAt: now,
+    })
+    .where(eq(visitorPreRegistrations.id, id))
+  const [row] = await preRegistrationSelect(client)
+    .where(eq(visitorPreRegistrations.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Pre-registration not found.')
+  return mapPreRegistration(row)
+}
+
+// ---------------------------------------------------------------------------
+// Emergency mass parent notification (requirements §6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Broadcasts an active emergency to every parent account as an in-app
+ * notification. Parents are the audience that must know not to collect
+ * children mid-lockdown, so this is deliberately all-parents rather than
+ * class-scoped.
+ */
+export async function notifyParentsOfEmergency(
+  alertId: string,
+  input: EmergencyNotifyParents,
+  actor: ActorProfile,
+): Promise<EmergencyParentNotificationResult> {
+  const client = await db()
+  const [alert] = await client
+    .select()
+    .from(emergencyAlerts)
+    .where(eq(emergencyAlerts.id, alertId))
+    .limit(1)
+  if (!alert) throw smsNotFound('Emergency not found.')
+  if (alert.status !== 'active') {
+    throw smsConflict('Only an active emergency can be broadcast.')
+  }
+
+  const recipients = await client
+    .select({ userId: parents.userId })
+    .from(parents)
+    .where(and(eq(parents.isActive, true), isNotNull(parents.userId)))
+  const userIds = [
+    ...new Set(
+      recipients
+        .map((r) => r.userId)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ]
+  if (userIds.length === 0) {
+    return {
+      alertId,
+      recipients: 0,
+      notificationsCreated: 0,
+      notifiedAt: new Date().toISOString(),
+    }
+  }
+
+  const extra = input.message?.trim()
+  const body = extra ? `${alert.message}\n\n${extra}` : alert.message
+  const notifiedAt = new Date().toISOString()
+  await client.insert(notifications).values(
+    userIds.map((userId) => ({
+      userId,
+      type: 'security.emergency',
+      title: `Emergency alert: ${alert.type.toUpperCase()}`,
+      body,
+      link: '/notifications',
+    })),
+  )
+
+  void actor
+  return {
+    alertId,
+    recipients: userIds.length,
+    notificationsCreated: userIds.length,
+    notifiedAt,
+  }
 }

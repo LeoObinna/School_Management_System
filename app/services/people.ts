@@ -11,6 +11,7 @@ import type {
   StaffCreate,
   StaffUpdate,
   StudentCreate,
+  StudentExitCreate,
   StudentParentBody,
   StudentParentUpdate,
   StudentUpdate,
@@ -27,6 +28,7 @@ import type {
   StudentParent as StudentParentRow,
   StudentParentDetail,
   StudentProfileDetail,
+  StudentTranscript,
   Teacher,
 } from '~/shared/types'
 
@@ -45,6 +47,12 @@ export const peopleApi = {
     api.put<Student>(`/students/${id}`, body),
   archiveStudent: (id: string) =>
     api.del<{ message: string }>(`/students/${id}`),
+  exitStudent: (id: string, body: StudentExitCreate) =>
+    api.post<Student>(`/students/${id}/exit`, body),
+  restoreStudent: (id: string) =>
+    api.post<Student>(`/students/${id}/restore`, {}),
+  getTranscript: (id: string) =>
+    api.get<StudentTranscript>(`/students/${id}/transcript`),
   listStudentParents: (studentId: string) =>
     api.get<{ data: StudentParentDetail[] }>(
       `/students/${studentId}/parents`,

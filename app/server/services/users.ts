@@ -28,6 +28,7 @@ import {
   userRoles,
   rolePermissions,
   permissions,
+  notifications,
 } from '../../database/schema'
 import type {
   UserCreate,
@@ -73,6 +74,9 @@ interface UserListRow {
   is_active: boolean
   email_verified_at: string | null
   last_login_at: string | null
+  failed_login_attempts: number
+  locked_until: string | null
+  last_failed_login_at: string | null
   created_at: string
   updated_at: string
   // SQLite group_concat: comma-joined distinct role slugs, or NULL.
@@ -134,6 +138,9 @@ export async function listUsers(query: UserListQuery) {
       is_active: users.isActive,
       email_verified_at: users.emailVerifiedAt,
       last_login_at: users.lastLoginAt,
+      failed_login_attempts: users.failedLoginAttempts,
+      locked_until: users.lockedUntil,
+      last_failed_login_at: users.lastFailedLoginAt,
       created_at: users.createdAt,
       updated_at: users.updatedAt,
       roles: sql<string | null>`group_concat(DISTINCT ${roles.slug})`,
@@ -156,6 +163,9 @@ export async function listUsers(query: UserListQuery) {
     isActive: r.is_active,
     emailVerifiedAt: r.email_verified_at,
     lastLoginAt: r.last_login_at,
+    failedLoginAttempts: r.failed_login_attempts,
+    lockedUntil: r.locked_until,
+    lastFailedLoginAt: r.last_failed_login_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     roles: splitSlugs(r.roles),
@@ -198,6 +208,9 @@ export async function getUserOrThrow(id: string): Promise<UserDetail> {
     isActive: row.isActive,
     emailVerifiedAt: row.emailVerifiedAt,
     lastLoginAt: row.lastLoginAt,
+    failedLoginAttempts: row.failedLoginAttempts,
+    lockedUntil: row.lockedUntil,
+    lastFailedLoginAt: row.lastFailedLoginAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     roles: grants.roles,
@@ -543,6 +556,66 @@ export async function listRolesForPicker(): Promise<
     .from(roles)
     .orderBy(asc(roles.name))
   return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug }))
+}
+
+// ---------------------------------------------------------------------------
+// Credential lockout (requirements §8 / §15)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lifts an account lock and clears the failure counter. Administrators
+ * use this when a legitimate user is locked out and cannot wait for the
+ * automatic window to lapse.
+ */
+export async function unlockUser(id: string): Promise<UserDetail> {
+  const client = await db()
+  await getUserOrThrow(id)
+  await client
+    .update(users)
+    .set({
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(and(eq(users.id, id), activeUser))
+  return getUserOrThrow(id)
+}
+
+/**
+ * Creates one in-app notification per administrator/owner when an
+ * account auto-locks, so repeated credential attacks are visible without
+ * trawling the audit log.
+ */
+export async function alertAdminsOfAccountLock(input: {
+  userId: string
+  name: string
+  email: string
+  lockedUntil: string
+  attempts: number
+}): Promise<void> {
+  const client = await db()
+  const rows = await client
+    .select({ id: users.id })
+    .from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(
+      and(
+        inArray(roles.slug, ['admin', 'super_admin', 'owner']),
+        activeUser,
+      ),
+    )
+  const recipientIds = [...new Set(rows.map((r) => r.id))]
+  if (recipientIds.length === 0) return
+  await client.insert(notifications).values(
+    recipientIds.map((recipientId) => ({
+      userId: recipientId,
+      type: 'security.account_locked',
+      title: 'Account locked after repeated failed logins',
+      body: `${input.name} (${input.email}) was locked after ${input.attempts} failed attempts until ${input.lockedUntil}.`,
+      link: '/users',
+    })),
+  )
 }
 
 // Re-export isForeignKeyViolation so the route layer can import it from

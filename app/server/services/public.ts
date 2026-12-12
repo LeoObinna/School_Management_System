@@ -441,6 +441,8 @@ export async function getPublicAlbum(
     ...publicImageUrls(img.id),
     caption: img.caption,
     fileName: img.fileName,
+    mediaType: img.mediaType ?? 'image',
+    durationSeconds: img.durationSeconds ?? null,
   }))
 
   return publicAlbumDetailSchema.parse({
@@ -476,6 +478,8 @@ export async function getPublicImageForStream(
     fileName: row.image.fileName,
     mimeType: row.image.mimeType,
     sizeBytes: row.image.sizeBytes,
+    mediaType: row.image.mediaType,
+    durationSeconds: row.image.durationSeconds,
     caption: row.image.caption,
     createdAt: row.image.createdAt,
   }

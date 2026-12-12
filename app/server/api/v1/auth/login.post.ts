@@ -19,6 +19,12 @@ import { loginSchema } from '~/shared/schemas'
 import { verifyPassword } from '~/server/utils/auth/password'
 import { issueSession } from '~/server/utils/auth/session-service'
 import { checkRateLimit, clearRateLimit } from '~/server/utils/auth/throttle'
+import {
+  CLEARED_LOGIN_FAILURES,
+  evaluateAccountLock,
+  nextFailureState,
+} from '~/shared/utils/login-lock'
+import { alertAdminsOfAccountLock } from '~/server/services/users'
 import { writeAudit } from '~/server/utils/audit'
 import { parseBody } from '~/server/utils/validation'
 
@@ -46,7 +52,61 @@ export default defineEventHandler(async (event) => {
 
   const valid = user ? await verifyPassword(data.password, user.password) : false
 
+  // Account lockout (§8 / §15): a locked account rejects even a correct
+  // password until the window lapses or an administrator unlocks it.
+  if (user) {
+    const lock = evaluateAccountLock({
+      failedLoginAttempts: user.failedLoginAttempts,
+      lockedUntil: user.lockedUntil,
+    })
+    if (lock.locked) {
+      setResponseHeader(event, 'Retry-After', lock.retryAfterSeconds)
+      await writeAudit(event, {
+        userId: user.id,
+        action: 'auth.login.locked',
+        resource: 'auth',
+        resourceId: user.id,
+        description: 'Login rejected: account is locked.',
+      })
+      throw createError({
+        statusCode: 423,
+        statusMessage: 'Locked',
+        message: `This account is temporarily locked. Try again in ${Math.ceil(
+          lock.retryAfterSeconds / 60,
+        )} minute(s) or ask an administrator to unlock it.`,
+      })
+    }
+  }
+
   if (!user || !valid || !user.isActive) {
+    if (user) {
+      const now = Date.now()
+      const outcome = nextFailureState(
+        {
+          failedLoginAttempts: user.failedLoginAttempts,
+          lockedUntil: user.lockedUntil,
+        },
+        now,
+      )
+      await db
+        .update(users)
+        .set({
+          failedLoginAttempts: outcome.failedLoginAttempts,
+          lockedUntil: outcome.lockedUntil,
+          lastFailedLoginAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        })
+        .where(eq(users.id, user.id))
+      if (outcome.justLocked && outcome.lockedUntil) {
+        await alertAdminsOfAccountLock({
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          lockedUntil: outcome.lockedUntil,
+          attempts: outcome.failedLoginAttempts,
+        })
+      }
+    }
     await writeAudit(event, {
       action: 'auth.login.failed',
       resource: 'auth',
@@ -62,7 +122,11 @@ export default defineEventHandler(async (event) => {
 
   await db
     .update(users)
-    .set({ lastLoginAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+    .set({
+      lastLoginAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      ...CLEARED_LOGIN_FAILURES,
+    })
     .where(eq(users.id, user.id))
 
   const session = await issueSession(event, user.id, Boolean(data.remember))

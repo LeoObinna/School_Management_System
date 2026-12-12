@@ -27,6 +27,7 @@ import {
   staffGatePersonTypeEnum,
   pickupAuthorizationStatusEnum,
   visitorStatusEnum,
+  visitorPreRegistrationStatusEnum,
   incidentSeverityEnum,
   incidentStatusEnum,
   emergencyTypeEnum,
@@ -92,6 +93,10 @@ export const pickupAuthorizations = sqliteTable(
       .default(false)
       .notNull(),
     accessCode: text('access_code'),
+    // Scannable QR credential (requirements §5.5). Opaque, high-entropy
+    // token distinct from the short human-readable PIN in access_code.
+    qrToken: text('qr_token'),
+    qrTokenExpiresAt: text('qr_token_expires_at'),
     validFrom: text('valid_from'),
     validUntil: text('valid_until'),
     createdById: text('created_by_id').references(() => users.id, {
@@ -112,6 +117,7 @@ export const pickupAuthorizations = sqliteTable(
   (t) => ({
     studentIdx: index('pickup_auth_student_idx').on(t.studentId),
     statusIdx: index('pickup_auth_status_idx').on(t.status),
+    qrTokenIdx: uniqueIndex('pickup_auth_qr_token_idx').on(t.qrToken),
   }),
 )
 
@@ -181,6 +187,53 @@ export const visitorLogs = sqliteTable(
   (t) => ({
     statusIdx: index('visitor_logs_status_idx').on(t.status),
     dayIdx: index('visitor_logs_checkin_idx').on(t.checkInAt),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Visitor pre-registration (requirements §5.5 / §6.3)
+//
+// A host registers an expected visitor in advance; the guard checks them
+// in at the gate, which creates the normal visitor_logs row (and badge)
+// and links back here. This is the missing half of the receptionist
+// "visitor logging" capability.
+// ---------------------------------------------------------------------------
+export const visitorPreRegistrations = sqliteTable(
+  'visitor_pre_registrations',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    visitorName: text('visitor_name').notNull(),
+    phone: text('phone'),
+    organization: text('organization'),
+    purpose: text('purpose').notNull(),
+    hostName: text('host_name').notNull(),
+    expectedAt: text('expected_at').notNull(),
+    expectedUntil: text('expected_until'),
+    status: visitorPreRegistrationStatusEnum('status')
+      .default('expected')
+      .notNull(),
+    /** Short code the visitor quotes at the gate. */
+    referenceCode: text('reference_code').notNull(),
+    visitorLogId: text('visitor_log_id').references(() => visitorLogs.id, {
+      onDelete: 'set null',
+    }),
+    notes: text('notes'),
+    createdById: text('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    statusIdx: index('visitor_pre_reg_status_idx').on(t.status),
+    expectedIdx: index('visitor_pre_reg_expected_idx').on(t.expectedAt),
+    codeIdx: uniqueIndex('visitor_pre_reg_code_idx').on(t.referenceCode),
   }),
 )
 

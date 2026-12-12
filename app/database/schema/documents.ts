@@ -60,6 +60,8 @@ export const documents = sqliteTable(
     rejectionReason: text('rejection_reason'),
     /** Licence/contract/ID expiry; drives renewal alerts. */
     expiresAt: text('expires_at'),
+    /** Set once the scheduled job has alerted the uploader/admins. */
+    expiryNotifiedAt: text('expiry_notified_at'),
     submittedAt: text('submitted_at'),
     createdById: text('created_by_id').references(() => users.id, {
       onDelete: 'set null',

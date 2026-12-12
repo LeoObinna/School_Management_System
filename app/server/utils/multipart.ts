@@ -32,6 +32,25 @@ export async function readUpload(
   event: H3Event,
   category: UploadCategory,
 ): Promise<ParsedUpload> {
+  return parseUpload(event, () => category)
+}
+
+/**
+ * Reads one upload whose validation envelope depends on the declared
+ * MIME (e.g. the gallery accepts both photos and videos on one route).
+ * The form is parsed once; the resolver receives the declared type.
+ */
+export async function readUploadByMime(
+  event: H3Event,
+  resolveCategory: (declaredMimeType: string) => UploadCategory,
+): Promise<ParsedUpload> {
+  return parseUpload(event, resolveCategory)
+}
+
+async function parseUpload(
+  event: H3Event,
+  resolveCategory: (declaredMimeType: string) => UploadCategory,
+): Promise<ParsedUpload> {
   let form: FormData
   try {
     form = await readFormData(event)
@@ -50,11 +69,12 @@ export async function readUpload(
     throw fileError('The uploaded file is empty.')
   }
   try {
+    const declared = entry.type || 'application/octet-stream'
     const meta = validateUpload({
       fileName: entry.name,
-      mimeType: entry.type || 'application/octet-stream',
+      mimeType: declared,
       sizeBytes: entry.size,
-      category,
+      category: resolveCategory(declared.toLowerCase()),
     })
     // Magic-byte content sniff (Phase 12 hardening): verify the actual
     // bytes agree with the declared MIME. Reads only the leading 512
