@@ -55,6 +55,10 @@ import type {
   Paginated,
 } from '../../shared/types'
 import {
+  audienceAllows,
+  type ContentAudience,
+} from '../../shared/utils/audience'
+import {
   countAnnouncementRecipients,
   dispatchAnnouncement,
 } from './notification-dispatch'
@@ -95,13 +99,25 @@ async function announcementOrThrow(
   return row
 }
 
+export interface AnnouncementReadScope {
+  /** Non-staff callers only see published announcements. */
+  publishedOnly?: boolean
+  /** Audiences the caller may read; null/undefined = unrestricted. */
+  audiences?: readonly ContentAudience[] | null
+}
+
 export async function listAnnouncements(
   query: AnnouncementListQuery,
+  scope: AnnouncementReadScope = {},
 ): Promise<Paginated<AnnouncementListItem>> {
   const client = await db()
   const where: Array<SQL | undefined> = [
     query.status ? eq(announcements.status, query.status) : undefined,
     query.audience ? eq(announcements.audience, query.audience) : undefined,
+    scope.publishedOnly ? eq(announcements.status, 'published') : undefined,
+    scope.audiences
+      ? inArray(announcements.audience, [...scope.audiences])
+      : undefined,
   ]
   if (query.search) {
     const pattern = `%${query.search.trim()}%`
@@ -150,6 +166,7 @@ export async function listAnnouncements(
 
 export async function getAnnouncement(
   id: string,
+  scope: AnnouncementReadScope = {},
 ): Promise<AnnouncementListItem> {
   const client = await db()
   const [row] = await client
@@ -162,6 +179,13 @@ export async function getAnnouncement(
     .where(eq(announcements.id, id))
     .limit(1)
   if (!row) throw smsNotFound('Announcement not found.')
+  // Families never see drafts/scheduled posts or other audiences' notices.
+  if (scope.publishedOnly && row.announcement.status !== 'published') {
+    throw smsNotFound('Announcement not found.')
+  }
+  if (!audienceAllows(scope.audiences, row.announcement.audience)) {
+    throw smsNotFound('Announcement not found.')
+  }
   return {
     ...toJsonModel<Announcement>(row.announcement),
     authorName: row.authorName ?? null,

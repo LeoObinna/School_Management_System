@@ -4638,6 +4638,9 @@ report-card hold policy.
 - The shared `StudentProfile` now shows the current class/section derived from
   the active enrollment, instead of only enrollment history.
 - The parent child-detail page links directly to that child's report cards.
+- Verification (2026-12-12): `npm run type-check` exit 0; `npm run test`
+  **859/859** across 69 files (3 new teacher-scoping tests); `npm run build`
+  exit 0; `git diff --check` clean. No new migration was required.
 
 ### Phase 24 — Attendance alerts, SMS tracking & payment ledger  (2026-12-12 ✅)
 
@@ -4682,4 +4685,53 @@ without changing the existing attendance, fee-policy or report-card workflows.
   exit 0; `git diff --check` exit 0.
 - No new D1 migration was required: the attendance policy uses `school_settings`
   and delivery tracking uses the existing `notification_deliveries` table.
+- No production migration, commit or deploy was performed in this phase.
+
+### Phase 25 — Parent portal: assignments, schedule, events, announcements & notifications  (2026-12-12 ✅)
+
+Fills the parent-portal gaps against README §27 while preserving lead/student
+scoping: every page resolves the calling parent's children server-side and never
+trusts a client-supplied family id.
+
+**New parent pages** (`layouts/portal`, VCS components)
+- `/portal/parent/assignments` — published work per selected child with due
+  date, max score, submission status/score and teacher feedback. Children are
+  listed from `GET /parents/me/children`; the selected id is re-verified before
+  any assignment is returned.
+- `/portal/parent/schedule` — weekly timetable per child grouped by weekday,
+  showing time, subject, teacher and room.
+- `/portal/parent/events` — published school events split into upcoming/past.
+- `/portal/parent/announcements` — paged published notices with author/date.
+- `/portal/parent/notifications` — the shared inbox and delivery preferences,
+  extracted into `components/NotificationCenter.vue` so the staff `/notifications`
+  page and the portal page render identical behaviour.
+- Portal navigation now exposes Schedule, Assignments, Events, Announcements and
+  Notifications.
+
+**Server contracts**
+- `GET /parents/me/children/{studentId}/assignments` and
+  `GET /parents/me/children/{studentId}/timetable` verify the parent-child link,
+  then reuse `listAssignments` (student branch: published-only, enrollment
+  match, that child's submission state) and `listTimetableEntries` (parent
+  branch: enrolled class ids) with the child pinned. `teacherId` is cleared so a
+  teacher-parent is never re-scoped to work they authored.
+- Parent role gains `assignments.view` in the seed catalog; migration
+  `0011_parent_portal_permissions.sql` grants it idempotently to existing
+  databases.
+
+**Content hardening for families**
+- Announcement and event reads now resolve the actor server-side. Non-staff
+  callers cannot request drafts (`status=draft`) and are narrowed to the
+  audiences their account belongs to (`all` plus parents/students/teachers) via
+  the new `shared/utils/audience.ts` helper. Staff holding the domain's staff
+  permission keep unrestricted access; list and detail routes both enforce it.
+
+**Verification (2026-12-12)**
+- `npm run type-check` exit 0; `npm run build` exit 0; `git diff --check` clean.
+- Migration `0011_parent_portal_permissions.sql` applied locally; the
+  `parent -> assignments.view` grant is present in D1.
+- `npm run test` — **870/870 across 70 files**, including the new audience
+  matrix (8 tests) and parent child-scoping guards (3 tests), one of which
+  pins the case where a parent's `assignments.view` grant would otherwise
+  mark them as staff.
 - No production migration, commit or deploy was performed in this phase.

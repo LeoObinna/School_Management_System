@@ -40,8 +40,9 @@ import {
   terms,
   users,
 } from '../../database/schema'
+import { listAssignments } from './assignments'
 import { getStudentResults } from './exams'
-import { studentAttendance } from './schedule'
+import { listTimetableEntries, studentAttendance } from './schedule'
 import type { ActorProfile } from '../utils/auth/actor'
 import { smsForbidden, smsNotFound } from '../utils/http-errors'
 import type { SmsDb } from '../utils/pagination'
@@ -59,7 +60,12 @@ import type {
   StudentAttendanceSummary,
   StudentResultSummary,
 } from '../../shared/types'
-import type { MyChildResultsQuery, StudentAttendanceQuery } from '../../shared/schemas'
+import type {
+  AssignmentListQuery,
+  MyChildResultsQuery,
+  StudentAttendanceQuery,
+  TimetableListQuery,
+} from '../../shared/schemas'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -100,6 +106,19 @@ function isOverdue(
  */
 function assertChildOf(actor: ActorProfile, studentId: string): void {
   if (actor.isStaff) return
+  if (!actor.children.includes(studentId)) {
+    throw smsForbidden('You can only view your own children.')
+  }
+}
+
+/**
+ * Parent-child guard for endpoints whose downstream service does not
+ * re-verify ownership. `isStaff` is permission-derived, and parents now
+ * hold `assignments.view`, so only a real admin may bypass the child
+ * list here. Teachers and other staff use the school-wide endpoints.
+ */
+function assertChildOfStrict(actor: ActorProfile, studentId: string): void {
+  if (actor.isAdmin) return
   if (!actor.children.includes(studentId)) {
     throw smsForbidden('You can only view your own children.')
   }
@@ -325,6 +344,59 @@ export async function getChildAttendance(
 ) {
   assertChildOf(actor, studentId)
   return studentAttendance(studentId, query, actor)
+}
+
+// ---------------------------------------------------------------------------
+// /parents/me/children/:studentId/assignments — published work for one child
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns one child's published assignments plus that child's submission
+ * state. Reuses {@link listAssignments}' student branch by pinning the
+ * actor's studentId, so drafts and other families never leak. `teacherId`
+ * is cleared so a teacher-parent is not re-scoped to work they authored.
+ */
+export async function getChildAssignments(
+  studentId: string,
+  query: AssignmentListQuery,
+  actor: ActorProfile,
+) {
+  assertChildOfStrict(actor, studentId)
+  return listAssignments(query, {
+    ...actor,
+    // Pin family scoping: a parent holds assignments.view, which would
+    // otherwise mark them as staff and return the whole school.
+    isStaff: actor.isAdmin,
+    isAdmin: actor.isAdmin,
+    teacherId: null,
+    studentId,
+    children: [studentId],
+  })
+}
+
+// ---------------------------------------------------------------------------
+// /parents/me/children/:studentId/timetable — weekly schedule for one child
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns one child's timetable. Reuses {@link listTimetableEntries}, which
+ * already narrows parents to their children's enrolled classes; the actor's
+ * child list is pinned to the verified student so siblings never mix.
+ */
+export async function getChildTimetable(
+  studentId: string,
+  query: TimetableListQuery,
+  actor: ActorProfile,
+) {
+  assertChildOfStrict(actor, studentId)
+  return listTimetableEntries(query, {
+    ...actor,
+    isStaff: actor.isAdmin,
+    isAdmin: actor.isAdmin,
+    teacherId: null,
+    studentId,
+    children: [studentId],
+  })
 }
 
 // ---------------------------------------------------------------------------

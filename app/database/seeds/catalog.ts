@@ -322,6 +322,7 @@ const STUDENT_PERMISSIONS: PermissionSlug[] = [
 const PARENT_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
   'students.view',
+  'assignments.view',
   'attendance.view',
   'timetable.view',
   'exam_results.view',

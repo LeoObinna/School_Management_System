@@ -31,6 +31,14 @@ export const scheduleApi = {
     api.get<{ data: TimetableEntryDetail[]; total: number }>('/timetable', {
       params,
     }),
+  listChildTimetable: (
+    studentId: string,
+    params?: Partial<TimetableListQuery>,
+  ) =>
+    api.get<{ data: TimetableEntryDetail[]; total: number }>(
+      `/parents/me/children/${studentId}/timetable`,
+      { params },
+    ),
   getTimetableEntry: (id: string) =>
     api.get<TimetableEntryDetail>(`/timetable/${id}`),
   createTimetableEntry: (body: TimetableCreate) =>

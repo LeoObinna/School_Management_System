@@ -33,6 +33,11 @@ function apiUrl(path: string): string {
 export const assignmentsApi = {
   list: (params?: Partial<AssignmentListQuery>) =>
     api.get<{ data: AssignmentListItem[] }>('/assignments', { params }),
+  listForChild: (studentId: string, params?: Partial<AssignmentListQuery>) =>
+    api.get<{ data: AssignmentListItem[] }>(
+      `/parents/me/children/${studentId}/assignments`,
+      { params },
+    ),
   get: (id: string) =>
     api.get<AssignmentDetail>(`/assignments/${id}`),
   create: (body: AssignmentCreate) =>

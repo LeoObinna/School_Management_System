@@ -11,6 +11,7 @@ import {
   asc,
   desc,
   eq,
+  inArray,
   like,
   or,
   sql,
@@ -42,6 +43,10 @@ import type {
   SchoolEvent,
   SchoolEventListItem,
 } from '../../shared/types'
+import {
+  audienceAllows,
+  type ContentAudience,
+} from '../../shared/utils/audience'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -72,13 +77,25 @@ async function eventOrThrow(client: SmsDb, id: string): Promise<EventRow> {
   return row
 }
 
+export interface EventReadScope {
+  /** Non-staff callers never see draft events. */
+  familyVisible?: boolean
+  /** Audiences the caller may read; null/undefined = unrestricted. */
+  audiences?: readonly ContentAudience[] | null
+}
+
 export async function listEvents(
   query: EventListQuery,
+  scope: EventReadScope = {},
 ): Promise<Paginated<SchoolEventListItem>> {
   const client = await db()
   const where: Array<SQL | undefined> = [
     query.status ? eq(events.status, query.status) : undefined,
     query.audience ? eq(events.audience, query.audience) : undefined,
+    scope.familyVisible
+      ? inArray(events.status, ['published', 'cancelled'])
+      : undefined,
+    scope.audiences ? inArray(events.audience, [...scope.audiences]) : undefined,
     query.from ? sql`${events.startsAt} >= ${new Date(query.from).toISOString()}` : undefined,
     query.to ? sql`${events.startsAt} <= ${new Date(query.to).toISOString()}` : undefined,
   ]
@@ -126,6 +143,7 @@ export async function listEvents(
 
 export async function getEvent(
   id: string,
+  scope: EventReadScope = {},
 ): Promise<SchoolEventListItem> {
   const client = await db()
   const [row] = await client
@@ -138,6 +156,13 @@ export async function getEvent(
     .where(eq(events.id, id))
     .limit(1)
   if (!row) throw smsNotFound('Event not found.')
+  // Families never see draft events or other audiences' events.
+  if (scope.familyVisible && row.event.status === 'draft') {
+    throw smsNotFound('Event not found.')
+  }
+  if (!audienceAllows(scope.audiences, row.event.audience)) {
+    throw smsNotFound('Event not found.')
+  }
   return {
     ...toJsonModel<SchoolEvent>(row.event),
     createdByName: row.createdByName ?? null,

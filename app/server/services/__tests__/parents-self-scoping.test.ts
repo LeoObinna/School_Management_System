@@ -7,7 +7,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  getChildAssignments,
   getChildAttendance,
+  getChildTimetable,
   getParentOverview,
   listMyTeachers,
 } from '../parents-self'
@@ -45,6 +47,45 @@ describe('parent-portal scoping guards (Phase 16B)', () => {
         'not-my-child',
         { sessionId: 'session-1' },
         actor({ children: ['my-child'] }),
+      ),
+    ).rejects.toThrow('You can only view your own children.')
+  })
+
+  it('getChildAssignments rejects a student that is not the actor\'s child', async () => {
+    await expect(
+      getChildAssignments(
+        'not-my-child',
+        {} as never,
+        actor({ children: ['my-child'] }),
+      ),
+    ).rejects.toThrow('You can only view your own children.')
+  })
+
+  it('getChildTimetable rejects a student that is not the actor\'s child', async () => {
+    await expect(
+      getChildTimetable(
+        'not-my-child',
+        {} as never,
+        actor({ children: ['my-child'] }),
+      ),
+    ).rejects.toThrow('You can only view your own children.')
+  })
+
+  it('a parent holding assignments.view is still rejected for another family', async () => {
+    // Parents now hold assignments.view, so resolveActorProfile marks them
+    // `isStaff`; the strict guard must ignore that and use the child list.
+    await expect(
+      getChildAssignments(
+        'not-my-child',
+        {} as never,
+        actor({ isStaff: true, children: ['my-child'] }),
+      ),
+    ).rejects.toThrow('You can only view your own children.')
+    await expect(
+      getChildTimetable(
+        'not-my-child',
+        {} as never,
+        actor({ isStaff: true, children: ['my-child'] }),
       ),
     ).rejects.toThrow('You can only view your own children.')
   })

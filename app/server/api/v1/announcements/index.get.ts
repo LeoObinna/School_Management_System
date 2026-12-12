@@ -1,12 +1,26 @@
 /** GET /api/v1/announcements */
 import { defineEventHandler, getQuery } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
+import { resolveActorProfile } from '~/server/utils/auth/actor'
 import { parseQueryData } from '~/server/utils/validation'
 import { announcementListQuerySchema } from '~/shared/schemas'
+import { audiencesForViewer } from '~/shared/utils/audience'
 import { listAnnouncements } from '~/server/services/communication'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   requirePermission(event, 'announcements.view')
   const query = parseQueryData(announcementListQuerySchema, getQuery(event))
-  return listAnnouncements(query)
+  // `announcements.create` marks staff; everyone else is narrowed to
+  // published posts targeted at their audience (README §7).
+  const actor = await resolveActorProfile(event, 'announcements.create')
+  const audiences = audiencesForViewer({
+    isStaff: actor.isStaff,
+    teacherId: actor.teacherId,
+    studentId: actor.studentId,
+    childCount: actor.children.length,
+  })
+  return listAnnouncements(query, {
+    publishedOnly: !actor.isStaff,
+    audiences,
+  })
 })
