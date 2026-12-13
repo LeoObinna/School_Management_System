@@ -42,13 +42,17 @@ export default defineEventHandler(async (event) => {
   await putObject(event, objectKey, await file.arrayBuffer(), meta.mimeType)
 
   try {
-    const application = await addDocument(id, {
-      documentType: parsedType.data,
-      objectKey,
-      fileName: meta.fileName,
-      mimeType: meta.mimeType,
-      sizeBytes: meta.sizeBytes,
-    })
+    const application = await addDocument(
+      id,
+      {
+        documentType: parsedType.data,
+        objectKey,
+        fileName: meta.fileName,
+        mimeType: meta.mimeType,
+        sizeBytes: meta.sizeBytes,
+      },
+      { userId: auth.user.id },
+    )
     const stored = application.documents.find(
       (d) => d.objectKey === objectKey,
     )

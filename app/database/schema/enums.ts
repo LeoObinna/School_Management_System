@@ -146,6 +146,60 @@ export const admissionStatusEnum = sqliteEnum([
   'withdrawn',
 ] as const)
 
+// ---------------------------------------------------------------------------
+// Phase 2: offers, document checks, onboarding and ID cards
+// ---------------------------------------------------------------------------
+
+/** Admission offer lifecycle. An offer is only actionable while `issued`. */
+export const admissionOfferStatusEnum = sqliteEnum([
+  'draft',
+  'issued',
+  'accepted',
+  'declined',
+  'expired',
+  'withdrawn',
+] as const)
+
+/** Staff verification state of an uploaded admission document. */
+export const documentCheckStatusEnum = sqliteEnum([
+  'pending',
+  'verified',
+  'rejected',
+] as const)
+
+/** Enrolment onboarding checklist item kinds. */
+export const onboardingItemTypeEnum = sqliteEnum([
+  'documents',
+  'medical_form',
+  'fees_plan',
+  'uniform_books',
+  'pickup_setup',
+  'other',
+] as const)
+
+export const onboardingItemStatusEnum = sqliteEnum([
+  'pending',
+  'in_progress',
+  'completed',
+  'waived',
+] as const)
+
+/** Who an ID card belongs to. Staff cards are issued in Phase 6. */
+export const idCardOwnerTypeEnum = sqliteEnum([
+  'student',
+  'guardian',
+  'staff',
+] as const)
+
+export const idCardStatusEnum = sqliteEnum([
+  'requested',
+  'approved',
+  'printed',
+  'issued',
+  'revoked',
+  'expired',
+] as const)
+
 // Invoice / payment financial state
 export const invoiceStatusEnum = sqliteEnum([
   'draft',

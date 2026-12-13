@@ -6,7 +6,7 @@ import {
   applicationEnrollSchema,
   idParamSchema,
 } from '~/shared/schemas'
-import { enrollApplication } from '~/server/services/admissions'
+import { enrolApplication } from '~/server/services/enrolment'
 import { writeAudit } from '~/server/utils/audit'
 
 export default defineEventHandler(async (event) => {
@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
     id: getRouterParam(event, 'id'),
   })
   const data = parseBody(applicationEnrollSchema, await readBody(event))
-  const result = await enrollApplication(id, data, {
+  const result = await enrolApplication(id, data, {
     userId: auth.user.id,
   })
   await writeAudit(event, {
@@ -23,7 +23,12 @@ export default defineEventHandler(async (event) => {
     action: 'admission.application.enroll',
     resource: 'admission_application',
     resourceId: id,
-    description: `Enrolled application ${result.application.applicationNumber} as student ${result.student.admissionNumber}.`,
+    description: `Enrolled application ${result.application.applicationNumber} as student ${result.admissionNumber}.`,
+    metadata: {
+      admissionNumber: result.admissionNumber,
+      guardians: result.guardians.length,
+      invitations: result.invitations.length,
+    },
   })
   setResponseStatus(event, 201)
   return result

@@ -24,6 +24,7 @@ export * from './lesson-notes'
 export * from './exams'
 export * from './finance'
 export * from './admissions'
+export * from './student-lifecycle'
 export * from './communication'
 export * from './notifications'
 export * from './events'
@@ -45,6 +46,7 @@ import * as lessonNotes from './lesson-notes'
 import * as exams from './exams'
 import * as finance from './finance'
 import * as admissions from './admissions'
+import * as studentLifecycle from './student-lifecycle'
 import * as communication from './communication'
 import * as notifications from './notifications'
 import * as events from './events'
@@ -67,6 +69,7 @@ export const schema = {
   ...exams,
   ...finance,
   ...admissions,
+  ...studentLifecycle,
   ...communication,
   ...notifications,
   ...events,

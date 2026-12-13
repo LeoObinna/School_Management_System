@@ -1597,7 +1597,9 @@ export interface AdmissionApplication {
   id: string
   applicationNumber: string
   sessionId: string | null
+  campusId: string | null
   intendedClassId: string | null
+  enquirySource: string | null
   firstName: string
   lastName: string
   otherNames: string | null
@@ -1614,6 +1616,10 @@ export interface AdmissionApplication {
   reviewedById: string | null
   reviewedAt: string | null
   decidedAt: string | null
+  decidedById: string | null
+  offerIssuedAt: string | null
+  offerRespondedAt: string | null
+  workflowVersion: number
   admittedStudentId: string | null
   createdAt: string
   updatedAt: string
@@ -1635,6 +1641,11 @@ export interface AdmissionDocument {
   fileName: string
   mimeType: string | null
   sizeBytes: number | null
+  documentId: string | null
+  checkStatus: 'pending' | 'verified' | 'rejected'
+  verifiedById: string | null
+  verifiedAt: string | null
+  verificationNotes: string | null
   uploadedAt: string
 }
 
@@ -1652,11 +1663,135 @@ export interface AdmissionAssessment {
   updatedAt: string
 }
 
+export type AdmissionOfferStatus =
+  | 'draft'
+  | 'issued'
+  | 'accepted'
+  | 'declined'
+  | 'expired'
+  | 'withdrawn'
+
+export interface AdmissionGuardian {
+  id: string
+  applicationId: string
+  firstName: string
+  lastName: string
+  otherNames: string | null
+  relationship: string
+  phone: string | null
+  email: string | null
+  address: string | null
+  occupation: string | null
+  isPrimary: boolean
+  isEmergencyContact: boolean
+  canViewAcademic: boolean
+  canViewFinance: boolean
+  canViewMedical: boolean
+  canPickup: boolean
+  canReceiveNotifications: boolean
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdmissionOffer {
+  id: string
+  applicationId: string
+  studentId: string | null
+  status: AdmissionOfferStatus
+  offerDocumentId: string | null
+  acceptanceInvoiceId: string | null
+  acceptanceFeeKobo: number
+  offeredAt: string
+  expiresAt: string
+  respondedAt: string | null
+  notes: string | null
+  issuedById: string | null
+  respondedById: string | null
+  createdAt: string
+  updatedAt: string
+  /** Acceptance invoice summary, when one was issued. */
+  invoiceNumber: string | null
+  invoiceStatus: string | null
+  invoiceTotalKobo: number | null
+  invoiceBalanceKobo: number | null
+}
+
+export interface AdmissionOnboardingItem {
+  id: string
+  studentId: string
+  applicationId: string | null
+  itemType:
+    | 'documents'
+    | 'medical_form'
+    | 'fees_plan'
+    | 'uniform_books'
+    | 'pickup_setup'
+    | 'other'
+  label: string
+  status: 'pending' | 'in_progress' | 'completed' | 'waived'
+  evidenceDocumentId: string | null
+  verifiedById: string | null
+  completedAt: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AdmissionIdCardStatus =
+  | 'requested'
+  | 'approved'
+  | 'printed'
+  | 'issued'
+  | 'revoked'
+  | 'expired'
+
+export interface AdmissionIdCard {
+  id: string
+  cardNumber: string
+  ownerType: 'student' | 'guardian' | 'staff'
+  studentId: string | null
+  parentId: string | null
+  version: number
+  documentId: string | null
+  status: AdmissionIdCardStatus
+  issuedAt: string | null
+  expiresAt: string | null
+  printedAt: string | null
+  requestedById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StudentLifecycleEvent {
+  id: string
+  studentId: string
+  enrollmentId: string | null
+  fromStatus: StudentStatus | null
+  toStatus: StudentStatus
+  reason: string | null
+  effectiveDate: string | null
+  requestedById: string | null
+  approvedById: string | null
+  notes: string | null
+  createdAt: string
+}
+
+export interface EnrolmentInvitation {
+  email: string
+  role: 'parent' | 'student'
+  token: string
+  expiresAt: string
+}
+
 export interface AdmissionApplicationDetail extends AdmissionApplication {
   sessionName: string | null
   className: string | null
   documents: AdmissionDocument[]
   assessments: AdmissionAssessment[]
+  guardians: AdmissionGuardian[]
+  offer: AdmissionOffer | null
+  onboardingItems: AdmissionOnboardingItem[]
 }
 
 export interface AdmissionEnrollResult {
@@ -1664,6 +1799,11 @@ export interface AdmissionEnrollResult {
   student: Student
   enrollment: StudentEnrollmentDetail
   parent: Parent | null
+  admissionNumber: string
+  guardians: AdmissionGuardian[]
+  onboarding: AdmissionOnboardingItem[]
+  idCards: AdmissionIdCard[]
+  invitations: EnrolmentInvitation[]
 }
 
 // ---------------------------------------------------------------------------

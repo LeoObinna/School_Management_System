@@ -38,21 +38,20 @@ import {
   admissionApplications,
   admissionAssessments,
   admissionDocuments,
+  admissionGuardians,
+  admissionOffers,
   classes,
-  parents,
-  sections,
-  studentEnrollments,
-  studentParents,
-  students,
-  terms,
+  documents,
+  studentInvoices,
+  studentOnboardingItems,
 } from '../../database/schema'
 import type {
   ApplicationCreate,
   ApplicationListQuery,
   ApplicationUpdate,
-  ApplicationEnroll,
   AssessmentCreate,
   AssessmentUpdate,
+  DocumentCheck,
 } from '../../shared/schemas'
 import {
   ADMISSION_STATUS_LABELS,
@@ -60,13 +59,16 @@ import {
   type AdmissionStatusResponse,
   type PublicApplication,
 } from '../../shared/schemas/public'
+import { expireOfferIfDue } from './admission-offers'
 import type {
   AdmissionApplication,
   AdmissionApplicationDetail,
   AdmissionApplicationListItem,
   AdmissionAssessment,
   AdmissionDocument,
-  AdmissionEnrollResult,
+  AdmissionGuardian,
+  AdmissionOffer,
+  AdmissionOnboardingItem,
   AdmissionStatus,
   Paginated,
 } from '../../shared/types'
@@ -199,28 +201,80 @@ function applicationAssessments(client: SmsDb, applicationId: string) {
     )
 }
 
-async function loadDetail(
+export async function loadApplicationDetail(
   client: SmsDb,
   id: string,
 ): Promise<AdmissionApplicationDetail> {
-  const [row, names, docRows, assessmentRows] = await Promise.all([
-    applicationOrThrow(client, id),
-    client
-      .select({
-        sessionName: academicSessions.name,
-        className: classes.name,
-      })
-      .from(admissionApplications)
-      .leftJoin(
-        academicSessions,
-        eq(admissionApplications.sessionId, academicSessions.id),
-      )
-      .leftJoin(classes, eq(admissionApplications.intendedClassId, classes.id))
-      .where(eq(admissionApplications.id, id))
-      .limit(1),
-    applicationDocuments(client, id),
-    applicationAssessments(client, id),
-  ])
+  const [row, names, docRows, assessmentRows, guardianRows, offerRows] =
+    await Promise.all([
+      applicationOrThrow(client, id),
+      client
+        .select({
+          sessionName: academicSessions.name,
+          className: classes.name,
+        })
+        .from(admissionApplications)
+        .leftJoin(
+          academicSessions,
+          eq(admissionApplications.sessionId, academicSessions.id),
+        )
+        .leftJoin(
+          classes,
+          eq(admissionApplications.intendedClassId, classes.id),
+        )
+        .where(eq(admissionApplications.id, id))
+        .limit(1),
+      applicationDocuments(client, id),
+      applicationAssessments(client, id),
+      client
+        .select()
+        .from(admissionGuardians)
+        .where(eq(admissionGuardians.applicationId, id))
+        .orderBy(
+          desc(admissionGuardians.isPrimary),
+          asc(admissionGuardians.createdAt),
+        ),
+      client
+        .select({
+          offer: admissionOffers,
+          invoiceNumber: studentInvoices.invoiceNumber,
+          invoiceStatus: studentInvoices.status,
+          invoiceTotalKobo: studentInvoices.total,
+          invoiceBalanceKobo: studentInvoices.balance,
+        })
+        .from(admissionOffers)
+        .leftJoin(
+          studentInvoices,
+          eq(admissionOffers.acceptanceInvoiceId, studentInvoices.id),
+        )
+        .where(eq(admissionOffers.applicationId, id))
+        .limit(1),
+    ])
+
+  const onboardingRows = row.admittedStudentId
+    ? await client
+        .select()
+        .from(studentOnboardingItems)
+        .where(eq(studentOnboardingItems.studentId, row.admittedStudentId))
+        .orderBy(asc(studentOnboardingItems.createdAt))
+    : []
+
+  const offerRow = offerRows[0]
+  const offer: AdmissionOffer | null = offerRow
+    ? {
+        ...toJsonModel<AdmissionOffer>(offerRow.offer),
+        invoiceNumber: offerRow.invoiceNumber ?? null,
+        invoiceStatus: offerRow.invoiceStatus ?? null,
+        invoiceTotalKobo:
+          offerRow.invoiceTotalKobo === null
+            ? null
+            : Number(offerRow.invoiceTotalKobo),
+        invoiceBalanceKobo:
+          offerRow.invoiceBalanceKobo === null
+            ? null
+            : Number(offerRow.invoiceBalanceKobo),
+      }
+    : null
 
   return {
     ...toJsonModel<AdmissionApplication>(row),
@@ -228,6 +282,9 @@ async function loadDetail(
     className: names[0]?.className ?? null,
     documents: toJsonList<AdmissionDocument>(docRows),
     assessments: toJsonList<AdmissionAssessment>(assessmentRows),
+    guardians: toJsonList<AdmissionGuardian>(guardianRows),
+    offer,
+    onboardingItems: toJsonList<AdmissionOnboardingItem>(onboardingRows),
   }
 }
 
@@ -292,7 +349,13 @@ export async function listApplications(
     query.intendedClassId
       ? eq(admissionApplications.intendedClassId, query.intendedClassId)
       : undefined,
+    query.campusId
+      ? eq(admissionApplications.campusId, query.campusId)
+      : undefined,
     query.status ? eq(admissionApplications.status, query.status) : undefined,
+    query.offerStatus
+      ? sql`exists (select 1 from admission_offers o where o.application_id = ${admissionApplications.id} and o.status = ${query.offerStatus})`
+      : undefined,
   ]
   if (query.search) {
     const pattern = `%${query.search.trim()}%`
@@ -384,7 +447,9 @@ export async function getApplication(
   id: string,
 ): Promise<AdmissionApplicationDetail> {
   const client = await db()
-  return loadDetail(client, id)
+  // Offer expiry is a lifecycle fact; materialise it before projecting.
+  await expireOfferIfDue(id)
+  return loadApplicationDetail(client, id)
 }
 
 export async function createApplication(
@@ -398,7 +463,7 @@ export async function createApplication(
   }
 
   const id = await insertWithAppNumber({ ...values })
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 // ---------------------------------------------------------------------------
@@ -504,7 +569,7 @@ export async function updateApplication(
     .where(eq(admissionApplications.id, id))
     .returning()
   if (!updated) throw smsNotFound('Application not found.')
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 // ---------------------------------------------------------------------------
@@ -533,7 +598,7 @@ export async function reviewApplication(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(admissionApplications.id, id))
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 export async function decideApplication(
@@ -560,7 +625,7 @@ export async function decideApplication(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(admissionApplications.id, id))
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 export async function waitlistApplication(
@@ -589,7 +654,7 @@ export async function waitlistApplication(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(admissionApplications.id, id))
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 export async function withdrawApplication(
@@ -611,7 +676,7 @@ export async function withdrawApplication(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(admissionApplications.id, id))
-  return loadDetail(client, id)
+  return loadApplicationDetail(client, id)
 }
 
 // ---------------------------------------------------------------------------
@@ -657,7 +722,7 @@ export async function addAssessment(
     )
   }
   await runBatch(client, statements)
-  return loadDetail(client, applicationId)
+  return loadApplicationDetail(client, applicationId)
 }
 
 export async function updateAssessment(
@@ -711,7 +776,7 @@ export async function updateAssessment(
       .set({ status: derived, updatedAt: new Date().toISOString() })
       .where(eq(admissionApplications.id, applicationId))
   }
-  return loadDetail(client, applicationId)
+  return loadApplicationDetail(client, applicationId)
 }
 
 export async function deleteAssessment(
@@ -730,7 +795,7 @@ export async function deleteAssessment(
     )
     .returning({ id: admissionAssessments.id })
   if (deleted.length === 0) throw smsNotFound('Assessment not found.')
-  return loadDetail(client, applicationId)
+  return loadApplicationDetail(client, applicationId)
 }
 
 // ---------------------------------------------------------------------------
@@ -748,6 +813,7 @@ export interface StoredDocumentInput {
 export async function addDocument(
   applicationId: string,
   input: StoredDocumentInput,
+  actor?: AdmissionsActor,
 ): Promise<AdmissionApplicationDetail> {
   const client = await db()
   const app = await applicationOrThrow(client, applicationId)
@@ -757,19 +823,99 @@ export async function addDocument(
     'Documents cannot be added to a terminal application.',
   )
 
+  const now = new Date().toISOString()
+  const documentId = crypto.randomUUID()
   const statements: D1BatchItem[] = [
-    client.insert(admissionDocuments).values({ applicationId, ...input }),
+    // Central document record first: the admission row references it.
+    client.insert(documents).values({
+      id: documentId,
+      campusId: app.campusId,
+      ownerType: 'admission_application',
+      ownerId: applicationId,
+      objectKey: input.objectKey,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      title: `${input.documentType} — ${app.firstName} ${app.lastName}`.trim(),
+      category: 'admission',
+      visibility: 'admin',
+      confidentialityLevel: 'restricted',
+      status: 'submitted',
+      createdById: actor?.userId ?? null,
+      createdAt: now,
+      updatedAt: now,
+    }),
+    client.insert(admissionDocuments).values({
+      applicationId,
+      ...input,
+      documentId,
+    }),
   ]
   if (app.status === 'applied') {
     statements.push(
       client
         .update(admissionApplications)
-        .set({ status: 'documents_submitted', updatedAt: new Date().toISOString() })
+        .set({ status: 'documents_submitted', updatedAt: now })
         .where(eq(admissionApplications.id, applicationId)),
     )
   }
   await runBatch(client, statements)
-  return loadDetail(client, applicationId)
+  return loadApplicationDetail(client, applicationId)
+}
+
+/**
+ * Records a staff verification decision on one admission document and
+ * mirrors it onto the central document row.
+ */
+export async function verifyDocument(
+  applicationId: string,
+  documentId: string,
+  input: DocumentCheck,
+  actor: AdmissionsActor,
+): Promise<AdmissionApplicationDetail> {
+  const client = await db()
+  await applicationOrThrow(client, applicationId)
+  const [doc] = await client
+    .select()
+    .from(admissionDocuments)
+    .where(
+      and(
+        eq(admissionDocuments.id, documentId),
+        eq(admissionDocuments.applicationId, applicationId),
+      ),
+    )
+    .limit(1)
+  if (!doc) throw smsNotFound('Document not found.')
+
+  const now = new Date().toISOString()
+  const statements: D1BatchItem[] = [
+    client
+      .update(admissionDocuments)
+      .set({
+        checkStatus: input.status,
+        verifiedById: actor.userId,
+        verifiedAt: now,
+        verificationNotes: input.notes ?? null,
+      })
+      .where(eq(admissionDocuments.id, documentId)),
+  ]
+  if (doc.documentId) {
+    statements.push(
+      client
+        .update(documents)
+        .set({
+          status: input.status === 'verified' ? 'approved' : 'rejected',
+          approvedById: actor.userId,
+          approvedAt: now,
+          rejectionReason:
+            input.status === 'rejected' ? input.notes ?? null : null,
+          updatedAt: now,
+        })
+        .where(eq(documents.id, doc.documentId)),
+    )
+  }
+  await runBatch(client, statements)
+  return loadApplicationDetail(client, applicationId)
 }
 
 export async function getDocumentForDownload(
@@ -799,249 +945,33 @@ export async function deleteDocument(
   const client = await db()
   await applicationOrThrow(client, applicationId)
   const [row] = await client
-    .delete(admissionDocuments)
+    .select()
+    .from(admissionDocuments)
     .where(
       and(
         eq(admissionDocuments.id, documentId),
         eq(admissionDocuments.applicationId, applicationId),
       ),
     )
-    .returning()
+    .limit(1)
   if (!row) throw smsNotFound('Document not found.')
-  const detail = await loadDetail(client, applicationId)
-  return { detail, objectKey: row.objectKey }
-}
 
-// ---------------------------------------------------------------------------
-// Admission -> enrollment conversion
-// ---------------------------------------------------------------------------
-
-export async function enrollApplication(
-  id: string,
-  input: ApplicationEnroll,
-  actor: AdmissionsActor,
-): Promise<AdmissionEnrollResult> {
-  const client = await db()
-  const app = await applicationOrThrow(client, id)
-  assertStatus(
-    toJsonModel<AdmissionApplication>(app),
-    ['accepted', 'waitlisted'],
-    'Only accepted or waitlisted applications can be enrolled.',
-  )
-  if (app.admittedStudentId) {
-    throw smsConflict('This application has already been converted.')
-  }
-
-  // Referential checks before the transaction.
-  const [sessionRow] = await client
-    .select({ id: academicSessions.id })
-    .from(academicSessions)
-    .where(eq(academicSessions.id, input.sessionId))
-    .limit(1)
-  if (!sessionRow)
-    throw smsFieldError('sessionId', 'Academic session not found.')
-  const [classRow] = await client
-    .select({ id: classes.id })
-    .from(classes)
-    .where(eq(classes.id, input.classId))
-    .limit(1)
-  if (!classRow) throw smsFieldError('classId', 'Class not found.')
-  if (input.sectionId) {
-    const [section] = await client
-      .select({ classId: sections.classId })
-      .from(sections)
-      .where(eq(sections.id, input.sectionId))
-      .limit(1)
-    if (!section) throw smsFieldError('sectionId', 'Section not found.')
-    if (section.classId !== input.classId) {
-      throw smsFieldError('sectionId', 'Section does not belong to the class.')
-    }
-  }
-  if (input.termId) {
-    const [term] = await client
-      .select({ sessionId: terms.sessionId })
-      .from(terms)
-      .where(eq(terms.id, input.termId))
-      .limit(1)
-    if (!term) throw smsFieldError('termId', 'Term not found.')
-    if (term.sessionId !== input.sessionId) {
-      throw smsFieldError('termId', 'Term does not belong to the session.')
-    }
-  }
-  const [duplicate] = await client
-    .select({ id: students.id })
-    .from(students)
-    .where(eq(students.admissionNumber, input.admissionNumber))
-    .limit(1)
-  if (duplicate) {
-    throw smsConflict('A student with this admission number already exists.')
-  }
-
-  // Guardian resolution that used to happen inside the interactive
-  // transaction is resolved BEFORE the batch: find an existing parent by
-  // email, or prepare an explicit new parent id. All ids are app-
-  // generated UUIDs, so the batch statements can reference each other
-  // without reading inserted rows back.
-  let parentRow: typeof parents.$inferSelect | null = null
-  let newParentId: string | null = null
-  if (input.createGuardianParent) {
-    if (!app.guardianName) {
-      throw smsFieldError(
-        'createGuardianParent',
-        'Application has no guardian name to create a parent record from.',
-      )
-    }
-    if (app.guardianEmail) {
-      const [existing] = await client
-        .select()
-        .from(parents)
-        .where(eq(parents.email, app.guardianEmail))
-        .limit(1)
-      if (existing) parentRow = existing
-    }
-    if (!parentRow) {
-      newParentId = crypto.randomUUID()
-    }
-  }
-
-  const studentId = crypto.randomUUID()
-  const enrollmentId = crypto.randomUUID()
-
-  try {
-    const statements: D1BatchItem[] = [
-      client.insert(students).values({
-        id: studentId,
-        admissionNumber: input.admissionNumber,
-        firstName: app.firstName,
-        lastName: app.lastName,
-        otherNames: app.otherNames,
-        gender: app.gender,
-        dateOfBirth: app.dateOfBirth,
-        nationality: app.nationality,
-        address: app.address,
-        status: 'enrolled',
-        currentClassId: input.classId,
-        currentSectionId: input.sectionId ?? null,
-        enrolledAt: input.enrollmentDate,
-      }),
-    ]
-    if (newParentId) {
-      const parts = app.guardianName!.trim().split(/\s+/)
-      statements.push(
-        client.insert(parents).values({
-          id: newParentId,
-          firstName: parts[0]!,
-          lastName: parts.slice(1).join(' ') || parts[0]!,
-          email: app.guardianEmail,
-          phone: app.guardianPhone,
-          address: app.address,
-          isActive: true,
-        }),
-      )
-    }
-    if (input.createGuardianParent) {
-      statements.push(
-        client
-          .insert(studentParents)
-          .values({
-            studentId,
-            parentId: parentRow?.id ?? newParentId!,
-            relationship: 'guardian',
-            isPrimary: true,
-            isEmergencyContact: false,
-          })
-          .onConflictDoNothing(),
-      )
-    }
-    statements.push(
-      client.insert(studentEnrollments).values({
-        id: enrollmentId,
-        studentId,
-        sessionId: input.sessionId,
-        termId: input.termId ?? null,
-        classId: input.classId,
-        sectionId: input.sectionId ?? null,
-        rollNumber: input.rollNumber ?? null,
-        enrollmentDate: input.enrollmentDate,
-        status: 'active',
-      }),
-    )
+  const statements: D1BatchItem[] = [
+    client
+      .delete(admissionDocuments)
+      .where(eq(admissionDocuments.id, documentId)),
+  ]
+  if (row.documentId) {
     statements.push(
       client
-        .update(admissionApplications)
-        .set({
-          status: 'enrolled',
-          admittedStudentId: studentId,
-          decidedAt: app.decidedAt ?? new Date().toISOString(),
-          reviewedById: app.reviewedById ?? actor.userId,
-          reviewedAt: app.reviewedAt ?? new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        .where(eq(admissionApplications.id, id)),
+        .update(documents)
+        .set({ status: 'archived', updatedAt: new Date().toISOString() })
+        .where(eq(documents.id, row.documentId)),
     )
-    await runBatch(client, statements)
-
-    const enrollmentDetailSelect = {
-      id: studentEnrollments.id,
-      studentId: studentEnrollments.studentId,
-      sessionId: studentEnrollments.sessionId,
-      termId: studentEnrollments.termId,
-      classId: studentEnrollments.classId,
-      sectionId: studentEnrollments.sectionId,
-      rollNumber: studentEnrollments.rollNumber,
-      enrollmentDate: studentEnrollments.enrollmentDate,
-      status: studentEnrollments.status,
-      notes: studentEnrollments.notes,
-      createdAt: studentEnrollments.createdAt,
-      updatedAt: studentEnrollments.updatedAt,
-      studentName: sql<string>`trim(${students.firstName} || ' ' || ${students.lastName})`,
-      className: classes.name,
-      sectionName: sections.name,
-      sessionName: academicSessions.name,
-      termName: terms.name,
-    }
-    const [enrollRow] = await client
-      .select(enrollmentDetailSelect)
-      .from(studentEnrollments)
-      .innerJoin(students, eq(studentEnrollments.studentId, students.id))
-      .innerJoin(
-        academicSessions,
-        eq(studentEnrollments.sessionId, academicSessions.id),
-      )
-      .leftJoin(terms, eq(studentEnrollments.termId, terms.id))
-      .innerJoin(classes, eq(studentEnrollments.classId, classes.id))
-      .leftJoin(sections, eq(studentEnrollments.sectionId, sections.id))
-      .where(eq(studentEnrollments.id, enrollmentId))
-      .limit(1)
-
-    if (newParentId && !parentRow) {
-      const [created] = await client
-        .select()
-        .from(parents)
-        .where(eq(parents.id, newParentId))
-        .limit(1)
-      parentRow = created ?? null
-    }
-    const [student] = await client
-      .select()
-      .from(students)
-      .where(eq(students.id, studentId))
-      .limit(1)
-    const application = await loadDetail(client, id)
-    return {
-      application,
-      student: toJsonModel(student!),
-      enrollment: toJsonModel(enrollRow!),
-      parent: parentRow ? toJsonModel(parentRow) : null,
-    }
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      throw smsConflict(
-        'Enrollment conflict: the admission number or enrollment already exists.',
-      )
-    }
-    throw error
   }
+  await runBatch(client, statements)
+  const detail = await loadApplicationDetail(client, applicationId)
+  return { detail, objectKey: row.objectKey }
 }
 
 // ---------------------------------------------------------------------------

@@ -333,7 +333,7 @@ async function getActiveStudent(
 // Sequential, human-readable document numbers, counted BEFORE the
 // write batch. D1 serialises writes and the unique index backstops the
 // count; a collision (concurrent numbering) is retried by the caller.
-async function allocateNumber(
+export async function allocateDocumentNumber(
   client: SmsDb,
   prefix: 'INV' | 'PAY' | 'RCT',
 ): Promise<string> {
@@ -373,7 +373,7 @@ async function runDocNumberBatch(
   build: (number: string) => D1BatchItem[],
 ): Promise<void> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const number = await allocateNumber(client, prefix)
+    const number = await allocateDocumentNumber(client, prefix)
     try {
       await runBatch(client, build(number))
       return
@@ -403,7 +403,7 @@ async function receiptInsert(
     .where(eq(paymentReceipts.paymentId, paymentId))
     .limit(1)
   if (existing) return null
-  const receiptNumber = await allocateNumber(client, 'RCT')
+  const receiptNumber = await allocateDocumentNumber(client, 'RCT')
   // Cast off the thenable surface: in a batch this is a statement, not a
   // promise to await.
   return client

@@ -62,6 +62,8 @@ export const students = sqliteTable(
       () => sections.id,
     ),
     enrolledAt: text('enrolled_at'),
+    // Set when an offer is accepted (student exists but is not yet placed).
+    admittedAt: text('admitted_at'),
     // Entry / exit lifecycle (requirements §16). Status changes are
     // auditable; exit details are retained for alumni and compliance.
     entryType: studentEntryTypeEnum('entry_type').default('new').notNull(),
@@ -235,6 +237,27 @@ export const studentParents = sqliteTable(
     })
       .default(false)
       .notNull(),
+    // Phase 2 per-link guardian permissions and active window. One
+    // account may have several children with different visibility.
+    canViewAcademic: integer('can_view_academic', { mode: 'boolean' })
+      .default(true)
+      .notNull(),
+    canViewFinance: integer('can_view_finance', { mode: 'boolean' })
+      .default(true)
+      .notNull(),
+    canViewMedical: integer('can_view_medical', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    canPickup: integer('can_pickup', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    canReceiveNotifications: integer('can_receive_notifications', {
+      mode: 'boolean',
+    })
+      .default(true)
+      .notNull(),
+    activeFrom: text('active_from'),
+    activeTo: text('active_to'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

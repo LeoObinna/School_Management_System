@@ -7,9 +7,17 @@ import type {
   AdmissionApplicationDetail,
   AdmissionApplicationListItem,
   AdmissionEnrollResult,
+  AdmissionGuardian,
+  AdmissionIdCard,
+  AdmissionOffer,
+  AdmissionOnboardingItem,
   Paginated,
+  StudentLifecycleEvent,
 } from '~/shared/types'
 import type {
+  AdmissionGuardianInput,
+  AdmissionGuardianUpdate,
+  AdmissionOfferInput,
   ApplicationCreate,
   ApplicationDecision,
   ApplicationEnroll,
@@ -19,6 +27,9 @@ import type {
   ApplicationWaitlist,
   AssessmentCreate,
   AssessmentUpdate,
+  IdCardUpdate,
+  OfferResponse,
+  OnboardingUpdate,
 } from '~/shared/schemas'
 
 type Params = Record<string, string | number | boolean | undefined>
@@ -59,6 +70,69 @@ export const admissionsApi = {
     ),
   enroll: (id: string, body: ApplicationEnroll) =>
     api.post<AdmissionEnrollResult>(`/admissions/${id}/enroll`, body),
+
+  // --- Guardians (Phase 2) -----------------------------------------------
+  listGuardians: (id: string) =>
+    api.get<{ guardians: AdmissionGuardian[] }>(
+      `/admissions/${id}/guardians`,
+    ),
+  addGuardian: (id: string, body: AdmissionGuardianInput) =>
+    api.post<{ guardians: AdmissionGuardian[] }>(
+      `/admissions/${id}/guardians`,
+      body,
+    ),
+  updateGuardian: (
+    id: string,
+    guardianId: string,
+    body: AdmissionGuardianUpdate,
+  ) =>
+    api.put<{ guardians: AdmissionGuardian[] }>(
+      `/admissions/${id}/guardians/${guardianId}`,
+      body,
+    ),
+  deactivateGuardian: (id: string, guardianId: string) =>
+    api.del<{ guardians: AdmissionGuardian[] }>(
+      `/admissions/${id}/guardians/${guardianId}`,
+    ),
+
+  // --- Offer + acceptance (Phase 2) --------------------------------------
+  issueOffer: (id: string, body: AdmissionOfferInput) =>
+    api.post<AdmissionApplicationDetail>(`/admissions/${id}/offer`, body),
+  acceptOffer: (id: string, body: OfferResponse = {}) =>
+    api.post<AdmissionApplicationDetail>(
+      `/admissions/${id}/offer/accept`,
+      body,
+    ),
+  declineOffer: (id: string, body: OfferResponse = {}) =>
+    api.post<AdmissionApplicationDetail>(
+      `/admissions/${id}/offer/decline`,
+      body,
+    ),
+  verifyDocument: (
+    id: string,
+    documentId: string,
+    body: { status: 'verified' | 'rejected'; notes?: string | null },
+  ) =>
+    api.patch<AdmissionApplicationDetail>(
+      `/admissions/${id}/documents/${documentId}`,
+      body,
+    ),
+
+  // --- Onboarding + ID cards (Phase 2) -----------------------------------
+  listOnboarding: (studentId: string) =>
+    api.get<{ items: AdmissionOnboardingItem[] }>(
+      `/students/${studentId}/onboarding`,
+    ),
+  updateOnboarding: (itemId: string, body: OnboardingUpdate) =>
+    api.patch<AdmissionOnboardingItem>(`/onboarding/${itemId}`, body),
+  listIdCards: (studentId: string) =>
+    api.get<{ cards: AdmissionIdCard[] }>(`/students/${studentId}/id-cards`),
+  updateIdCard: (cardId: string, body: IdCardUpdate) =>
+    api.patch<AdmissionIdCard>(`/id-cards/${cardId}`, body),
+  listLifecycle: (studentId: string) =>
+    api.get<{ events: StudentLifecycleEvent[] }>(
+      `/students/${studentId}/lifecycle`,
+    ),
 
   // --- Assessments / interviews -----------------------------------------
   addAssessment: (id: string, body: AssessmentCreate) =>
