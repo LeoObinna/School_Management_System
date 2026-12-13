@@ -20,7 +20,7 @@ import {
   timingSafeEqual,
 } from './encoding'
 
-export type TokenPurpose = 'session' | 'reset'
+export type TokenPurpose = 'session' | 'reset' | 'mfa'
 
 export interface BaseClaims {
   pur: TokenPurpose
@@ -40,6 +40,23 @@ export interface ResetClaims extends BaseClaims {
   sub: string // user id
   fp: string // password fingerprint — invalidated on password change
 }
+
+/**
+ * Short-lived bridge between password verification and the TOTP step.
+ * It carries no authority on its own: /auth/mfa/verify still verifies a
+ * valid code before issuing a session.
+ */
+export interface MfaChallengeClaims extends BaseClaims {
+  pur: 'mfa'
+  sub: string // user id
+  rem: boolean // remember-me choice from the first step
+}
+
+type ClaimsFor<P extends TokenPurpose> = P extends 'session'
+  ? SessionClaims
+  : P extends 'reset'
+    ? ResetClaims
+    : MfaChallengeClaims
 
 async function hmac(secret: string, message: string): Promise<Uint8Array> {
   const key = await globalThis.crypto.subtle.importKey(
@@ -95,7 +112,7 @@ export async function verifyToken<P extends TokenPurpose>(
   token: string,
   purpose: P,
   now?: number,
-): Promise<(P extends 'session' ? SessionClaims : ResetClaims) | null> {
+): Promise<ClaimsFor<P> | null> {
   if (!secret || !token) {
     return null
   }
@@ -127,7 +144,7 @@ export async function verifyToken<P extends TokenPurpose>(
     return null
   }
 
-  return claims as P extends 'session' ? SessionClaims : ResetClaims
+  return claims as ClaimsFor<P>
 }
 
 export function newSessionId(): string {
@@ -154,3 +171,6 @@ export const SESSION_TTL_SECONDS = {
 
 /** Password reset token lifetime (seconds) — 1 hour. */
 export const RESET_TOKEN_TTL_SECONDS = 60 * 60
+
+/** MFA challenge lifetime (seconds) — 5 minutes. */
+export const MFA_CHALLENGE_TTL_SECONDS = 5 * 60

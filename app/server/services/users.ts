@@ -318,6 +318,9 @@ export async function updateOwnProfile(
       phone: users.phone,
       avatarUrl: users.avatarUrl,
       isActive: users.isActive,
+      mustChangePassword: users.mustChangePassword,
+      mfaEnabled: users.mfaEnabled,
+      mfaRequired: users.mfaRequired,
     })
     .from(users)
     .where(and(eq(users.id, userId), activeUser))
@@ -352,6 +355,9 @@ export async function updateOwnProfile(
           : input.phone,
     avatarUrl: row.avatarUrl,
     isActive: row.isActive,
+    mustChangePassword: row.mustChangePassword,
+    mfaEnabled: row.mfaEnabled,
+    mfaRequired: row.mfaRequired,
   }
 }
 

@@ -39,9 +39,55 @@ describe('role catalog', () => {
       'accountant',
       'security',
       'teacher',
+      'head_of_department',
+      'exam_officer',
+      'head_of_security',
+      'nurse',
+      'librarian',
+      'transport_officer',
+      'receptionist',
+      'hr_officer',
+      'counsellor',
+      'it_officer',
       'student',
       'parent',
     ])
+  })
+
+  it('keeps the owner read-only except for approvals', () => {
+    const owner = ROLE_PERMISSIONS.owner
+    expect(owner).toContain('fees.approve')
+    expect(owner).toContain('approvals.decide')
+    expect(owner).not.toContain('fees.discounts.manage')
+    expect(owner).not.toContain('invoices.instalments.manage')
+    expect(owner).not.toContain('staff.leave.manage')
+    expect(owner).not.toContain('payroll.manage')
+  })
+
+  it('grants approval decisions only to approver roles', () => {
+    for (const role of ['owner', 'head_of_department', 'exam_officer'] as const) {
+      expect(ROLE_PERMISSIONS[role]).toContain('approvals.decide')
+    }
+    for (const role of ['teacher', 'accountant', 'security', 'student', 'parent'] as const) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain('approvals.decide')
+    }
+  })
+
+  it('keeps departmental staff inside their module', () => {
+    expect(ROLE_PERMISSIONS.nurse).toContain('documents.manage')
+    expect(ROLE_PERMISSIONS.nurse).not.toContain('fees.view')
+    expect(ROLE_PERMISSIONS.nurse).not.toContain('exam_results.enter')
+    expect(ROLE_PERMISSIONS.hr_officer).not.toContain('payments.record')
+    expect(ROLE_PERMISSIONS.receptionist).not.toContain('exam_results.enter')
+    expect(ROLE_PERMISSIONS.it_officer).not.toContain('fees.view')
+  })
+
+  it('keeps payroll preparation with the accountant and approval with the owner', () => {
+    expect(ROLE_PERMISSIONS.accountant).toContain('payroll.manage')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('payroll.approve')
+    expect(ROLE_PERMISSIONS.owner).toContain('payroll.approve')
+    expect(ROLE_PERMISSIONS.admin).not.toContain('budgets.approve')
+    expect(ROLE_PERMISSIONS.owner).toContain('budgets.approve')
   })
 
   it('grants security officers gate & safety permissions only', () => {

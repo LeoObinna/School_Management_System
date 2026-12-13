@@ -22,6 +22,7 @@ import { getPlatformProxy } from 'wrangler'
 import { drizzle } from 'drizzle-orm/d1'
 import { schema, schoolSettings } from './schema'
 import { seedDatabase, type DB } from './seeds'
+import { backfillDefaultCampus } from './seeds/campus'
 
 /** Structural subset of the local R2 binding the seeder needs. */
 interface SeedR2Bucket {
@@ -94,6 +95,9 @@ async function main(): Promise<void> {
     // structurally compatible with drizzle-orm/d1's expected D1Database.
     const db = drizzle(proxy.env.DB as never, { schema })
     await seedDatabase(db)
+    // Seeded rows are inserted after migrations, so apply the same
+    // default-campus backfill migration 0013 performs for older data.
+    await backfillDefaultCampus(db)
     await seedSchoolLogo(
       db,
       proxy.env.R2_BUCKET as SeedR2Bucket | undefined,

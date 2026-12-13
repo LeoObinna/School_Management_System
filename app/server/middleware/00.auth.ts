@@ -17,6 +17,20 @@ import { timingSafeEqual, base64UrlToBytes } from '../utils/auth/encoding'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+/**
+ * Endpoints reachable while an account must still complete credential
+ * setup. Everything else under /api is denied so an invited account can
+ * never use the portal with its initial password or without its required
+ * second factor.
+ */
+const CREDENTIAL_SETUP_PATHS = new Set([
+  '/api/v1/auth/change-password',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/me',
+  '/api/v1/auth/mfa/enroll',
+  '/api/v1/auth/mfa/confirm',
+])
+
 export default defineEventHandler(async (event) => {
   const auth = await loadAuthContext(event)
   if (!auth) {
@@ -25,6 +39,30 @@ export default defineEventHandler(async (event) => {
 
   const method = event.method.toUpperCase()
   const pathname = getRequestURL(event).pathname
+
+  if (pathname.startsWith('/api/')) {
+    if (auth.user.mustChangePassword && !CREDENTIAL_SETUP_PATHS.has(pathname)) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Password change required',
+        message: 'You must change your password before continuing.',
+        data: { code: 'PASSWORD_CHANGE_REQUIRED' },
+      })
+    }
+    if (
+      auth.user.mfaRequired &&
+      !auth.user.mfaEnabled &&
+      !CREDENTIAL_SETUP_PATHS.has(pathname)
+    ) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Two-factor enrollment required',
+        message: 'Your role requires two-factor authentication.',
+        data: { code: 'MFA_ENROLLMENT_REQUIRED' },
+      })
+    }
+  }
+
   const isApiMutation =
     pathname.startsWith('/api/') && !SAFE_METHODS.has(method)
 

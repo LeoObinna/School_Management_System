@@ -40,6 +40,9 @@ export const RATE_LIMIT_RULES = {
   'public-admission-status': { maxAttempts: 20, windowSeconds: 600 }, // 20 / 10 min
   'public-contact': { maxAttempts: 3, windowSeconds: 600 }, // 3 / 10 min
   'public-result-check': { maxAttempts: 10, windowSeconds: 600 }, // 10 / 10 min
+  // Phase 27 credential hardening.
+  mfa: { maxAttempts: 10, windowSeconds: 300 }, // 10 / 5 min
+  'invitation-accept': { maxAttempts: 10, windowSeconds: 900 }, // 10 / 15 min
 } as const satisfies Record<string, RateLimitRule>
 
 export type RateLimitScope = keyof typeof RATE_LIMIT_RULES
@@ -139,6 +142,14 @@ const memoryLimiters: Record<RateLimitScope, SlidingWindowLimiter> = {
   'public-result-check': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['public-result-check'].maxAttempts,
     RATE_LIMIT_RULES['public-result-check'].windowSeconds,
+  ),
+  mfa: new SlidingWindowLimiter(
+    RATE_LIMIT_RULES.mfa.maxAttempts,
+    RATE_LIMIT_RULES.mfa.windowSeconds,
+  ),
+  'invitation-accept': new SlidingWindowLimiter(
+    RATE_LIMIT_RULES['invitation-accept'].maxAttempts,
+    RATE_LIMIT_RULES['invitation-accept'].windowSeconds,
   ),
 }
 

@@ -295,21 +295,29 @@ export async function seedDatabase(db: DB): Promise<void> {
   )
 
   // --- Roles ------------------------------------------------------------
-  const roleRows = await db
-    .insert(roles)
-    .values(
-      ROLES.map((r) => ({
-        name: r.name,
-        slug: r.slug,
-        description: r.description,
-        isSystem: r.isSystem,
-      })),
+  // Chunked for D1's 100-bind limit: each row binds name, slug,
+  // description, is_system plus the id/created_at/updated_at defaults.
+  const roleRows: { id: string; slug: string }[] = []
+  for (const rows of chunkForBindVars(
+    ROLES.map((r) => ({
+      name: r.name,
+      slug: r.slug,
+      description: r.description,
+      isSystem: r.isSystem,
+    })),
+    7,
+  )) {
+    roleRows.push(
+      ...(await db
+        .insert(roles)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: roles.slug,
+          set: { updatedAt: isoNow() },
+        })
+        .returning({ id: roles.id, slug: roles.slug })),
     )
-    .onConflictDoUpdate({
-      target: roles.slug,
-      set: { updatedAt: isoNow() },
-    })
-    .returning({ id: roles.id, slug: roles.slug })
+  }
 
   const roleIdBySlug = new Map(roleRows.map((r) => [r.slug, r.id]))
 
@@ -323,7 +331,7 @@ export async function seedDatabase(db: DB): Promise<void> {
       .filter((id): id is string => Boolean(id))
       .map((permissionId) => ({ roleId, permissionId }))
     if (links.length > 0) {
-      // Super-admin links all 104 permissions. Each row binds 3 params
+      // Super-admin links every permission. Each row binds 3 params
       // (role_id, permission_id + $defaultFn created_at) — chunk to
       // stay within D1's 100-bind-per-statement limit.
       for (const rows of chunkForBindVars(links, 3)) {

@@ -5,6 +5,10 @@
 import { defineEventHandler, getQuery } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { resolvePeopleAccess, studentDirectoryFilter } from '~/server/utils/auth/people-access'
+import {
+  projectStudentPage,
+  studentScopeForRoles,
+} from '~/server/utils/people-projections'
 import { parseQueryData } from '~/server/utils/validation'
 import { studentListQuerySchema } from '~/shared/schemas'
 import { listStudents, listStudentsForExport } from '~/server/services/people'
@@ -27,7 +31,7 @@ const HEADERS = [
 ]
 
 export default defineEventHandler(async (event) => {
-  requirePermission(event, 'students.view')
+  const auth = requirePermission(event, 'students.view')
   const query = parseQueryData(studentListQuerySchema, getQuery(event))
   const format = parseFormat(event)
   if (format !== 'json') {
@@ -38,7 +42,11 @@ export default defineEventHandler(async (event) => {
     // Row-level scope: parents see only linked children, teachers only
     // students in their classes, students only themselves (README §7).
     const access = await resolvePeopleAccess(event, 'students.create')
-    return listStudents(query, studentDirectoryFilter(access))
+    const page = await listStudents(query, studentDirectoryFilter(access))
+    // Minimum-data principle: a permission is not a licence to read every
+    // column. The accountant gets billing fields, the gate gets identity
+    // only, and medical/home details stay out of both (Phase 1 Step 7).
+    return projectStudentPage(page, studentScopeForRoles(auth.roles))
   }
 
   const exportRows = await listStudentsForExport()

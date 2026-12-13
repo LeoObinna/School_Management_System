@@ -10,8 +10,12 @@
  * Import `schema` for Drizzle's relational client, or named tables.
  */
 export * from './enums'
+export * from './campus'
 export * from './core'
+export * from './approvals'
+export * from './domain-events'
 export * from './academics'
+export * from './setup'
 export * from './people'
 export * from './enrollment'
 export * from './attendance'
@@ -27,8 +31,12 @@ export * from './documents'
 export * from './inventory'
 export * from './security'
 
+import * as campus from './campus'
 import * as core from './core'
+import * as approvals from './approvals'
+import * as domainEvents from './domain-events'
 import * as academics from './academics'
+import * as setup from './setup'
 import * as people from './people'
 import * as enrollment from './enrollment'
 import * as attendance from './attendance'
@@ -45,8 +53,12 @@ import * as inventory from './inventory'
 import * as security from './security'
 
 export const schema = {
+  ...campus,
   ...core,
+  ...approvals,
+  ...domainEvents,
   ...academics,
+  ...setup,
   ...people,
   ...enrollment,
   ...attendance,

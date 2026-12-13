@@ -14,6 +14,7 @@ import {
   index,
   primaryKey,
 } from 'drizzle-orm/sqlite-core'
+import { campuses, departments } from './campus'
 
 // ---------------------------------------------------------------------------
 // Academic sessions (e.g. 2026/2027 — configurable)
@@ -24,6 +25,9 @@ export const academicSessions = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     startDate: text('start_date'),
@@ -97,6 +101,9 @@ export const classes = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     level: text('level'), // crèche/nursery/primary/jss/ss category (configurable)
@@ -128,6 +135,9 @@ export const sections = sqliteTable(
     classId: text('class_id')
       .notNull()
       .references(() => classes.id, { onDelete: 'cascade' }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     capacity: integer('capacity'),
@@ -159,6 +169,12 @@ export const subjects = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
+    departmentId: text('department_id').references(() => departments.id, {
+      onDelete: 'set null',
+    }),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     code: text('code'),

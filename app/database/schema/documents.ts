@@ -20,6 +20,7 @@ import {
   index,
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
+import { campuses } from './campus'
 import {
   documentConfidentialityEnum,
   documentStatusEnum,
@@ -32,6 +33,9 @@ export const documents = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     ownerType: text('owner_type').notNull().default('school'),
     ownerId: text('owner_id'),
     objectKey: text('object_key').notNull(),

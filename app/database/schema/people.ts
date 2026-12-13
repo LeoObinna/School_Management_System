@@ -17,6 +17,7 @@ import {
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
 import { classes, sections } from './academics'
+import { campuses, departments } from './campus'
 import {
   studentStatusEnum,
   genderEnum,
@@ -38,6 +39,9 @@ export const students = sqliteTable(
       .$defaultFn(() => crypto.randomUUID()),
     userId: text('user_id').references(() => users.id, {
       onDelete: 'set null',
+    }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
     }),
     admissionNumber: text('admission_number').notNull(),
     firstName: text('first_name').notNull(),
@@ -93,6 +97,9 @@ export const parents = sqliteTable(
     userId: text('user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     otherNames: text('other_names'),
@@ -130,6 +137,9 @@ export const teachers = sqliteTable(
       .$defaultFn(() => crypto.randomUUID()),
     userId: text('user_id').references(() => users.id, {
       onDelete: 'set null',
+    }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
     }),
     staffNumber: text('staff_number').notNull(),
     firstName: text('first_name').notNull(),
@@ -170,6 +180,12 @@ export const staffProfiles = sqliteTable(
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
     userId: text('user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
+    departmentId: text('department_id').references(() => departments.id, {
       onDelete: 'set null',
     }),
     staffNumber: text('staff_number').notNull(),

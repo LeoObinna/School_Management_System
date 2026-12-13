@@ -17,6 +17,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/sqlite-core'
 import { students, teachers } from './people'
+import { campuses } from './campus'
 import {
   academicSessions,
   terms,
@@ -104,6 +105,9 @@ export const studentEnrollments = sqliteTable(
     studentId: text('student_id')
       .notNull()
       .references(() => students.id, { onDelete: 'cascade' }),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     sessionId: text('session_id')
       .notNull()
       .references(() => academicSessions.id, { onDelete: 'restrict' }),

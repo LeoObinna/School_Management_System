@@ -53,6 +53,11 @@ export interface AuthUser {
   phone?: string | null
   avatarUrl?: string | null
   isActive: boolean
+  /** True until the user replaces an invitation/initial password. */
+  mustChangePassword: boolean
+  mfaEnabled: boolean
+  /** Privileged roles must enroll a second factor before using the portal. */
+  mfaRequired: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +117,17 @@ export interface AuthSessionResponse {
 }
 
 // POST /api/v1/auth/login
-export type LoginResponse = AuthSessionResponse
+/**
+ * Login either completes (session issued) or asks for the second factor.
+ * The challenge token is short-lived and only valid for /auth/mfa/verify.
+ */
+export type LoginResponse = AuthSessionResponse | MfaChallengeResponse
+
+export interface MfaChallengeResponse {
+  mfaRequired: true
+  challengeToken: string
+  expiresInSeconds: number
+}
 
 export interface MessageResponse {
   message: string
@@ -181,6 +196,53 @@ export interface Term {
   updatedAt: string
 }
 
+// ---------------------------------------------------------------------------
+// School setup (Phase 1 Step 8): calendar days and report-card templates
+// ---------------------------------------------------------------------------
+
+export type CalendarDayKind =
+  | 'school_day'
+  | 'holiday'
+  | 'weekend'
+  | 'exam'
+  | 'event'
+  | 'closure'
+
+export interface SchoolCalendarDay {
+  id: string
+  campusId: string
+  sessionId: string | null
+  termId: string | null
+  date: string
+  kind: CalendarDayKind
+  isSchoolDay: boolean
+  label: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ReportCardTemplateConfig {
+  sections: { key: string; label: string; enabled: boolean }[]
+  showPosition: boolean
+  showAttendance: boolean
+  showTeacherRemark: boolean
+  showPrincipalRemark: boolean
+  gradingScaleId?: string
+}
+
+export interface ReportCardTemplate {
+  id: string
+  campusId: string
+  name: string
+  version: number
+  config: ReportCardTemplateConfig
+  isActive: boolean
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface SchoolClass {
   id: string
   name: string
@@ -190,9 +252,7 @@ export interface SchoolClass {
   isActive: boolean
   createdAt: string
   updatedAt: string
-}
-
-export interface Section {
+}export interface Section {
   id: string
   classId: string
   name: string

@@ -21,6 +21,9 @@ export interface AuthContext {
     phone: string | null
     avatarUrl: string | null
     isActive: boolean
+    mustChangePassword: boolean
+    mfaEnabled: boolean
+    mfaRequired: boolean
   }
   roles: string[]
   permissions: string[]
@@ -43,6 +46,9 @@ interface GrantRow {
   phone: string | null
   avatar_url: string | null
   is_active: boolean
+  must_change_password: boolean
+  mfa_enabled: boolean
+  mfa_required: boolean
   // SQLite group_concat: comma-joined distinct slugs, or NULL when the
   // user has no matching grants.
   roles: string | null
@@ -127,6 +133,9 @@ export async function loadUserGrants(userId: string): Promise<UserGrants | null>
       u.phone,
       u.avatar_url,
       u.is_active,
+      u.must_change_password,
+      u.mfa_enabled,
+      u.mfa_required,
       group_concat(DISTINCT r.slug) AS roles,
       group_concat(DISTINCT p.slug) AS permissions
     FROM users u
@@ -151,6 +160,9 @@ export async function loadUserGrants(userId: string): Promise<UserGrants | null>
       phone: row.phone,
       avatarUrl: row.avatar_url,
       isActive: row.is_active,
+      mustChangePassword: row.must_change_password,
+      mfaEnabled: row.mfa_enabled,
+      mfaRequired: row.mfa_required,
     },
     roles: splitSlugs(row.roles),
     permissions: splitSlugs(row.permissions),

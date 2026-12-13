@@ -16,12 +16,12 @@ export default defineNuxtConfig({
     typeCheck: false, // run `npm run type-check` separately
   },
 
-  // Deploy to Cloudflare Pages with a bundled Worker (cloudflare-pages preset).
-  // This generates .output/public/_worker.js which handles SSR + API routes
-  // alongside static assets. Cloudflare resource bindings (D1, R2, KV)
-  // must be configured on the Pages project.
+  // Deploy to Cloudflare Workers with Static Assets (cloudflare-module
+  // preset). This generates .output/server/index.mjs (SSR + API routes)
+  // and .output/public (static assets). Cloudflare resource bindings
+  // (D1, R2, KV, Queues, Cron) are declared in wrangler.toml.
   nitro: {
-    preset: 'cloudflare-pages',
+    preset: 'cloudflare-module',
     // Enables h3's AsyncLocalStorage event context so shared utilities
     // (e.g. the DB layer resolving the per-request D1 client) can
     // call useEvent() outside the route handler, including in Workers.

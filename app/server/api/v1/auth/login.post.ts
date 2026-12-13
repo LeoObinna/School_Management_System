@@ -18,6 +18,10 @@ import { users } from '~/database/schema'
 import { loginSchema } from '~/shared/schemas'
 import { verifyPassword } from '~/server/utils/auth/password'
 import { issueSession } from '~/server/utils/auth/session-service'
+import {
+  signToken,
+  MFA_CHALLENGE_TTL_SECONDS,
+} from '~/server/utils/auth/tokens'
 import { checkRateLimit, clearRateLimit } from '~/server/utils/auth/throttle'
 import {
   CLEARED_LOGIN_FAILURES,
@@ -128,6 +132,30 @@ export default defineEventHandler(async (event) => {
       ...CLEARED_LOGIN_FAILURES,
     })
     .where(eq(users.id, user.id))
+
+  // Second factor: do not create a session yet. The challenge token is
+  // purpose-bound and short-lived; /auth/mfa/verify must validate a TOTP
+  // (or recovery) code before any session is issued.
+  if (user.mfaEnabled) {
+    const challengeToken = await signToken(
+      useRuntimeConfig(event).sessionSecret,
+      { sub: user.id, rem: Boolean(data.remember) },
+      { purpose: 'mfa', maxAgeSeconds: MFA_CHALLENGE_TTL_SECONDS },
+    )
+    await clearRateLimit(event, 'login', throttleKey)
+    await writeAudit(event, {
+      userId: user.id,
+      action: 'auth.login.mfa_challenge',
+      resource: 'auth',
+      resourceId: user.id,
+      description: 'Password verified; second factor required.',
+    })
+    return {
+      mfaRequired: true as const,
+      challengeToken,
+      expiresInSeconds: MFA_CHALLENGE_TTL_SECONDS,
+    }
+  }
 
   const session = await issueSession(event, user.id, Boolean(data.remember))
   if (!session) {

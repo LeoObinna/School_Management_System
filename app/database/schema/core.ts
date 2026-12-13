@@ -18,6 +18,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/sqlite-core'
 import { genderEnum } from './enums'
+import { campuses } from './campus'
 
 // ---------------------------------------------------------------------------
 // Users
@@ -47,6 +48,21 @@ export const users = sqliteTable(
       .notNull(),
     lockedUntil: text('locked_until'),
     lastFailedLoginAt: text('last_failed_login_at'),
+    // First-login / credential lifecycle (Phase 27). Invited accounts
+    // start with must_change_password = true; MFA is required for
+    // privileged roles and becomes usable once a TOTP method is confirmed.
+    mustChangePassword: integer('must_change_password', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    passwordChangedAt: text('password_changed_at'),
+    mfaRequired: integer('mfa_required', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    mfaEnabled: integer('mfa_enabled', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    locale: text('locale').default('en').notNull(),
+    deactivatedAt: text('deactivated_at'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -142,6 +158,10 @@ export const userRoles = sqliteTable(
     roleId: text('role_id')
       .notNull()
       .references(() => roles.id, { onDelete: 'cascade' }),
+    // NULL = the role applies on every campus.
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -149,6 +169,111 @@ export const userRoles = sqliteTable(
   (t) => ({
     pk: primaryKey({ columns: [t.userId, t.roleId] }),
     userIdx: index('user_roles_user_idx').on(t.userId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Invitations (no self-registration into private roles)
+// ---------------------------------------------------------------------------
+export const userInvitations = sqliteTable(
+  'user_invitations',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
+    email: text('email').notNull(),
+    phone: text('phone'),
+    /** SHA-256 hex of the single-use invitation token; the raw token is never stored. */
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    acceptedAt: text('accepted_at'),
+    revokedAt: text('revoked_at'),
+    createdById: text('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    tokenIdx: uniqueIndex('user_invitations_token_idx').on(t.tokenHash),
+    emailIdx: index('user_invitations_email_idx').on(t.email),
+  }),
+)
+
+export const userInvitationRoles = sqliteTable(
+  'user_invitation_roles',
+  {
+    invitationId: text('invitation_id')
+      .notNull()
+      .references(() => userInvitations.id, { onDelete: 'cascade' }),
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.invitationId, t.roleId] }),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// MFA (TOTP) + recovery codes
+// ---------------------------------------------------------------------------
+export const userMfaMethods = sqliteTable(
+  'user_mfa_methods',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    type: text('type').default('totp').notNull(),
+    /** AES-GCM envelope of the base32 TOTP secret (see auth/secret-box). */
+    secretEncrypted: text('secret_encrypted').notNull(),
+    confirmedAt: text('confirmed_at'),
+    lastUsedStep: integer('last_used_step'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    userTypeIdx: uniqueIndex('user_mfa_methods_user_type_idx').on(
+      t.userId,
+      t.type,
+    ),
+  }),
+)
+
+export const mfaRecoveryCodes = sqliteTable(
+  'mfa_recovery_codes',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: text('used_at'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    userIdx: index('mfa_recovery_codes_user_idx').on(t.userId),
   }),
 )
 
@@ -161,6 +286,10 @@ export const schoolSettings = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    // Nullable for school-wide settings; campus-specific settings set it.
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
     key: text('key').notNull(),
     value: text('value'),
     type: text('type').default('string').notNull(),
@@ -186,6 +315,10 @@ export const auditLogs = sqliteTable(
     id: text('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    campusId: text('campus_id').references(() => campuses.id, {
+      onDelete: 'restrict',
+    }),
+    requestId: text('request_id'),
     userId: text('user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -196,6 +329,11 @@ export const auditLogs = sqliteTable(
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     metadata: text('metadata'), // JSON string
+    /** Redacted JSON snapshots for change auditing (Phase 27). */
+    beforeJson: text('before_json'),
+    afterJson: text('after_json'),
+    /** internal | restricted | confidential — controls snapshot reads. */
+    sensitivity: text('sensitivity').default('internal').notNull(),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

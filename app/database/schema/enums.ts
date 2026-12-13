@@ -408,3 +408,21 @@ export const documentStatusEnum = sqliteEnum([
   'archived',
   'expired',
 ] as const)
+
+// ---------------------------------------------------------------------------
+// School calendar (requirements §13 setup)
+// ---------------------------------------------------------------------------
+
+/**
+ * Why a date is or is not a school day. Attendance, payroll and
+ * late-pickup logic read the calendar instead of hard-coding weekends:
+ * a Saturday sports day counts, a mid-week public holiday does not.
+ */
+export const calendarDayKindEnum = sqliteEnum([
+  'school_day',
+  'holiday',
+  'weekend',
+  'exam',
+  'event',
+  'closure',
+] as const)

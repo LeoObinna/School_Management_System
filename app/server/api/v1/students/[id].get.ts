@@ -6,12 +6,13 @@ import {
   resolvePeopleAccess,
 } from '~/server/utils/auth/people-access'
 import { smsForbidden } from '~/server/utils/http-errors'
+import { projectStudent, studentScopeForRoles } from '~/server/utils/people-projections'
 import { parseInput } from '~/server/utils/validation'
 import { idParamSchema } from '~/shared/schemas'
 import { getStudentOrThrow } from '~/server/services/people'
 
 export default defineEventHandler(async (event) => {
-  requirePermission(event, 'students.view')
+  const auth = requirePermission(event, 'students.view')
   const { id } = parseInput(idParamSchema, { id: getRouterParam(event, 'id') })
   const student = await getStudentOrThrow(id)
   // Parents may read only their linked children, teachers only students
@@ -20,5 +21,6 @@ export default defineEventHandler(async (event) => {
   if (!canReadStudentRow(access, student)) {
     throw smsForbidden('You do not have access to this student.')
   }
-  return student
+  // Minimum-data principle: column projection by role (Phase 1 Step 7).
+  return projectStudent(student, studentScopeForRoles(auth.roles))
 })

@@ -139,6 +139,52 @@ export const PERMISSION_SLUGS = [
   'reports.view',
   'reports.export',
   'audit_logs.view',
+  // Phase 27 / Phase 1 foundation
+  'users.invite',
+  'campuses.view',
+  'campuses.manage',
+  'departments.view',
+  'departments.manage',
+  'approvals.view',
+  'approvals.decide',
+  'calendar.view',
+  'calendar.manage',
+  'report_card_templates.view',
+  'report_card_templates.manage',
+  'mfa.manage',
+  // Phase 28+ groundwork (granted progressively as modules land)
+  'staff.contracts.view',
+  'staff.contracts.manage',
+  'staff.contracts.approve',
+  'staff.appraisals.view',
+  'staff.appraisals.manage',
+  'staff.recruitment.view',
+  'staff.recruitment.manage',
+  'staff.substitutes.manage',
+  'payroll.view',
+  'payroll.manage',
+  'payroll.approve',
+  'expenses.view',
+  'expenses.manage',
+  'vendors.manage',
+  'budgets.view',
+  'budgets.manage',
+  'budgets.approve',
+  'reconciliation.view',
+  'reconciliation.manage',
+  'helpdesk.view',
+  'helpdesk.manage',
+  'cms.view',
+  'cms.manage',
+  'cms.publish',
+  'imports.manage',
+  'custody.view',
+  'custody.manage',
+  'consent.view',
+  'consent.manage',
+  'documents.retention.manage',
+  'gate.devices.manage',
+  'security.custody_alert.view',
 ] as const
 
 export type PermissionSlug = (typeof PERMISSION_SLUGS)[number]
@@ -177,7 +223,17 @@ export interface RoleSeed {
     | 'owner'
     | 'accountant'
     | 'security'
+    | 'head_of_security'
     | 'teacher'
+    | 'head_of_department'
+    | 'exam_officer'
+    | 'nurse'
+    | 'librarian'
+    | 'transport_officer'
+    | 'receptionist'
+    | 'hr_officer'
+    | 'counsellor'
+    | 'it_officer'
     | 'student'
     | 'parent'
   name: string
@@ -229,6 +285,75 @@ export const ROLES: RoleSeed[] = [
     isSystem: false,
   },
   {
+    slug: 'head_of_department',
+    name: 'Head of Department',
+    description:
+      'Teacher scope plus department oversight: attendance approval and first-stage exam moderation.',
+    isSystem: false,
+  },
+  {
+    slug: 'exam_officer',
+    name: 'Exam Officer',
+    description:
+      'Examination administration: exam setup, result approval/publication and paper release.',
+    isSystem: false,
+  },
+  {
+    slug: 'head_of_security',
+    name: 'Head of Security',
+    description:
+      'Safety process owner: gate operations oversight, incidents, emergencies and devices.',
+    isSystem: false,
+  },
+  {
+    slug: 'nurse',
+    name: 'Nurse',
+    description:
+      'Medical records, consent and emergency response. No access to grades or finance.',
+    isSystem: false,
+  },
+  {
+    slug: 'librarian',
+    name: 'Librarian',
+    description: 'Library inventory and catalogue documents only.',
+    isSystem: false,
+  },
+  {
+    slug: 'transport_officer',
+    name: 'Transport Officer',
+    description:
+      'Transport gate movements, vehicle documents and route notices.',
+    isSystem: false,
+  },
+  {
+    slug: 'receptionist',
+    name: 'Receptionist',
+    description:
+      'Enquiries, visitor pre-registration, contact messages and helpdesk intake.',
+    isSystem: false,
+  },
+  {
+    slug: 'hr_officer',
+    name: 'HR Officer',
+    description:
+      'Staff profiles, contracts, leave, appraisals and recruitment. No grades or finance execution.',
+    isSystem: false,
+  },
+  {
+    slug: 'counsellor',
+    name: 'Counsellor',
+    description:
+      'Student welfare: attendance/behaviour visibility, counselling records and consent.',
+    isSystem: false,
+  },
+  {
+    slug: 'it_officer',
+    name: 'IT Officer',
+    description:
+      'Technical account support, delivery health and system settings view.',
+    isSystem: false,
+  },
+  {
     slug: 'student',
     name: 'Student',
     description:
@@ -254,6 +379,7 @@ const ADMIN_EXCLUDE: PermissionSlug[] = [
   'roles.manage',
   'audit_logs.view',
   'fees.approve',
+  'budgets.approve',
 ]
 
 // Teacher: classroom delivery and grading. No finance access.
@@ -299,6 +425,9 @@ const TEACHER_PERMISSIONS: PermissionSlug[] = [
   'security.incidents.report',
   'security.emergency.respond',
   'staff.leave.request',
+  'calendar.view',
+  'helpdesk.view',
+  'campuses.view',
   'reports.view',
 ]
 
@@ -344,7 +473,9 @@ const PARENT_PERMISSIONS: PermissionSlug[] = [
 ]
 
 // Owner: read-only oversight across every domain plus approvals where
-// the requirements assign the owner as final approver.
+// the requirements assign the owner as final approver. Operational
+// management (discounts, instalment edits, leave administration) is not
+// an owner permission.
 const OWNER_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
   'students.view',
@@ -362,9 +493,7 @@ const OWNER_PERMISSIONS: PermissionSlug[] = [
   'report_cards.view',
   'fees.view',
   'fees.approve',
-  'fees.discounts.manage',
   'invoices.view',
-  'invoices.instalments.manage',
   'payments.view',
   'payments.approve',
   'receipts.view',
@@ -372,16 +501,31 @@ const OWNER_PERMISSIONS: PermissionSlug[] = [
   'admissions.view',
   'documents.view',
   'documents.approve',
+  'documents.retention.manage',
   'security.view',
   'reports.view',
   'reports.export',
-  'staff.leave.manage',
-  'staff.leave.request',
   'announcements.view',
   'notifications.view',
   'messages.view',
   'events.view',
   'gallery.view',
+  'campuses.view',
+  'departments.view',
+  'calendar.view',
+  'report_card_templates.view',
+  'approvals.view',
+  'approvals.decide',
+  'budgets.view',
+  'budgets.approve',
+  'payroll.view',
+  'payroll.approve',
+  'staff.contracts.view',
+  'staff.contracts.approve',
+  'custody.view',
+  'consent.view',
+  'cms.view',
+  'helpdesk.view',
 ]
 
 // Accountant: finance only — no grades, medical or discipline records.
@@ -412,6 +556,18 @@ const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'events.view',
   'gallery.view',
   'staff.leave.request',
+  // Phase 27 finance operations (payroll prepared by the accountant,
+  // approved by the owner/two-person rule).
+  'payroll.view',
+  'payroll.manage',
+  'expenses.view',
+  'expenses.manage',
+  'vendors.manage',
+  'budgets.view',
+  'budgets.manage',
+  'reconciliation.view',
+  'reconciliation.manage',
+  'campuses.view',
 ]
 
 // Security: gate and safety only — no grades, fees, medical or private
@@ -432,6 +588,163 @@ const SECURITY_PERMISSIONS: PermissionSlug[] = [
   'notifications.view',
   'messages.view',
   'staff.leave.request',
+  'gate.devices.manage',
+  'security.custody_alert.view',
+  'campuses.view',
+]
+
+// Head of Department: teacher delivery plus department oversight and
+// first-stage exam moderation.
+const HOD_PERMISSIONS: PermissionSlug[] = [
+  ...TEACHER_PERMISSIONS,
+  'attendance.approve',
+  'exam_results.approve',
+  'exams.update',
+  'departments.view',
+  'campuses.view',
+  'approvals.view',
+  'approvals.decide',
+]
+
+// Exam Officer: exam administration and second-stage release.
+const EXAM_OFFICER_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'teachers.view',
+  'classes.view',
+  'sections.view',
+  'subjects.view',
+  'timetable.view',
+  'calendar.view',
+  'exams.view',
+  'exams.create',
+  'exams.update',
+  'exam_results.view',
+  'exam_results.enter',
+  'exam_results.update',
+  'exam_results.approve',
+  'exam_results.publish',
+  'report_cards.view',
+  'report_cards.generate',
+  'documents.view',
+  'documents.approve',
+  'notifications.view',
+  'messages.view',
+  'announcements.view',
+  'approvals.view',
+  'approvals.decide',
+]
+
+// Head of Security: gate-safety process owner.
+const HEAD_SECURITY_PERMISSIONS: PermissionSlug[] = [
+  ...SECURITY_PERMISSIONS,
+  'staff.view',
+  'security.incidents.manage',
+  'security.emergency.manage',
+  'approvals.view',
+  'approvals.decide',
+]
+
+const NURSE_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'documents.view',
+  'documents.manage',
+  'notifications.view',
+  'messages.view',
+  'messages.send',
+  'security.emergency.respond',
+  'consent.view',
+  'consent.manage',
+  'announcements.view',
+]
+
+const LIBRARIAN_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'inventory.view',
+  'inventory.manage',
+  'documents.view',
+  'notifications.view',
+  'announcements.view',
+]
+
+const TRANSPORT_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'security.student_gate.manage',
+  'documents.view',
+  'documents.manage',
+  'notifications.view',
+  'messages.view',
+  'announcements.view',
+]
+
+const RECEPTIONIST_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'parents.view',
+  'admissions.view',
+  'admissions.create',
+  'contact_messages.view',
+  'security.visitors.manage',
+  'helpdesk.view',
+  'helpdesk.manage',
+  'notifications.view',
+  'messages.view',
+  'messages.send',
+  'announcements.view',
+  'documents.view',
+  'documents.manage',
+]
+
+const HR_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'staff.view',
+  'staff.create',
+  'staff.update',
+  'staff.leave.manage',
+  'staff.contracts.view',
+  'staff.contracts.manage',
+  'staff.appraisals.view',
+  'staff.appraisals.manage',
+  'staff.recruitment.view',
+  'staff.recruitment.manage',
+  'staff.substitutes.manage',
+  'teachers.view',
+  'documents.view',
+  'documents.manage',
+  'reports.view',
+  'notifications.view',
+  'messages.view',
+  'announcements.view',
+  'approvals.view',
+]
+
+const COUNSELLOR_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'students.view',
+  'attendance.view',
+  'documents.view',
+  'documents.manage',
+  'notifications.view',
+  'messages.view',
+  'messages.send',
+  'security.emergency.respond',
+  'consent.view',
+  'reports.view',
+  'announcements.view',
+]
+
+const IT_PERMISSIONS: PermissionSlug[] = [
+  'dashboard.view',
+  'users.view',
+  'users.update',
+  'roles.view',
+  'school.settings.view',
+  'audit_logs.view',
+  'notifications.view',
+  'announcements.view',
 ]
 
 export const ROLE_PERMISSIONS: Record<RoleSeed['slug'], PermissionSlug[]> = {
@@ -440,7 +753,17 @@ export const ROLE_PERMISSIONS: Record<RoleSeed['slug'], PermissionSlug[]> = {
   owner: OWNER_PERMISSIONS,
   accountant: ACCOUNTANT_PERMISSIONS,
   security: SECURITY_PERMISSIONS,
+  head_of_security: HEAD_SECURITY_PERMISSIONS,
   teacher: TEACHER_PERMISSIONS,
+  head_of_department: HOD_PERMISSIONS,
+  exam_officer: EXAM_OFFICER_PERMISSIONS,
+  nurse: NURSE_PERMISSIONS,
+  librarian: LIBRARIAN_PERMISSIONS,
+  transport_officer: TRANSPORT_PERMISSIONS,
+  receptionist: RECEPTIONIST_PERMISSIONS,
+  hr_officer: HR_PERMISSIONS,
+  counsellor: COUNSELLOR_PERMISSIONS,
+  it_officer: IT_PERMISSIONS,
   student: STUDENT_PERMISSIONS,
   parent: PARENT_PERMISSIONS,
 }
