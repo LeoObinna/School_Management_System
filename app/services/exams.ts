@@ -137,6 +137,10 @@ export const examsApi = {
     api.post<ReportCardDetail>(`/students/${studentId}/report-cards`, body),
   getReportCard: (id: string) =>
     api.get<ReportCardDetail>(`/report-cards/${id}`),
+  submitReportCardForApproval: (id: string) =>
+    api.post<ReportCardDetail>(`/report-cards/${id}/approval-request`, {}),
+  approveReportCard: (id: string) =>
+    api.post<ReportCardDetail>(`/report-cards/${id}/approve`, {}),
   publishReportCard: (id: string) =>
     api.post<ReportCardDetail>(`/report-cards/${id}/publish`),
 

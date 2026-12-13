@@ -44,6 +44,7 @@ import {
   reportCards,
   resultPublications,
   sections,
+  staffProfiles,
   studentEnrollments,
   studentParents,
   students,
@@ -84,6 +85,7 @@ import type {
   MySchoolContext,
   ReportCardDetail,
   ResultPublicationDetail,
+  ResultStatus,
   StudentResultSummary,
   SubjectResult,
 } from '../../shared/types'
@@ -115,6 +117,21 @@ import {
   canTeacherReadReportCardRow,
   shouldUpdateUnpublishedReportCard,
 } from '../../shared/utils/report-card-policies'
+import {
+  canModerateExamPaper,
+  hasTeachingAssignment,
+} from '../../shared/utils/teaching-scope'
+import {
+  positionFor,
+  type RankedEntry,
+  type StudentPosition,
+} from '../../shared/utils/gradebook'
+import { canTransitionResult } from '../../shared/utils/result-flow'
+import {
+  createApprovalRequest,
+  decideApproval,
+  findApprovalRequestFor,
+} from './approvals'
 import type { H3Event } from 'h3'
 
 async function db(): Promise<SmsDb> {
@@ -320,26 +337,26 @@ async function teacherIsAssigned(
   subjectId: string,
   sectionId?: string | null,
 ): Promise<boolean> {
-  const where: SQL[] = [
-    eq(teacherClassAssignments.teacherId, teacherId),
-    eq(teacherClassAssignments.sessionId, sessionId),
-    eq(teacherClassAssignments.classId, classId),
-    eq(teacherClassAssignments.subjectId, subjectId),
-  ]
-  if (sectionId) {
-    where.push(
-      or(
-        eq(teacherClassAssignments.sectionId, sectionId),
-        isNull(teacherClassAssignments.sectionId),
-      )!,
-    )
-  }
-  const [row] = await client
-    .select({ marker: sql`1` })
+  const assignments = await client
+    .select({
+      sessionId: teacherClassAssignments.sessionId,
+      classId: teacherClassAssignments.classId,
+      sectionId: teacherClassAssignments.sectionId,
+      subjectId: teacherClassAssignments.subjectId,
+    })
     .from(teacherClassAssignments)
-    .where(and(...where))
-    .limit(1)
-  return Boolean(row)
+    .where(
+      and(
+        eq(teacherClassAssignments.teacherId, teacherId),
+        eq(teacherClassAssignments.sessionId, sessionId),
+      ),
+    )
+  return hasTeachingAssignment(assignments, {
+    sessionId,
+    classId,
+    subjectId,
+    sectionId,
+  })
 }
 
 // Returns true when the student is actively enrolled in the class (and
@@ -909,6 +926,7 @@ export async function setExamStatus(
 /** Teacher/admin sends a drafted exam to the head of department. */
 export async function submitExamForModeration(
   id: string,
+  actor: { userId: string; roleSlugs: readonly string[] },
 ): Promise<ExamDetail> {
   const client = await db()
   const [existing] = await client
@@ -916,6 +934,7 @@ export async function submitExamForModeration(
       id: exams.id,
       moderationStatus: exams.moderationStatus,
       paperLockedAt: exams.paperLockedAt,
+      updatedAt: exams.updatedAt,
     })
     .from(exams)
     .where(eq(exams.id, id))
@@ -927,6 +946,27 @@ export async function submitExamForModeration(
   if (existing.moderationStatus === 'submitted') {
     throw smsConflict('This exam is already awaiting moderation.')
   }
+  const subjectRows = await client
+    .select({ subjectId: examSubjects.subjectId })
+    .from(examSubjects)
+    .where(eq(examSubjects.examId, id))
+    .orderBy(asc(examSubjects.subjectId))
+  const { id: requestId } = await createApprovalRequest(
+    {
+      resourceType: 'exam',
+      resourceId: id,
+      requestKind: 'exam_paper.moderation',
+      // HoD first, then the Exam Officer (§5.4 / §5.6). A changed exam
+      // payload invalidates this request at execution time.
+      approverRoleSlugs: ['head_of_department', 'exam_officer'],
+      payload: {
+        examId: id,
+        updatedAt: existing.updatedAt,
+        subjectIds: subjectRows.map((row) => row.subjectId),
+      },
+    },
+    actor.userId,
+  )
   await client
     .update(exams)
     .set({
@@ -934,6 +974,8 @@ export async function submitExamForModeration(
       moderationNotes: null,
       moderatedById: null,
       moderatedAt: null,
+      paperReleasedAt: null,
+      approvalRequestId: requestId,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(exams.id, id))
@@ -944,11 +986,15 @@ export async function submitExamForModeration(
 export async function moderateExam(
   id: string,
   decision: { decision: 'approved' | 'rejected'; notes?: string | null },
-  actorId: string,
+  actor: { userId: string; roleSlugs: readonly string[] },
 ): Promise<ExamDetail> {
   const client = await db()
   const [existing] = await client
-    .select({ id: exams.id, moderationStatus: exams.moderationStatus })
+    .select({
+      id: exams.id,
+      moderationStatus: exams.moderationStatus,
+      approvalRequestId: exams.approvalRequestId,
+    })
     .from(exams)
     .where(eq(exams.id, id))
     .limit(1)
@@ -956,16 +1002,42 @@ export async function moderateExam(
   if (existing.moderationStatus !== 'submitted') {
     throw smsConflict('Only a submitted exam can be moderated.')
   }
-  await client
-    .update(exams)
-    .set({
-      moderationStatus: decision.decision,
-      moderatedById: actorId,
-      moderatedAt: new Date().toISOString(),
-      moderationNotes: decision.notes ?? null,
-      updatedAt: new Date().toISOString(),
+  if (!existing.approvalRequestId) {
+    throw smsConflict('This exam has no open approval request.')
+  }
+
+  // A Head of Department may only moderate papers whose subjects all
+  // belong to their department (§7.3); admin/exam officer are school-wide.
+  const [staff] = await client
+    .select({ departmentId: staffProfiles.departmentId })
+    .from(staffProfiles)
+    .where(eq(staffProfiles.userId, actor.userId))
+    .limit(1)
+  const subjectRows = await client
+    .select({ departmentId: subjects.departmentId })
+    .from(examSubjects)
+    .innerJoin(subjects, eq(examSubjects.subjectId, subjects.id))
+    .where(eq(examSubjects.examId, id))
+  if (
+    !canModerateExamPaper({
+      roleSlugs: actor.roleSlugs,
+      departmentId: staff?.departmentId ?? null,
+      subjectDepartmentIds: subjectRows.map((row) => row.departmentId),
     })
-    .where(eq(exams.id, id))
+  ) {
+    throw smsForbidden(
+      'You can only moderate exam papers for subjects in your department.',
+    )
+  }
+
+  // The shared trail records the step decision; the finaliser moves the
+  // exam to approved (and releases the paper) or rejected.
+  await decideApproval(existing.approvalRequestId, {
+    actorUserId: actor.userId,
+    actorRoleSlugs: actor.roleSlugs,
+    decision: decision.decision === 'approved' ? 'approve' : 'reject',
+    notes: decision.notes ?? null,
+  })
   return getExam(id)
 }
 
@@ -981,13 +1053,19 @@ export async function setExamPaperLock(
 ): Promise<ExamDetail> {
   const client = await db()
   const [existing] = await client
-    .select({ id: exams.id, moderationStatus: exams.moderationStatus })
+    .select({
+      id: exams.id,
+      moderationStatus: exams.moderationStatus,
+      paperReleasedAt: exams.paperReleasedAt,
+    })
     .from(exams)
     .where(eq(exams.id, id))
     .limit(1)
   if (!existing) throw smsNotFound('Exam not found.')
-  if (locked && existing.moderationStatus !== 'approved') {
-    throw smsConflict('Only an approved exam paper can be locked.')
+  if (locked && !existing.paperReleasedAt) {
+    throw smsConflict(
+      'The paper must complete the HoD → Exam Officer approval trail before it can be locked.',
+    )
   }
   const now = new Date().toISOString()
   await client
@@ -1669,14 +1747,9 @@ export async function getOrCreatePublication(
 
 function assertTransition(
   current: string,
-  next: 'submitted' | 'approved' | 'published',
+  next: ResultStatus,
 ): void {
-  const allowed: Record<string, string> = {
-    draft: 'submitted',
-    submitted: 'approved',
-    approved: 'published',
-  }
-  if (allowed[current] !== next) {
+  if (!canTransitionResult(current as ResultStatus, next)) {
     throw smsConflict(
       `Cannot transition publication from ${current} to ${next}.`,
     )
@@ -1724,12 +1797,31 @@ export async function submitPublication(
       )
     }
   }
+  const { id: requestId } = await createApprovalRequest(
+    {
+      resourceType: 'result_publication',
+      resourceId: id,
+      requestKind: 'result_publication.publish',
+      // Exam Officer owns result approval (§7.1); the Principal/admin is
+      // a universal approver and the requester can never self-approve.
+      approverRoleSlugs: ['exam_officer'],
+      payload: {
+        publicationId: id,
+        sessionId: pub.sessionId,
+        termId: pub.termId,
+        classId: pub.classId,
+        sectionId: pub.sectionId,
+      },
+    },
+    actor.userId,
+  )
   await client
     .update(resultPublications)
     .set({
       status: 'submitted',
       submittedById: actor.teacherId,
       submittedAt: new Date().toISOString(),
+      approvalRequestId: requestId,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(resultPublications.id, id))
@@ -1739,19 +1831,19 @@ export async function submitPublication(
 export async function approvePublication(
   id: string,
   actor: Actor,
+  roleSlugs: readonly string[],
 ): Promise<ResultPublicationDetail> {
   const client = await db()
   const pub = await getPublicationOrThrow(client, id)
   assertTransition(pub.status, 'approved')
-  await client
-    .update(resultPublications)
-    .set({
-      status: 'approved',
-      approvedById: actor.userId,
-      approvedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(resultPublications.id, id))
+  if (!pub.approvalRequestId) {
+    throw smsConflict('Submit the results for approval before approving them.')
+  }
+  await decideApproval(pub.approvalRequestId, {
+    actorUserId: actor.userId,
+    actorRoleSlugs: roleSlugs,
+    decision: 'approve',
+  })
   return getPublication(id)
 }
 
@@ -1772,6 +1864,122 @@ export async function publishPublication(
     })
     .where(eq(resultPublications.id, id))
   return getPublication(id)
+}
+
+// ---------------------------------------------------------------------------
+// Class position (derived, never editable)
+// ---------------------------------------------------------------------------
+
+// Students whose results count toward the class position for the
+// session/term. A section-scoped cohort also includes whole-class
+// enrollments, matching how attendance registers resolve students.
+async function positionCohortStudentIds(
+  client: SmsDb,
+  sessionId: string,
+  classId: string,
+  sectionId: string | null,
+): Promise<string[]> {
+  const where: SQL[] = [
+    eq(studentEnrollments.sessionId, sessionId),
+    eq(studentEnrollments.classId, classId),
+    eq(studentEnrollments.status, 'active'),
+  ]
+  if (sectionId) {
+    where.push(
+      or(
+        eq(studentEnrollments.sectionId, sectionId),
+        isNull(studentEnrollments.sectionId),
+      )!,
+    )
+  }
+  const rows = await client
+    .select({ studentId: studentEnrollments.studentId })
+    .from(studentEnrollments)
+    .where(and(...where))
+  return rows.map((row) => row.studentId)
+}
+
+// Weighted percentage per student across assessment and exam scores.
+async function cohortPercentages(
+  client: SmsDb,
+  sessionId: string,
+  termId: string | null,
+  studentIds: readonly string[],
+): Promise<RankedEntry[]> {
+  if (studentIds.length === 0) return []
+  const ids = [...studentIds]
+  const assessmentRows = await client
+    .select({
+      studentId: assessmentScores.studentId,
+      total: sql<number>`coalesce(sum(${assessmentScores.score}), 0)`,
+      max: sql<number>`coalesce(sum(${assessmentScores.maxScore}), 0)`,
+    })
+    .from(assessmentScores)
+    .where(
+      and(
+        eq(assessmentScores.sessionId, sessionId),
+        termId ? eq(assessmentScores.termId, termId) : undefined,
+        inArray(assessmentScores.studentId, ids),
+      ),
+    )
+    .groupBy(assessmentScores.studentId)
+  const examRows = await client
+    .select({
+      studentId: examScores.studentId,
+      total: sql<number>`coalesce(sum(${examScores.score}), 0)`,
+      max: sql<number>`coalesce(sum(${examSubjects.maxScore}), 0)`,
+    })
+    .from(examScores)
+    .innerJoin(examSubjects, eq(examScores.examSubjectId, examSubjects.id))
+    .innerJoin(exams, eq(examSubjects.examId, exams.id))
+    .where(
+      and(
+        eq(exams.sessionId, sessionId),
+        termId ? eq(exams.termId, termId) : undefined,
+        inArray(examScores.studentId, ids),
+      ),
+    )
+    .groupBy(examScores.studentId)
+
+  const totals = new Map<string, { total: number; max: number }>()
+  for (const row of [...assessmentRows, ...examRows]) {
+    const current = totals.get(row.studentId) ?? { total: 0, max: 0 }
+    current.total += Number(row.total)
+    current.max += Number(row.max)
+    totals.set(row.studentId, current)
+  }
+  return [...totals.entries()]
+    .filter(([, value]) => value.max > 0)
+    .map(([id, value]) => ({
+      id,
+      percentage: (value.total / value.max) * 100,
+    }))
+}
+
+/**
+ * Competition position for one student within their class/section
+ * cohort. Exported for the transcript and report-card services so every
+ * projection uses the same tested policy code.
+ */
+export async function computeStudentPosition(
+  client: SmsDb,
+  studentId: string,
+  sessionId: string,
+  termId: string | null,
+  classId: string,
+  sectionId: string | null,
+): Promise<StudentPosition | null> {
+  const cohort = await positionCohortStudentIds(
+    client,
+    sessionId,
+    classId,
+    sectionId,
+  )
+  if (!cohort.includes(studentId)) {
+    return null
+  }
+  const entries = await cohortPercentages(client, sessionId, termId, cohort)
+  return positionFor(entries, studentId)
 }
 
 // ---------------------------------------------------------------------------
@@ -2021,6 +2229,8 @@ export async function getStudentResults(
       totalScore: null,
       averageScore: null,
       overallGrade: null,
+      position: null,
+      positionOutOf: null,
     }
   }
   const [klass] = await client
@@ -2037,6 +2247,14 @@ export async function getStudentResults(
   const scaleItems = await getActiveGradingScaleItems(client, sessionId)
   const overallPct =
     agg.maxScore > 0 ? (agg.totalScore / agg.maxScore) * 100 : 0
+  const position = await computeStudentPosition(
+    client,
+    studentId,
+    sessionId,
+    termId,
+    enrollment.classId,
+    enrollment.sectionId ?? null,
+  )
   return {
     studentId,
     studentName: `${student.firstName} ${student.lastName}`.trim(),
@@ -2052,6 +2270,8 @@ export async function getStudentResults(
     totalScore: (agg.totalScore / 100).toFixed(2),
     averageScore: overallPct.toFixed(2),
     overallGrade: computeGrade(overallPct, scaleItems),
+    position: position?.position ?? null,
+    positionOutOf: position?.outOf ?? null,
   }
 }
 
@@ -2303,6 +2523,14 @@ export async function generateReportCard(
   const overallPct =
     agg.maxScore > 0 ? (agg.totalScore / agg.maxScore) * 100 : 0
   const overallGrade = computeGrade(overallPct, scaleItems)
+  const position = await computeStudentPosition(
+    client,
+    input.studentId,
+    input.sessionId,
+    input.termId,
+    input.classId,
+    input.sectionId ?? null,
+  )
   const [latest] = await client
     .select({
       id: reportCards.id,
@@ -2333,6 +2561,8 @@ export async function generateReportCard(
           totalScore: Math.round(agg.totalScore),
           averageScore: Math.round(overallPct * 100),
           overallGrade,
+          position: position?.position ?? null,
+          positionOutOf: position?.outOf ?? null,
           attendanceSummary: input.attendanceSummary ?? null,
           teacherRemark: input.teacherRemark ?? null,
           principalRemark: input.principalRemark ?? null,
@@ -2359,6 +2589,8 @@ export async function generateReportCard(
           totalScore: Math.round(agg.totalScore),
           averageScore: Math.round(overallPct * 100),
           overallGrade,
+          position: position?.position ?? null,
+          positionOutOf: position?.outOf ?? null,
           attendanceSummary: input.attendanceSummary ?? null,
           teacherRemark: input.teacherRemark ?? null,
           principalRemark: input.principalRemark ?? null,
@@ -2379,6 +2611,113 @@ export async function generateReportCard(
   }
 }
 
+/**
+ * Sends the latest draft report card to the Principal through the shared
+ * approval trail. The card cannot be published until that request is
+ * approved by a different user.
+ */
+export async function submitReportCardForApproval(
+  id: string,
+  actor: Actor,
+): Promise<ReportCardDetail> {
+  const client = await db()
+  const [card] = await client
+    .select({
+      id: reportCards.id,
+      studentId: reportCards.studentId,
+      sessionId: reportCards.sessionId,
+      termId: reportCards.termId,
+      version: reportCards.version,
+      status: reportCards.status,
+      archivedAt: reportCards.archivedAt,
+      totalScore: reportCards.totalScore,
+      averageScore: reportCards.averageScore,
+    })
+    .from(reportCards)
+    .where(eq(reportCards.id, id))
+    .limit(1)
+  if (!card) {
+    throw smsNotFound('Report card not found.')
+  }
+  if (card.archivedAt) {
+    throw smsConflict('An archived report card version cannot be submitted.')
+  }
+  const [latest] = await client
+    .select({ id: reportCards.id })
+    .from(reportCards)
+    .where(
+      and(
+        eq(reportCards.studentId, card.studentId),
+        eq(reportCards.sessionId, card.sessionId),
+        eq(reportCards.termId, card.termId),
+      ),
+    )
+    .orderBy(desc(reportCards.version))
+    .limit(1)
+  if (latest?.id !== id) {
+    throw smsConflict('Only the latest report card version can be submitted.')
+  }
+  if (card.status !== 'draft') {
+    throw smsConflict('Only a draft report card can be submitted for approval.')
+  }
+  const { id: requestId } = await createApprovalRequest(
+    {
+      resourceType: 'report_card',
+      resourceId: id,
+      requestKind: 'report_card.publish',
+      approverRoleSlugs: ['admin'],
+      payload: {
+        reportCardId: id,
+        version: card.version,
+        totalScore: card.totalScore,
+        averageScore: card.averageScore,
+      },
+    },
+    actor.userId,
+  )
+  await client
+    .update(reportCards)
+    .set({
+      status: 'submitted',
+      approvalRequestId: requestId,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(reportCards.id, id))
+  return getReportCard(id, actor)
+}
+
+export async function approveReportCard(
+  id: string,
+  actor: Actor,
+  roleSlugs: readonly string[],
+): Promise<ReportCardDetail> {
+  const client = await db()
+  const [card] = await client
+    .select({
+      id: reportCards.id,
+      status: reportCards.status,
+      approvalRequestId: reportCards.approvalRequestId,
+    })
+    .from(reportCards)
+    .where(eq(reportCards.id, id))
+    .limit(1)
+  if (!card) {
+    throw smsNotFound('Report card not found.')
+  }
+  if (card.status !== 'submitted') {
+    throw smsConflict('Only a submitted report card can be approved.')
+  }
+  if (!card.approvalRequestId) {
+    throw smsConflict('Submit the report card for approval first.')
+  }
+  await decideApproval(card.approvalRequestId, {
+    actorUserId: actor.userId,
+    actorRoleSlugs: roleSlugs,
+    decision: 'approve',
+  })
+  return getReportCard(id, actor)
+}
+
 export async function publishReportCard(
   id: string,
   actor: Actor,
@@ -2390,6 +2729,7 @@ export async function publishReportCard(
       studentId: reportCards.studentId,
       sessionId: reportCards.sessionId,
       termId: reportCards.termId,
+      status: reportCards.status,
       archivedAt: reportCards.archivedAt,
     })
     .from(reportCards)
@@ -2400,6 +2740,11 @@ export async function publishReportCard(
   }
   if (target.archivedAt) {
     throw smsConflict('An archived report card version cannot be published.')
+  }
+  if (target.status !== 'approved') {
+    throw smsConflict(
+      'Report cards must complete Principal approval before publication.',
+    )
   }
   const [latest] = await client
     .select({ id: reportCards.id, archivedAt: reportCards.archivedAt })

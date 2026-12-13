@@ -10,7 +10,10 @@ export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'exam_results.approve')
   const { id } = parseInput(idParamSchema, { id: getRouterParam(event, 'id') })
   const input = parseBody(examModerationDecisionSchema, await readBody(event))
-  const exam = await moderateExam(id, input, auth.user.id)
+  const exam = await moderateExam(id, input, {
+    userId: auth.user.id,
+    roleSlugs: auth.roles,
+  })
   await writeAudit(event, {
     userId: auth.user.id,
     action: `exam.moderation.${input.decision}`,

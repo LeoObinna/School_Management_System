@@ -573,6 +573,7 @@ export interface TimetableEntryDetail extends TimetableEntry {
 // ---------------------------------------------------------------------------
 
 export type AttendanceSessionStatus = 'open' | 'submitted' | 'approved'
+export type AttendanceSource = 'teacher' | 'gate_premark' | 'correction'
 
 export interface AttendanceSession {
   id: string
@@ -596,6 +597,10 @@ export interface AttendanceRecord {
   studentId: string
   status: AttendanceStatus
   remark: string | null
+  source: AttendanceSource
+  preMarkedAt: string | null
+  revisedAt: string | null
+  revisedById: string | null
   createdAt: string
   updatedAt: string
 }
@@ -987,6 +992,8 @@ export interface Exam {
   moderationNotes: string | null
   paperLockedAt: string | null
   paperLockedById: string | null
+  approvalRequestId: string | null
+  paperReleasedAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1073,6 +1080,7 @@ export interface ResultPublication {
   approvedAt: string | null
   publishedById: string | null
   publishedAt: string | null
+  approvalRequestId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1097,6 +1105,8 @@ export interface ReportCard {
   totalScore: string | null
   averageScore: string | null
   overallGrade: string | null
+  position: number | null
+  positionOutOf: number | null
   attendanceSummary: string | null
   teacherRemark: string | null
   principalRemark: string | null
@@ -1104,6 +1114,7 @@ export interface ReportCard {
   status: ResultStatus
   generatedById: string | null
   publishedAt: string | null
+  approvalRequestId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1165,6 +1176,8 @@ export interface StudentResultSummary {
   totalScore: string | null
   averageScore: string | null
   overallGrade: string | null
+  position: number | null
+  positionOutOf: number | null
 }
 
 // GET /api/v1/my/school-context — resolves the current user's student id
@@ -2963,4 +2976,50 @@ export interface OwnerDashboard {
     publishedResults: number
     pendingModeration: number
   }
+}
+
+// ---------------------------------------------------------------------------
+// Shared approvals (Phase 3)
+// ---------------------------------------------------------------------------
+export type ApprovalRequestLifecycle =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+export type ApprovalStepLifecycle = 'pending' | 'approved' | 'rejected' | 'skipped'
+
+export interface ApprovalRequestSummary {
+  id: string
+  status: ApprovalRequestLifecycle
+  resourceType: string
+  resourceId: string
+  requestKind: string
+  requestedBy: string
+  requestedByName: string | null
+  requestedAt: string
+  completedAt: string | null
+  currentRoleSlug: string | null
+}
+
+export interface ApprovalRequestDetail {
+  request: {
+    id: string
+    status: ApprovalRequestLifecycle
+    requestedBy: string
+    resourceType: string
+    resourceId: string
+    requestKind: string
+    payloadHash: string
+    requestedAt: string
+    completedAt: string | null
+  }
+  steps: {
+    id: string
+    sequence: number
+    requiredRoleSlug: string
+    status: ApprovalStepLifecycle
+    decidedBy: string | null
+    decidedAt: string | null
+    notes: string | null
+  }[]
 }

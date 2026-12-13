@@ -106,6 +106,15 @@ export const attendanceSessionStatusEnum = sqliteEnum([
   'approved',
 ] as const)
 
+// Where an attendance record came from. A teacher's register submission
+// stays authoritative; gate pre-marks only fill records the register has
+// not touched yet, and later corrections are marked separately (§5.4).
+export const attendanceSourceEnum = sqliteEnum([
+  'teacher',
+  'gate_premark',
+  'correction',
+] as const)
+
 // Result workflow (README §18)
 export const resultStatusEnum = sqliteEnum([
   'draft',

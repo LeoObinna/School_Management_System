@@ -7,10 +7,11 @@
  * executing the approved action so a changed payload cannot ride on an
  * older approval.
  */
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, type SQL } from 'drizzle-orm'
 import {
   approvalRequests,
   approvalSteps,
+  users,
 } from '../../database/schema'
 import {
   evaluateApprovalDecision,
@@ -168,6 +169,114 @@ export interface DesiredDecision {
   notes?: string | null
 }
 
+export interface ApprovalListQuery {
+  status?: ApprovalRequestStatus
+  resourceType?: string
+  resourceId?: string
+}
+
+export interface ApprovalRequestSummary {
+  id: string
+  status: ApprovalRequestStatus
+  resourceType: string
+  resourceId: string
+  requestKind: string
+  requestedBy: string
+  requestedByName: string | null
+  requestedAt: string
+  completedAt: string | null
+  /** Role required by the first pending step, when still pending. */
+  currentRoleSlug: string | null
+}
+
+/**
+ * Approval inbox for `approvals.view` holders. The route decides whether
+ * to filter by the caller's roles; the service returns every matching
+ * request with its current step role so the UI can explain why an item
+ * is not actionable.
+ */
+export async function listApprovalRequests(
+  query: ApprovalListQuery = {},
+): Promise<{ data: ApprovalRequestSummary[] }> {
+  const client = await db()
+  const where: SQL[] = []
+  if (query.status) where.push(eq(approvalRequests.status, query.status))
+  if (query.resourceType) {
+    where.push(eq(approvalRequests.resourceType, query.resourceType))
+  }
+  if (query.resourceId) {
+    where.push(eq(approvalRequests.resourceId, query.resourceId))
+  }
+  const rows = await client
+    .select({
+      request: approvalRequests,
+      requestedByName: users.name,
+    })
+    .from(approvalRequests)
+    .leftJoin(users, eq(approvalRequests.requestedBy, users.id))
+    .where(where.length ? and(...where) : undefined)
+    .orderBy(desc(approvalRequests.requestedAt))
+    .limit(200)
+
+  const steps = rows.length
+    ? await client
+        .select({
+          requestId: approvalSteps.requestId,
+          requiredRoleSlug: approvalSteps.requiredRoleSlug,
+          status: approvalSteps.status,
+          sequence: approvalSteps.sequence,
+        })
+        .from(approvalSteps)
+        .orderBy(asc(approvalSteps.sequence))
+    : []
+  const currentRoleByRequest = new Map<string, string>()
+  for (const step of steps) {
+    if (step.status !== 'pending') continue
+    if (!currentRoleByRequest.has(step.requestId)) {
+      currentRoleByRequest.set(step.requestId, step.requiredRoleSlug)
+    }
+  }
+
+  return {
+    data: rows.map(({ request, requestedByName }) => ({
+      id: request.id,
+      status: request.status as ApprovalRequestStatus,
+      resourceType: request.resourceType,
+      resourceId: request.resourceId,
+      requestKind: request.requestKind,
+      requestedBy: request.requestedBy,
+      requestedByName: requestedByName ?? null,
+      requestedAt: request.requestedAt,
+      completedAt: request.completedAt,
+      currentRoleSlug: currentRoleByRequest.get(request.id) ?? null,
+    })),
+  }
+}
+
+/**
+ * Latest request attached to a domain resource. Domain services use this
+ * instead of trusting a client-supplied request id.
+ */
+export async function findApprovalRequestFor(
+  resourceType: string,
+  resourceId: string,
+): Promise<ApprovalDetail | null> {
+  const client = await db()
+  const [row] = await client
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.resourceType, resourceType),
+        eq(approvalRequests.resourceId, resourceId),
+      ),
+    )
+    .orderBy(desc(approvalRequests.requestedAt))
+    .limit(1)
+  if (!row) return null
+  return getApprovalDetail(row.id)
+}
+
 export async function decideApproval(
   requestId: string,
   input: DesiredDecision,
@@ -213,7 +322,15 @@ export async function decideApproval(
   ]
   await runBatch(client, statements)
 
-  return getApprovalDetail(requestId)
+  const updated = await getApprovalDetail(requestId)
+  if (updated.request.status !== 'pending') {
+    // Domain state follows the shared decision in the same request (e.g.
+    // result publication approved, exam paper released). Imported lazily
+    // so the exams service can depend on this module without a cycle.
+    const { finalizeApprovalRequest } = await import('./approval-finalizers')
+    await finalizeApprovalRequest(updated)
+  }
+  return updated
 }
 
 /**

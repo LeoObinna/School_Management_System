@@ -63,6 +63,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/attendance', label: 'Attendance', permission: 'attendance.view' },
       { to: '/reports', label: 'Reports', permission: 'reports.view' },
+      { to: '/approvals', label: 'Approvals', permission: 'approvals.view' },
       { to: '/reports/owner', label: 'Owner dashboard', permission: 'reports.view' },
     ],
   },

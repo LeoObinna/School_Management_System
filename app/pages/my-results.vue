@@ -261,7 +261,7 @@ const showEmptyState = computed(
                 </template>
               </p>
             </div>
-            <dl class="grid grid-cols-3 gap-4 text-right text-body-sm">
+            <dl class="grid grid-cols-2 gap-4 text-right text-body-sm sm:grid-cols-4">
               <div>
                 <dt class="text-caption text-text-muted">Total</dt>
                 <dd class="font-medium text-text-primary">
@@ -278,6 +278,12 @@ const showEmptyState = computed(
                 <dt class="text-caption text-text-muted">Grade</dt>
                 <dd class="font-medium text-text-primary">
                   {{ summary.overallGrade ?? '—' }}
+                </dd>
+              </div>
+              <div v-if="summary.position">
+                <dt class="text-caption text-text-muted">Position</dt>
+                <dd class="font-medium text-text-primary">
+                  {{ summary.position }}<template v-if="summary.positionOutOf"> / {{ summary.positionOutOf }}</template>
                 </dd>
               </div>
             </dl>

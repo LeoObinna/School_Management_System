@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
     id: getRouterParam(event, 'id'),
   })
   const actor = await getActor(auth, 'exam_results.approve')
-  const publication = await approvePublication(id, actor)
+  const publication = await approvePublication(id, actor, auth.roles)
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'result.approve',

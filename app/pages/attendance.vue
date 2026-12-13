@@ -252,6 +252,22 @@ async function deleteRegister(row: AttendanceSessionListItem) {
   }
 }
 
+async function premarkRegister(row: { id: string }) {
+  try {
+    const updated = await scheduleApi.premarkFromGate(row.id)
+    if (markSession.value?.id === row.id) {
+      markSession.value = {
+        ...markSession.value,
+        ...updated,
+        recordCount: updated.records.length,
+      }
+    }
+    await refreshSessions()
+  } catch (e) {
+    error.value = formatApiError(e)
+  }
+}
+
 // --- Report tab ------------------------------------------------------------
 const reportLoading = ref(false)
 const reportError = ref<string | null>(null)
@@ -473,6 +489,14 @@ onMounted(loadFilterOptions)
             <div class="flex flex-wrap justify-end gap-2">
               <VcsButton size="sm" variant="ghost" @click="openMark(row)">
                 {{ canMark && row.status !== 'approved' ? 'Mark' : 'View' }}
+              </VcsButton>
+              <VcsButton
+                v-if="canMark && row.status === 'open'"
+                size="sm"
+                variant="secondary"
+                @click="premarkRegister(row)"
+              >
+                Gate pre-mark
               </VcsButton>
               <VcsButton
                 v-if="canUpdate && row.status === 'open'"
@@ -724,6 +748,15 @@ onMounted(loadFilterOptions)
           @click="saveMarks"
         >
           {{ markSaving ? 'Saving…' : 'Save marks' }}
+        </VcsButton>
+        <VcsButton
+          v-if="canMark && markSession?.status === 'open'"
+          :loading="markSaving"
+          :disabled="markSaving"
+          variant="secondary"
+          @click="markSession && premarkRegister({ id: markSession.id })"
+        >
+          Gate pre-mark
         </VcsButton>
         <VcsButton
           v-if="canUpdate && markSession?.status === 'open'"

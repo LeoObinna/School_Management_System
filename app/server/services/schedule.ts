@@ -31,6 +31,7 @@ import {
   classes,
   sections,
   studentEnrollments,
+  studentGateLogs,
   students,
   subjects,
   teachers,
@@ -53,6 +54,8 @@ import type {
   AttendanceReportRow,
   AttendanceSessionDetail,
   AttendanceSessionListItem,
+  AttendanceSource,
+  AttendanceStatus,
   StudentAttendanceDay,
   StudentAttendanceSummary,
   TimetableEntry,
@@ -947,17 +950,48 @@ export async function markAttendance(
   const markedById =
     register.markedById ?? (await resolveTeacherId(client, markerUserId))
 
-  // D1 allows at most 100 bound variables per statement; 4 columns per row.
-  for (const chunk of chunkRows(input.records, 4)) {
+  // Existing rows decide whether this mark is new, a teacher correction
+  // of a gate pre-mark, or a revision of an earlier teacher mark.
+  const existingRows = await client
+    .select({
+      studentId: attendanceRecords.studentId,
+      status: attendanceRecords.status,
+      source: attendanceRecords.source,
+    })
+    .from(attendanceRecords)
+    .where(eq(attendanceRecords.attendanceSessionId, id))
+  const existingByStudent = new Map(
+    existingRows.map((row) => [row.studentId, row]),
+  )
+  const now = new Date().toISOString()
+
+  // D1 allows at most 100 bound variables per statement; 7 columns per row.
+  for (const chunk of chunkRows(input.records, 7)) {
     await client
       .insert(attendanceRecords)
       .values(
-        chunk.map((record) => ({
-          attendanceSessionId: id,
-          studentId: record.studentId,
-          status: record.status,
-          remark: record.remark ?? null,
-        })),
+        chunk.map((record) => {
+          const existing = existingByStudent.get(record.studentId)
+          const changed =
+            existing !== undefined && existing.status !== record.status
+          let source: AttendanceSource = 'teacher'
+          if (existing && !changed) {
+            source = existing.source
+          } else if (existing && existing.source === 'gate_premark') {
+            source = 'teacher'
+          } else if (existing) {
+            source = 'correction'
+          }
+          return {
+            attendanceSessionId: id,
+            studentId: record.studentId,
+            status: record.status,
+            remark: record.remark ?? null,
+            source,
+            revisedAt: changed ? now : null,
+            revisedById: changed ? markedById : null,
+          }
+        }),
       )
       .onConflictDoUpdate({
         target: [
@@ -967,7 +1001,12 @@ export async function markAttendance(
         set: {
           status: sql`excluded.status`,
           remark: sql`excluded.remark`,
-          updatedAt: new Date().toISOString(),
+          source: sql`excluded.source`,
+          // Keep the last revision when a later save re-states the same
+          // status (excluded values are null in that case).
+          revisedAt: sql`coalesce(excluded.revised_at, ${attendanceRecords.revisedAt})`,
+          revisedById: sql`coalesce(excluded.revised_by_id, ${attendanceRecords.revisedById})`,
+          updatedAt: now,
         },
       })
   }
@@ -977,6 +1016,75 @@ export async function markAttendance(
     .set({ markedById, updatedAt: new Date().toISOString() })
     .where(eq(attendanceSessions.id, id))
 
+  return getAttendanceSessionOrThrow(id)
+}
+
+/**
+ * Fills a register from gate arrivals (§5.4 gate_premark).
+ *
+ * Only students with an inbound gate movement on the register date are
+ * pre-marked `present`, and only rows the register does not already
+ * contain. A teacher's later mark remains authoritative and converts the
+ * row to a teacher/correction source.
+ */
+export async function premarkAttendanceFromGate(
+  id: string,
+  markerUserId: string,
+): Promise<AttendanceSessionDetail> {
+  const client = await db()
+  const [register] = await client
+    .select()
+    .from(attendanceSessions)
+    .where(eq(attendanceSessions.id, id))
+    .limit(1)
+  if (!register) {
+    throw smsNotFound('Attendance register not found.')
+  }
+  if (register.status !== 'open') {
+    throw smsConflict('Only open registers accept gate pre-marks.')
+  }
+  const allowed = await enrolledStudentIds(client, register)
+  if (allowed.size === 0) {
+    return getAttendanceSessionOrThrow(id)
+  }
+  const arrived = await client
+    .select({ studentId: studentGateLogs.studentId })
+    .from(studentGateLogs)
+    .where(
+      and(
+        eq(studentGateLogs.direction, 'in'),
+        sql`date(${studentGateLogs.occurredAt}) = ${register.date}`,
+        inArray(studentGateLogs.studentId, [...allowed]),
+      ),
+    )
+  if (arrived.length === 0) {
+    return getAttendanceSessionOrThrow(id)
+  }
+  const existing = await client
+    .select({ studentId: attendanceRecords.studentId })
+    .from(attendanceRecords)
+    .where(eq(attendanceRecords.attendanceSessionId, id))
+  const alreadyMarked = new Set(existing.map((row) => row.studentId))
+  const now = new Date().toISOString()
+  const marker = await resolveTeacherId(client, markerUserId)
+  const toInsert = [...new Set(arrived.map((row) => row.studentId))]
+    .filter((studentId) => !alreadyMarked.has(studentId))
+    .map((studentId) => ({
+      attendanceSessionId: id,
+      studentId,
+      status: 'present' as AttendanceStatus,
+      source: 'gate_premark' as AttendanceSource,
+      preMarkedAt: now,
+    }))
+  if (toInsert.length > 0) {
+    for (const chunk of chunkRows(toInsert, 5)) {
+      await client.insert(attendanceRecords).values(chunk)
+    }
+    await client
+      .update(attendanceSessions)
+      .set({ markedById: marker ?? register.markedById, updatedAt: now })
+      .where(eq(attendanceSessions.id, id))
+  }
   return getAttendanceSessionOrThrow(id)
 }
 

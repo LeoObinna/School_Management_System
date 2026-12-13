@@ -33,6 +33,7 @@ import {
 } from './academics'
 import { resultStatusEnum, examModerationStatusEnum } from './enums'
 import { users } from './core'
+import { approvalRequests } from './approvals'
 
 // ---------------------------------------------------------------------------
 // Assessment types (configurable: CA/test, assignment, midterm, ...)
@@ -97,6 +98,13 @@ export const exams = sqliteTable(
     paperLockedById: text('paper_locked_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    // Shared approval trail (§5.4): HoD then Exam Officer; final approval
+    // releases the paper for locking/sitting.
+    approvalRequestId: text('approval_request_id').references(
+      () => approvalRequests.id,
+      { onDelete: 'set null' },
+    ),
+    paperReleasedAt: text('paper_released_at'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -320,6 +328,11 @@ export const resultPublications = sqliteTable(
       onDelete: 'set null',
     }),
     publishedAt: text('published_at'),
+    // Principal approval (maker != checker) before publication.
+    approvalRequestId: text('approval_request_id').references(
+      () => approvalRequests.id,
+      { onDelete: 'set null' },
+    ),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -371,6 +384,9 @@ export const reportCards = sqliteTable(
     totalScore: integer('total_score'),
     averageScore: integer('average_score'),
     overallGrade: text('overall_grade'),
+    // Derived class position (never edited manually, §5.4).
+    position: integer('position'),
+    positionOutOf: integer('position_out_of'),
     attendanceSummary: text('attendance_summary'),
     teacherRemark: text('teacher_remark'),
     principalRemark: text('principal_remark'),
@@ -380,6 +396,11 @@ export const reportCards = sqliteTable(
       onDelete: 'set null',
     }),
     publishedAt: text('published_at'),
+    // Principal approval before the version can be published.
+    approvalRequestId: text('approval_request_id').references(
+      () => approvalRequests.id,
+      { onDelete: 'set null' },
+    ),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

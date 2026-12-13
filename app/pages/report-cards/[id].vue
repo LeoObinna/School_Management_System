@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { examsApi } from '~/services/exams'
 import { schoolSettingsApi } from '~/services/school-settings'
+import { useAuthStore } from '~/stores/auth'
 import { formatApiError } from '~/utils/errors'
 import type { ReportCardDetail, SchoolPublicSettings } from '~/shared/types'
 
@@ -8,10 +9,15 @@ definePageMeta({ layout: false, permissions: ['report_cards.view'] })
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const card = ref<ReportCardDetail | null>(null)
 const school = ref<SchoolPublicSettings | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
+const working = ref(false)
+
+const canGenerate = computed(() => auth.can('report_cards.generate'))
+const canPublish = computed(() => auth.can('report_cards.publish'))
 
 const cardId = computed(() => String(route.params.id))
 const pdfUrl = computed(() => `/api/v1/report-cards/${cardId.value}/pdf`)
@@ -69,6 +75,30 @@ function printCard() {
   window.print()
 }
 
+async function runAction(action: () => Promise<ReportCardDetail>) {
+  working.value = true
+  error.value = null
+  try {
+    card.value = await action()
+  } catch (e) {
+    error.value = formatApiError(e)
+  } finally {
+    working.value = false
+  }
+}
+
+function submitForApproval() {
+  return runAction(() => examsApi.submitReportCardForApproval(cardId.value))
+}
+
+function approveCard() {
+  return runAction(() => examsApi.approveReportCard(cardId.value))
+}
+
+function publishCard() {
+  return runAction(() => examsApi.publishReportCard(cardId.value))
+}
+
 onMounted(() => {
   void loadCard()
   schoolSettingsApi
@@ -89,6 +119,30 @@ onMounted(() => {
         ← Back
       </VcsButton>
       <div v-if="card && !card.heldForUnpaid" class="flex flex-wrap gap-2">
+        <VcsButton
+          v-if="card.status === 'draft' && canGenerate"
+          size="sm"
+          :disabled="working"
+          @click="submitForApproval"
+        >
+          Submit for approval
+        </VcsButton>
+        <VcsButton
+          v-if="card.status === 'submitted' && canPublish"
+          size="sm"
+          :disabled="working"
+          @click="approveCard"
+        >
+          Approve
+        </VcsButton>
+        <VcsButton
+          v-if="card.status === 'approved' && canPublish"
+          size="sm"
+          :disabled="working"
+          @click="publishCard"
+        >
+          Publish
+        </VcsButton>
         <VcsButton variant="secondary" size="sm" @click="printCard">
           Print
         </VcsButton>
@@ -182,7 +236,7 @@ onMounted(() => {
       </section>
 
       <template v-else>
-        <dl class="mt-6 grid grid-cols-3 gap-3 rounded-lg bg-surface-subtle p-4 text-center">
+        <dl class="mt-6 grid grid-cols-2 gap-3 rounded-lg bg-surface-subtle p-4 text-center sm:grid-cols-4">
           <div>
             <dt class="text-caption text-text-muted">Total score</dt>
             <dd class="mt-1 text-lg font-semibold text-text-primary">
@@ -199,6 +253,12 @@ onMounted(() => {
             <dt class="text-caption text-text-muted">Overall grade</dt>
             <dd class="mt-1 text-lg font-semibold text-text-primary">
               {{ card.overallGrade ?? '—' }}
+            </dd>
+          </div>
+          <div v-if="card.position">
+            <dt class="text-caption text-text-muted">Position</dt>
+            <dd class="mt-1 text-lg font-semibold text-text-primary">
+              {{ card.position }}<template v-if="card.positionOutOf"> / {{ card.positionOutOf }}</template>
             </dd>
           </div>
         </dl>

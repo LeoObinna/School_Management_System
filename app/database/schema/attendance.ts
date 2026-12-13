@@ -23,6 +23,7 @@ import { academicSessions, terms } from './academics'
 import {
   attendanceStatusEnum,
   attendanceSessionStatusEnum,
+  attendanceSourceEnum,
 } from './enums'
 
 // ---------------------------------------------------------------------------
@@ -95,6 +96,14 @@ export const attendanceRecords = sqliteTable(
       .references(() => students.id, { onDelete: 'cascade' }),
     status: attendanceStatusEnum('status').notNull(),
     remark: text('remark'),
+    // Gate-aware attendance (§5.4): a gate arrival can pre-mark a
+    // student, but the teacher's register remains authoritative.
+    source: attendanceSourceEnum('source').default('teacher').notNull(),
+    preMarkedAt: text('pre_marked_at'),
+    revisedAt: text('revised_at'),
+    revisedById: text('revised_by_id').references(() => teachers.id, {
+      onDelete: 'set null',
+    }),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),

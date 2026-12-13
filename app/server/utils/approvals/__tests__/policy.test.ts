@@ -130,6 +130,30 @@ describe('evaluateApprovalDecision', () => {
     )
     expect(outcome).toMatchObject({ ok: false, code: 'no_steps' })
   })
+
+  it('lets an admin act as universal approver but never on their own request', () => {
+    const adminApproves = evaluateApprovalDecision(request, steps, {
+      actorUserId: 'admin-1',
+      actorRoleSlugs: ['admin'],
+      decision: 'approve',
+    })
+    expect(adminApproves).toMatchObject({
+      ok: true,
+      stepStatus: 'approved',
+      requestStatus: 'pending',
+    })
+
+    const adminSelf = evaluateApprovalDecision(
+      { ...request, requestedBy: 'admin-1' },
+      steps,
+      {
+        actorUserId: 'admin-1',
+        actorRoleSlugs: ['admin'],
+        decision: 'approve',
+      },
+    )
+    expect(adminSelf).toMatchObject({ ok: false, code: 'self_approval' })
+  })
 })
 
 describe('payloadMatches', () => {

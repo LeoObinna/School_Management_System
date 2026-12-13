@@ -24,6 +24,7 @@ import type {
 } from '../../shared/types'
 import { smsNotFound } from '../utils/http-errors'
 import type { SmsDb } from '../utils/pagination'
+import { computeStudentPosition } from './exams'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -59,6 +60,7 @@ export async function getStudentTranscript(
       sessionName: academicSessions.name,
       termId: exams.termId,
       termName: terms.name,
+      classId: exams.classId,
       className: classes.name,
       subjectId: subjects.id,
       subjectName: subjects.name,
@@ -83,8 +85,10 @@ export async function getStudentTranscript(
     )
 
   const groups = new Map<string, TranscriptTermRow>()
+  const classIdByKey = new Map<string, string>()
   for (const row of rows) {
     const key = `${row.sessionId}:${row.termId ?? 'none'}:${row.className}`
+    classIdByKey.set(key, row.classId)
     let group = groups.get(key)
     if (!group) {
       group = {
@@ -125,6 +129,26 @@ export async function getStudentTranscript(
           ) / 100
         : null
     return { ...group, average }
+  })
+
+  // Class position per term, derived with the gradebook policy (the same
+  // competition ranking used by results and report cards).
+  const termKeys = [...groups.keys()]
+  const positions = await Promise.all(
+    termKeys.map(async (key) => {
+      const group = groups.get(key)!
+      return computeStudentPosition(
+        client,
+        studentId,
+        group.sessionId,
+        group.termId,
+        classIdByKey.get(key)!,
+        null,
+      )
+    }),
+  )
+  termRows.forEach((row, index) => {
+    row.position = positions[index]?.position ?? null
   })
 
   const averages = termRows

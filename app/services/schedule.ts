@@ -75,6 +75,11 @@ export const scheduleApi = {
     api.post<AttendanceSessionDetail>(
       `/attendance/sessions/${id}/approve`,
     ),
+  premarkFromGate: (id: string) =>
+    api.post<AttendanceSessionDetail>(
+      `/attendance/sessions/${id}/gate-premark`,
+      {},
+    ),
 
   // --- Reports ------------------------------------------------------------
   classReport: (params: AttendanceReportQuery) =>

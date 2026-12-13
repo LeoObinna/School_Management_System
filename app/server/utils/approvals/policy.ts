@@ -84,7 +84,15 @@ export function evaluateApprovalDecision(
       message: 'The requester cannot approve their own request.',
     }
   }
-  if (!input.actorRoleSlugs.includes(current.requiredRoleSlug)) {
+  // The Principal (admin) and technical super admin may act as a
+  // universal approver, including the second step of an exam paper
+  // (the specification explicitly permits Principal there). They still
+  // cannot approve their own request.
+  const universalApprovers = ['super_admin', 'admin']
+  const holdsStepRole =
+    input.actorRoleSlugs.includes(current.requiredRoleSlug) ||
+    input.actorRoleSlugs.some((role) => universalApprovers.includes(role))
+  if (!holdsStepRole) {
     return {
       ok: false,
       code: 'wrong_role',

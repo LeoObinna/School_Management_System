@@ -9,7 +9,10 @@ import { writeAudit } from '~/server/utils/audit'
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'exams.update')
   const { id } = parseInput(idParamSchema, { id: getRouterParam(event, 'id') })
-  const exam = await submitExamForModeration(id)
+  const exam = await submitExamForModeration(id, {
+    userId: auth.user.id,
+    roleSlugs: auth.roles,
+  })
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'exam.moderation.submit',
