@@ -129,6 +129,24 @@ export interface MfaChallengeResponse {
   expiresInSeconds: number
 }
 
+/** POST /api/v1/auth/mfa/enroll — setup payload for the authenticator app. */
+export interface MfaEnrollmentStart {
+  secret: string
+  otpauthUri: string
+  /** Server-rendered SVG so the browser needs no QR library. */
+  qrSvg: string
+}
+
+/** POST /api/v1/auth/mfa/confirm — shown exactly once after enrollment. */
+export interface MfaEnrollmentConfirm {
+  recoveryCodes: string[]
+}
+
+/** POST /api/v1/auth/invitations/accept */
+export interface InvitationAcceptResponse extends MessageResponse {
+  email: string
+}
+
 export interface MessageResponse {
   message: string
 }

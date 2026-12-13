@@ -1,8 +1,19 @@
 /**
- * Auth recovery API access layer (forgot/reset password).
+ * Auth API access layer.
+ *
+ * Covers recovery (forgot/reset), the credential-setup password change,
+ * two-factor enrollment/challenge/disable, and invitation acceptance.
+ * The authoritative enforcement stays on the Nitro server; these calls
+ * only mirror its contract for the UI.
  */
 import { api } from './api'
-import type { MessageResponse } from '~/shared/types'
+import type {
+  AuthSessionResponse,
+  InvitationAcceptResponse,
+  MessageResponse,
+  MfaEnrollmentConfirm,
+  MfaEnrollmentStart,
+} from '~/shared/types'
 
 export interface ForgotPasswordResponse extends MessageResponse {
   /** Dev-only: present when EXPOSE_RESET_TOKENS is enabled. */
@@ -18,4 +29,31 @@ export const authApi = {
     password: string
     passwordConfirmation: string
   }) => api.post<MessageResponse>('/auth/reset-password', body),
+  /**
+   * Forced credential setup. Unlike /me/change-password this endpoint
+   * stays reachable while `mustChangePassword` is set, and it returns a
+   * fresh session because every other session is revoked.
+   */
+  changePassword: (body: {
+    currentPassword: string
+    password: string
+    passwordConfirmation: string
+  }) => api.post<AuthSessionResponse>('/auth/change-password', body),
+  acceptInvitation: (body: {
+    token: string
+    name: string
+    password: string
+    passwordConfirmation: string
+  }) => api.post<InvitationAcceptResponse>('/auth/invitations/accept', body),
+}
+
+export const mfaApi = {
+  enroll: () => api.post<MfaEnrollmentStart>('/auth/mfa/enroll'),
+  confirm: (code: string) =>
+    api.post<MfaEnrollmentConfirm>('/auth/mfa/confirm', { code }),
+  /** Second login step: exchanges the challenge token for a session. */
+  verify: (body: { challengeToken: string; code: string; remember?: boolean }) =>
+    api.post<AuthSessionResponse>('/auth/mfa/verify', body),
+  disable: (password: string) =>
+    api.post<MessageResponse>('/auth/mfa/disable', { password }),
 }

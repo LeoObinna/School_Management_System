@@ -13,11 +13,16 @@
  */
 import { useAuthStore } from '~/stores/auth'
 import { landingPathForRoles } from '~/utils/portal'
+import {
+  CREDENTIAL_SETUP_PATH,
+  needsCredentialSetup,
+} from '~/utils/credential-setup'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const auth = useAuthStore()
   const isAuthRoute = to.path.startsWith('/auth')
   const isPublic = to.meta.public === true || isAuthRoute
+  const isCredentialSetup = to.path === CREDENTIAL_SETUP_PATH
 
   // Forward the HttpOnly session cookie during SSR so protected,
   // role-dependent markup is rendered with the same auth state on both
@@ -29,6 +34,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
     await auth.ensureInitialized()
   }
 
+  // The setup page needs a session: without one there is nothing to secure.
+  if (isCredentialSetup && !auth.isAuthenticated) {
+    return navigateTo({
+      path: '/auth/login',
+      query: { redirect: to.fullPath },
+    })
+  }
+
   if (!isPublic && !auth.isAuthenticated) {
     return navigateTo({
       path: '/auth/login',
@@ -36,7 +49,22 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  if (isAuthRoute && auth.isAuthenticated) {
+  // Forced credential setup: the server rejects every other API call, so
+  // send unfinished accounts straight to the only page that works.
+  if (auth.isAuthenticated && needsCredentialSetup(auth.user) && !isCredentialSetup) {
+    return navigateTo(CREDENTIAL_SETUP_PATH)
+  }
+
+  // Setup completed (or not needed): the setup page has nothing to show.
+  if (
+    isCredentialSetup &&
+    auth.isAuthenticated &&
+    !needsCredentialSetup(auth.user)
+  ) {
+    return navigateTo(landingPathForRoles(auth.roles))
+  }
+
+  if (isAuthRoute && auth.isAuthenticated && !isCredentialSetup) {
     return navigateTo(landingPathForRoles(auth.roles))
   }
 

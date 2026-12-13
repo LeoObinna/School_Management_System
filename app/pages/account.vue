@@ -169,5 +169,7 @@ async function changePassword() {
         </VcsButton>
       </form>
     </VcsCard>
+
+    <MfaSetupCard :required="auth.user?.mfaRequired === true" />
   </div>
 </template>

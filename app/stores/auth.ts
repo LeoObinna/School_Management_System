@@ -7,9 +7,11 @@
  */
 import { defineStore } from 'pinia'
 import { api } from '~/services/api'
+import { mfaApi } from '~/services/auth'
 import type {
   AuthSessionResponse,
   AuthUser,
+  LoginResponse,
   RoleSlug,
   MessageResponse,
 } from '~/shared/types'
@@ -96,13 +98,37 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
-    async login(email: string, password: string, remember = false) {
-      const session = await api.post<AuthSessionResponse>('/auth/login', {
+    /**
+     * Signs in. Returns either a hydrated session or an MFA challenge
+     * (`mfaRequired: true`) that the caller must complete through
+     * {@link verifyMfa}. The store is only hydrated once a session exists.
+     */
+    async login(
+      email: string,
+      password: string,
+      remember = false,
+    ): Promise<LoginResponse> {
+      const result = await api.post<LoginResponse>('/auth/login', {
         email,
         password,
         remember,
       })
+      if ('mfaRequired' in result) {
+        return result
+      }
+      this.hydrate(result)
+      return result
+    },
+
+    /** Completes the second login step and hydrates the session. */
+    async verifyMfa(
+      challengeToken: string,
+      code: string,
+      remember = false,
+    ): Promise<AuthSessionResponse> {
+      const session = await mfaApi.verify({ challengeToken, code, remember })
       this.hydrate(session)
+      return session
     },
 
     async logout(): Promise<void> {

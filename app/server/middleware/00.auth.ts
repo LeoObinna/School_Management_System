@@ -31,6 +31,35 @@ const CREDENTIAL_SETUP_PATHS = new Set([
   '/api/v1/auth/mfa/confirm',
 ])
 
+/**
+ * Entry points that authenticate with their own credential (password,
+ * challenge token, reset token or invitation token) and therefore never
+ * rely on ambient session authority. They are CSRF-exempt even when a
+ * stale-but-valid session cookie is attached: otherwise a user holding
+ * an old session cookie and no CSRF cookie could never sign in again.
+ */
+const CSRF_EXEMPT_PATHS = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/forgot-password',
+  '/api/v1/auth/reset-password',
+  '/api/v1/auth/mfa/verify',
+  '/api/v1/auth/invitations/accept',
+])
+
+/**
+ * Paths the credential-setup guard lets through. The setup endpoints are
+ * obviously included; entry endpoints are included because they
+ * authenticate with their own credential and grant no new authority.
+ * Without this, a flagged user whose stale session cookie is still
+ * attached could neither sign in nor clear the session — the login POST
+ * was rejected with 403 before it could issue anything.
+ */
+const SETUP_ALLOWED_PATHS = new Set([
+  ...CREDENTIAL_SETUP_PATHS,
+  ...CSRF_EXEMPT_PATHS,
+])
+
 export default defineEventHandler(async (event) => {
   const auth = await loadAuthContext(event)
   if (!auth) {
@@ -41,7 +70,7 @@ export default defineEventHandler(async (event) => {
   const pathname = getRequestURL(event).pathname
 
   if (pathname.startsWith('/api/')) {
-    if (auth.user.mustChangePassword && !CREDENTIAL_SETUP_PATHS.has(pathname)) {
+    if (auth.user.mustChangePassword && !SETUP_ALLOWED_PATHS.has(pathname)) {
       throw createError({
         statusCode: 403,
         statusMessage: 'Password change required',
@@ -52,7 +81,7 @@ export default defineEventHandler(async (event) => {
     if (
       auth.user.mfaRequired &&
       !auth.user.mfaEnabled &&
-      !CREDENTIAL_SETUP_PATHS.has(pathname)
+      !SETUP_ALLOWED_PATHS.has(pathname)
     ) {
       throw createError({
         statusCode: 403,
@@ -66,7 +95,7 @@ export default defineEventHandler(async (event) => {
   const isApiMutation =
     pathname.startsWith('/api/') && !SAFE_METHODS.has(method)
 
-  if (!isApiMutation) {
+  if (!isApiMutation || CSRF_EXEMPT_PATHS.has(pathname)) {
     return
   }
 

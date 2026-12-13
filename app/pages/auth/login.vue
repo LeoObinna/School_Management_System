@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import {
   landingPathForRoles,
   PORTAL_HOMES,
   type PortalRole,
 } from '~/utils/portal'
+import { needsCredentialSetup } from '~/utils/credential-setup'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -48,6 +49,24 @@ const remember = ref(false)
 const pending = ref(false)
 const error = ref('')
 
+// --- second factor ---------------------------------------------------------
+// The password step returns a short-lived challenge token instead of a
+// session; nothing is authenticated until /auth/mfa/verify succeeds.
+const step = ref<'credentials' | 'mfa'>('credentials')
+const challengeToken = ref('')
+const code = ref('')
+const usingRecovery = ref(false)
+const challengePending = ref(false)
+
+const codeLabel = computed(() =>
+  usingRecovery.value ? 'Recovery code' : 'Authentication code',
+)
+const codeDescription = computed(() =>
+  usingRecovery.value
+    ? 'Enter one of the single-use recovery codes you saved during setup.'
+    : 'Enter the 6-digit code from your authenticator app.',
+)
+
 /**
  * Only follow internal, non-auth paths. This keeps the login redirect
  * useful for deep links (for example the fees page) without allowing an
@@ -72,21 +91,68 @@ function destination(): string {
   return landingPathForRoles(auth.roles)
 }
 
+/**
+ * After a session exists, send unfinished accounts to the credential
+ * setup page: the server rejects every other API call until the
+ * password is replaced and the required second factor enrolled.
+ */
+async function finishSignIn() {
+  if (needsCredentialSetup(auth.user)) {
+    await router.replace('/auth/secure-account')
+    return
+  }
+  const redirect = safeRedirect(route.query.redirect) ?? destination()
+  await router.replace(redirect)
+}
+
 async function onSubmit() {
   error.value = ''
   pending.value = true
   try {
-    await auth.login(email.value, password.value, remember.value)
-    // Explicit ?redirect= wins; otherwise the chosen portal (or the
-    // account's own primary portal) decides where to land.
-    const redirect = safeRedirect(route.query.redirect) ?? destination()
-    await router.replace(redirect)
+    const result = await auth.login(email.value, password.value, remember.value)
+    if ('mfaRequired' in result) {
+      challengeToken.value = result.challengeToken
+      password.value = ''
+      code.value = ''
+      usingRecovery.value = false
+      step.value = 'mfa'
+      return
+    }
+    await finishSignIn()
   } catch (err) {
     const data = (err as { data?: { message?: string } })?.data
     error.value = data?.message ?? 'Unable to sign in. Please try again.'
   } finally {
     pending.value = false
   }
+}
+
+async function onVerify() {
+  error.value = ''
+  challengePending.value = true
+  try {
+    await auth.verifyMfa(
+      challengeToken.value,
+      code.value.trim(),
+      remember.value,
+    )
+    await finishSignIn()
+  } catch (err) {
+    const data = (err as { data?: { message?: string } })?.data
+    error.value =
+      data?.message ?? 'That code could not be verified. Please try again.'
+    code.value = ''
+  } finally {
+    challengePending.value = false
+  }
+}
+
+/** Abandons the pending challenge and returns to the password step. */
+function backToCredentials() {
+  step.value = 'credentials'
+  challengeToken.value = ''
+  code.value = ''
+  error.value = ''
 }
 </script>
 
@@ -96,10 +162,62 @@ async function onSubmit() {
       <h1 class="font-display text-h4 text-brand-primary">
         Victorious Children School
       </h1>
-      <p class="mt-1 text-body-sm text-text-muted">Sign in to your account</p>
+      <p class="mt-1 text-body-sm text-text-muted">
+        {{ step === 'mfa' ? 'Two-step verification' : 'Sign in to your account' }}
+      </p>
     </header>
 
-    <form v-if="!auth.isAuthenticated" class="space-y-5" @submit.prevent="onSubmit">
+    <form
+      v-if="step === 'mfa'"
+      class="space-y-5"
+      @submit.prevent="onVerify"
+    >
+      <p class="text-body-sm text-text-secondary">
+        Your account is protected by two-factor authentication. Confirm the
+        code to finish signing in as
+        <span class="font-medium text-text-primary">{{ email }}</span>.
+      </p>
+
+      <VcsInput
+        v-model="code"
+        :label="codeLabel"
+        :description="codeDescription"
+        :inputmode="usingRecovery ? 'text' : 'numeric'"
+        :maxlength="usingRecovery ? 20 : 6"
+        required
+        autocomplete="one-time-code"
+        :placeholder="usingRecovery ? 'XXXX-XXXX' : '123456'"
+      />
+
+      <p v-if="error" class="text-body-sm text-danger">{{ error }}</p>
+
+      <VcsButton type="submit" block :loading="challengePending">
+        {{ challengePending ? 'Verifying…' : 'Verify and sign in' }}
+      </VcsButton>
+
+      <div class="flex items-center justify-between text-body-sm">
+        <button
+          type="button"
+          class="text-brand-primary hover:underline"
+          @click="usingRecovery = !usingRecovery"
+        >
+          {{ usingRecovery ? 'Use authenticator code' : 'Use a recovery code' }}
+        </button>
+        <button
+          type="button"
+          class="text-text-muted hover:text-text-primary hover:underline"
+          @click="backToCredentials"
+        >
+          Use a different account
+        </button>
+      </div>
+    </form>
+
+    <form
+      v-else-if="!auth.isAuthenticated"
+      class="space-y-5"
+      @submit.prevent="onSubmit"
+    >
       <fieldset>
         <legend class="text-body-sm font-medium text-text-secondary">
           Sign in as

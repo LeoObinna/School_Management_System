@@ -159,10 +159,13 @@ export async function loadUserGrants(userId: string): Promise<UserGrants | null>
       email: row.email,
       phone: row.phone,
       avatarUrl: row.avatar_url,
-      isActive: row.is_active,
-      mustChangePassword: row.must_change_password,
-      mfaEnabled: row.mfa_enabled,
-      mfaRequired: row.mfa_required,
+      // Raw SQL bypasses Drizzle's boolean mapping: SQLite returns 0/1.
+      // Normalize here so the API (and strict `=== true` client checks)
+      // always see real booleans.
+      isActive: Boolean(row.is_active),
+      mustChangePassword: Boolean(row.must_change_password),
+      mfaEnabled: Boolean(row.mfa_enabled),
+      mfaRequired: Boolean(row.mfa_required),
     },
     roles: splitSlugs(row.roles),
     permissions: splitSlugs(row.permissions),
