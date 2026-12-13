@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { announcementsApi } from '~/services/communication'
+import { academicsApi } from '~/services/academics'
 import { formatApiError } from '~/utils/errors'
 import type {
   AnnouncementListItem,
   AnnouncementStatus,
   Audience,
+  SchoolClass,
 } from '~/shared/types'
 
 definePageMeta({ layout: 'staff', permissions: ['announcements.view'] })
@@ -83,6 +85,7 @@ watch(
 
 onMounted(() => {
   void loadAll()
+  void loadClasses()
 })
 
 // ---------------------------------------------------------------------------
@@ -108,7 +111,21 @@ const form = reactive({
   status: 'draft' as AnnouncementStatus,
   // datetime-local value (browser local zone); sent as UTC ISO.
   scheduledFor: '',
+  // Phase 4 typed targeting: one class, or website-only (public).
+  targetClassId: '',
+  publicOnly: false,
 })
+
+const classes = ref<SchoolClass[]>([])
+
+async function loadClasses() {
+  try {
+    const result = await academicsApi.listClasses({ perPage: 100 })
+    classes.value = result.data
+  } catch {
+    classes.value = []
+  }
+}
 
 /** Converts a UTC ISO instant to a datetime-local value in local time. */
 function toLocalInput(iso: string): string {
@@ -125,6 +142,8 @@ function resetForm() {
     audience: 'all',
     status: 'draft',
     scheduledFor: '',
+    targetClassId: '',
+    publicOnly: false,
   })
 }
 
@@ -137,12 +156,16 @@ function openCreate() {
 
 function openEdit(row: AnnouncementListItem) {
   editingId.value = row.id
+  const targets = row.targets ?? []
   Object.assign(form, {
     title: row.title,
     body: row.body ?? '',
     audience: row.audience,
     status: row.status,
     scheduledFor: row.scheduledFor ? toLocalInput(row.scheduledFor) : '',
+    targetClassId:
+      targets.find((t) => t.targetType === 'class')?.targetId ?? '',
+    publicOnly: targets.some((t) => t.targetType === 'public'),
   })
   formError.value = null
   formModalOpen.value = true
@@ -151,11 +174,22 @@ function openEdit(row: AnnouncementListItem) {
 async function submitForm() {
   formSaving.value = true
   formError.value = null
+  const targets = form.publicOnly
+    ? [{ targetType: 'public' as const }]
+    : form.targetClassId
+      ? [
+          {
+            targetType: 'class' as const,
+            targetId: form.targetClassId,
+          },
+        ]
+      : []
   const body = {
     title: form.title.trim(),
     body: form.body.trim() || null,
     audience: form.audience,
     status: form.status,
+    targets,
     ...(form.status === 'scheduled' && form.scheduledFor
       ? { scheduledFor: new Date(form.scheduledFor).toISOString() }
       : {}),
@@ -424,6 +458,20 @@ async function deleteAnnouncement(row: AnnouncementListItem) {
               Object.entries(STATUS_LABELS).map(([value, label]) => ({ label, value }))
             "
           />
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <VcsSelect
+            v-model="form.targetClassId"
+            label="Limit to one class (optional)"
+            :options="[
+              { label: 'No class limit', value: '' },
+              ...classes.map((c) => ({ label: c.name, value: c.id })),
+            ]"
+          />
+          <label class="mt-6 inline-flex items-center gap-2 text-body-sm text-text-secondary">
+            <input v-model="form.publicOnly" type="checkbox">
+            Website only (no portal notifications)
+          </label>
         </div>
         <div v-if="form.status === 'scheduled'" class="space-y-1.5">
           <VcsInput

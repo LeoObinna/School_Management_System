@@ -81,6 +81,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/manage/admissions', label: 'Applications', permission: 'admissions.view' },
       { to: '/manage/contact-messages', label: 'Contact messages', permission: 'contact_messages.view' },
+      { to: '/manage/helpdesk', label: 'Helpdesk', permission: 'helpdesk.manage' },
     ],
   },
   {

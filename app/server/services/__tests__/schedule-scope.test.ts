@@ -13,6 +13,7 @@ function profile(
     studentId: null,
     staffProfileId: null,
     children: [],
+    guardianLinks: [],
     ...overrides,
   }
 }

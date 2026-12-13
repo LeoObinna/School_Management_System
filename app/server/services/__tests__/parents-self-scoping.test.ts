@@ -24,6 +24,7 @@ function actor(overrides: Partial<ActorProfile> = {}): ActorProfile {
     studentId: null,
     staffProfileId: null,
     children: [],
+    guardianLinks: [],
     ...overrides,
   }
 }

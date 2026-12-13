@@ -14,13 +14,16 @@ import {
   index,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
 import { users } from './core'
 import { notifications } from './communication'
 import {
+  audienceEnum,
   deliveryChannelEnum,
   deliveryStatusEnum,
   deliveryProviderEnum,
   subscriptionStatusEnum,
+  notificationRequestStatusEnum,
 } from './enums'
 
 // ---------------------------------------------------------------------------
@@ -44,6 +47,10 @@ export const notificationDeliveries = sqliteTable(
     status: deliveryStatusEnum('status').default('pending').notNull(),
     sentAt: text('sent_at'),
     errorMessage: text('error_message'),
+    // Phase 4: one row per (request, channel, recipient). The partial
+    // unique index makes at-least-once channel dispatch idempotent while
+    // legacy rows (null key) keep their history.
+    idempotencyKey: text('idempotency_key'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -55,6 +62,83 @@ export const notificationDeliveries = sqliteTable(
     recipientCreatedIdx: index(
       'notification_deliveries_recipient_created_idx',
     ).on(t.recipientAddress, t.createdAt),
+    idempotencyIdx: uniqueIndex(
+      'notification_deliveries_idempotency_uidx',
+    )
+      .on(t.idempotencyKey)
+      .where(sql`idempotency_key IS NOT NULL`),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Notification requests (Phase 4 — event → channels, idempotent, §5.8)
+// ---------------------------------------------------------------------------
+export const notificationRequests = sqliteTable(
+  'notification_requests',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    /** Source event, e.g. `announcement.published`. */
+    event: text('event').notNull(),
+    /** Template used for the rendered copy. */
+    template: text('template').notNull(),
+    audience: audienceEnum('audience'),
+    /** JSON array of requested channels: in_app/email/sms/push. */
+    channels: text('channels').notNull(),
+    /** Event + source record; redelivery cannot create a second request. */
+    idempotencyKey: text('idempotency_key').notNull(),
+    sourceId: text('source_id'),
+    status: notificationRequestStatusEnum('status')
+      .default('pending')
+      .notNull(),
+    recipientCount: integer('recipient_count').default(0).notNull(),
+    errorMessage: text('error_message'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    processedAt: text('processed_at'),
+  },
+  (t) => ({
+    idempotencyIdx: uniqueIndex(
+      'notification_requests_idempotency_uidx',
+    ).on(t.idempotencyKey),
+    statusIdx: index('notification_requests_status_idx').on(
+      t.status,
+      t.createdAt,
+    ),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Push subscriptions (Phase 4 — device endpoints, §5.8)
+// ---------------------------------------------------------------------------
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Browser push endpoint. Never written to audit/log output. */
+    endpoint: text('endpoint').notNull(),
+    /** P-256 public key (base64url) from the subscription. */
+    p256dh: text('p256dh').notNull(),
+    /** 16-byte auth secret (base64url) from the subscription. */
+    auth: text('auth').notNull(),
+    userAgent: text('user_agent'),
+    expiresAt: text('expires_at'),
+    revokedAt: text('revoked_at'),
+    lastUsedAt: text('last_used_at'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    userIdx: index('push_subscriptions_user_idx').on(t.userId, t.revokedAt),
+    endpointIdx: uniqueIndex('push_subscriptions_endpoint_uidx').on(t.endpoint),
   }),
 )
 

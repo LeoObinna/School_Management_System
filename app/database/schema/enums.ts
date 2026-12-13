@@ -296,8 +296,8 @@ export const audienceEnum = sqliteEnum([
 // Message / notification state
 export const notificationStatusEnum = sqliteEnum(['unread', 'read'] as const)
 
-// External delivery (Phase 17)
-export const deliveryChannelEnum = sqliteEnum(['email', 'sms'] as const)
+// External delivery (Phase 17; Phase 4 adds push)
+export const deliveryChannelEnum = sqliteEnum(['email', 'sms', 'push'] as const)
 
 export const deliveryStatusEnum = sqliteEnum([
   'pending',
@@ -306,7 +306,11 @@ export const deliveryStatusEnum = sqliteEnum([
   'failed',
 ] as const)
 
-export const deliveryProviderEnum = sqliteEnum(['resend', 'termii'] as const)
+export const deliveryProviderEnum = sqliteEnum([
+  'resend',
+  'termii',
+  'push',
+] as const)
 
 export const subscriptionStatusEnum = sqliteEnum([
   'subscribed',
@@ -488,4 +492,54 @@ export const calendarDayKindEnum = sqliteEnum([
   'exam',
   'event',
   'closure',
+] as const)
+
+// ---------------------------------------------------------------------------
+// Communication targeting, delivery requests and helpdesk (Phase 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Typed announcement targets (§5.8). `audience` remains the coarse
+ * role-based fallback; explicit targets narrow a publication to a
+ * specific class, section, department or account.
+ */
+export const announcementTargetTypeEnum = sqliteEnum([
+  'public',
+  'all_parents',
+  'class',
+  'section',
+  'department',
+  'staff',
+  'user',
+] as const)
+
+/** Lifecycle of one idempotent notification request (§5.8). */
+export const notificationRequestStatusEnum = sqliteEnum([
+  'pending',
+  'completed',
+  'partial',
+  'failed',
+] as const)
+
+/** Complaint/support ticket kind (§5.8). */
+export const helpdeskTicketKindEnum = sqliteEnum([
+  'complaint',
+  'support',
+  'request',
+  'enquiry',
+] as const)
+
+export const helpdeskPriorityEnum = sqliteEnum([
+  'low',
+  'normal',
+  'high',
+  'urgent',
+] as const)
+
+export const helpdeskStatusEnum = sqliteEnum([
+  'open',
+  'in_progress',
+  'awaiting_requester',
+  'resolved',
+  'closed',
 ] as const)

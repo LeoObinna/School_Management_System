@@ -20,6 +20,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   announcements,
+  announcementTargets,
   classes,
   notificationDeliveries,
   notifications,
@@ -27,6 +28,7 @@ import {
   terms,
 } from '../../database/schema'
 import type { Audience } from '../../shared/types'
+import type { AnnouncementTarget } from '../../shared/types'
 import { formatMoney } from '../../shared/utils/money'
 import { smsNotFound } from '../utils/http-errors'
 import type { SmsDb } from '../utils/pagination'
@@ -39,6 +41,11 @@ import {
   type SchoolBranding,
 } from '../utils/email/templates'
 import { sendSms } from '../utils/sms/termii-client'
+import {
+  sendPush,
+  type PushProviderConfig,
+} from '../utils/push/web-push'
+import { pushSubscriptions } from '../../database/schema'
 import {
   attendanceAlertSms,
   feeReminderSms,
@@ -115,6 +122,20 @@ export const smsSendMessageSchema = z.object({
 
 export type SmsSendMessage = z.infer<typeof smsSendMessageSchema>
 
+/** Phase 4: one Web Push message to a registered subscription. */
+export const pushSendMessageSchema = z.object({
+  kind: z.literal('push.send'),
+  subscriptionId: z.string().uuid(),
+  title: z.string().min(1).max(255),
+  body: z.string().max(2000),
+  link: z.string().max(500).optional(),
+  notificationId: z.string().uuid().optional(),
+  /** Request-scoped key so redelivery cannot duplicate the delivery row. */
+  idempotencyKey: z.string().min(1).max(300).optional(),
+})
+
+export type PushSendMessage = z.infer<typeof pushSendMessageSchema>
+
 const queueMessageSchema = z.union([
   announcementPublishedMessageSchema,
   emailSendMessageSchema,
@@ -122,6 +143,7 @@ const queueMessageSchema = z.union([
   paymentVerifiedMessageSchema,
   attendanceSubmittedMessageSchema,
   smsSendMessageSchema,
+  pushSendMessageSchema,
 ])
 
 export type NotificationQueueMessage =
@@ -131,6 +153,7 @@ export type NotificationQueueMessage =
   | PaymentVerifiedMessage
   | AttendanceSubmittedMessage
   | SmsSendMessage
+  | PushSendMessage
 
 /**
  * Parses a raw queue body (a deserialised object, or a JSON string)
@@ -165,6 +188,8 @@ function safeJsonParse(raw: string): unknown {
 export interface ProviderConfig {
   resend?: { apiKey: string; fromEmail: string }
   termii?: { apiKey: string; senderId: string }
+  /** Phase 4 Web Push (VAPID). Absent = push deliveries fail gracefully. */
+  push?: PushProviderConfig
   branding?: SchoolBranding
 }
 
@@ -212,13 +237,80 @@ export function audienceSqlFragment(
 export async function countAnnouncementRecipients(
   client: SmsDb,
   audience: Audience,
+  targets: readonly AnnouncementTarget[] = [],
 ): Promise<number> {
   const row = await client.get<{ n: number | string | null }>(sql`
     SELECT cast(count(*) as integer) AS n
     FROM users u
-    WHERE 1=1 ${audienceSqlFragment(audience)}
+    WHERE 1=1 ${recipientFilterSql(audience, targets)}
   `)
   return Number(row?.n ?? 0)
+}
+
+/**
+ * Recipient filter for one publication (spec §5.8). Explicit targets
+ * replace the coarse role audience: a class-targeted notice must not
+ * also reach every parent. With no targets the role audience applies.
+ */
+export function recipientFilterSql(
+  audience: Audience,
+  targets: readonly AnnouncementTarget[],
+): ReturnType<typeof sql> {
+  if (targets.length === 0) return audienceSqlFragment(audience)
+
+  const selects: ReturnType<typeof sql>[] = []
+  for (const target of targets) {
+    switch (target.targetType) {
+      case 'public':
+        // Website-only publication: no authenticated recipients.
+        continue
+      case 'all_parents':
+        selects.push(sql`SELECT ur.user_id FROM user_roles ur
+          JOIN roles r ON ur.role_id = r.id WHERE r.slug = 'parent'`)
+        break
+      case 'class':
+        selects.push(sql`SELECT s.user_id FROM students s
+          JOIN student_enrollments e ON e.student_id = s.id
+          WHERE e.class_id = ${target.targetId}
+            AND e.status = 'active' AND s.user_id IS NOT NULL`)
+        selects.push(sql`SELECT p.user_id FROM student_parents sp
+          JOIN parents p ON sp.parent_id = p.id
+          JOIN student_enrollments e ON e.student_id = sp.student_id
+          WHERE e.class_id = ${target.targetId}
+            AND e.status = 'active' AND p.user_id IS NOT NULL`)
+        break
+      case 'section':
+        selects.push(sql`SELECT s.user_id FROM students s
+          WHERE s.current_section_id = ${target.targetId}
+            AND s.user_id IS NOT NULL`)
+        selects.push(sql`SELECT p.user_id FROM student_parents sp
+          JOIN parents p ON sp.parent_id = p.id
+          JOIN students s ON sp.student_id = s.id
+          WHERE s.current_section_id = ${target.targetId}
+            AND p.user_id IS NOT NULL`)
+        break
+      case 'department':
+        selects.push(sql`SELECT sp.user_id FROM staff_profiles sp
+          WHERE sp.department_id = ${target.targetId}
+            AND sp.user_id IS NOT NULL AND sp.is_active = true`)
+        break
+      case 'staff':
+        selects.push(sql`SELECT ur.user_id FROM user_roles ur
+          JOIN roles r ON ur.role_id = r.id
+          WHERE r.slug IN ('super_admin', 'admin', 'teacher')`)
+        break
+      case 'user':
+        selects.push(sql`SELECT ${target.targetId} AS user_id`)
+        break
+    }
+  }
+
+  if (selects.length === 0) {
+    return sql`AND 1 = 0`
+  }
+  return sql`AND u.is_active = true AND u.deleted_at IS NULL AND u.id IN (
+    ${sql.join(selects, sql` UNION `)}
+  )`
 }
 
 /**
@@ -257,6 +349,15 @@ export async function dispatchAnnouncement(
   // `/announcements` is reserved for the public website.
   const link = '/manage/announcements'
   const audience = row.audience as Audience
+  const targetRows = await client
+    .select({
+      targetType: announcementTargets.targetType,
+      targetId: announcementTargets.targetId,
+    })
+    .from(announcementTargets)
+    .where(eq(announcementTargets.announcementId, announcementId))
+    .limit(100)
+  const targets = targetRows as AnnouncementTarget[]
   const now = new Date().toISOString()
   // The id and created_at must be supplied in SQL: this raw INSERT
   // bypasses Drizzle's client-side $defaultFn. The expression produces
@@ -277,7 +378,7 @@ export async function dispatchAnnouncement(
         || lower(hex(randomblob(6))),
       u.id, 'announcement', ${row.title}, ${row.body}, ${link}, 'unread', ${announcementId}, ${now}
     FROM users u
-    WHERE 1=1 ${audienceSqlFragment(audience)}
+    WHERE 1=1 ${recipientFilterSql(audience, targets)}
     ON CONFLICT (user_id, announcement_id)
     WHERE announcement_id IS NOT NULL
     DO NOTHING
@@ -458,6 +559,94 @@ async function trySendSms(
   } catch (error) {
     console.error(`[notification-dispatch] ${logContext}:`, error)
     return false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Web Push (Phase 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Sends one push message to a registered subscription. A revoked or
+ * missing subscription is acknowledged as a no-op (0). Without VAPID
+ * configuration the attempt is recorded as failed — matching how a
+ * missing Resend/Termii key behaves — and never throws.
+ */
+export async function dispatchPushSend(
+  client: SmsDb,
+  message: PushSendMessage,
+  config: ProviderConfig,
+): Promise<number> {
+  const [sub] = await client
+    .select({
+      endpoint: pushSubscriptions.endpoint,
+      p256dh: pushSubscriptions.p256dh,
+      auth: pushSubscriptions.auth,
+      revokedAt: pushSubscriptions.revokedAt,
+    })
+    .from(pushSubscriptions)
+    .where(eq(pushSubscriptions.id, message.subscriptionId))
+    .limit(1)
+
+  if (!sub || sub.revokedAt) {
+    // Subscription removed/revoked between enqueue and delivery.
+    return 0
+  }
+
+  // The endpoint itself is never stored on the delivery row.
+  const recipientAddress = `push:${message.subscriptionId}`
+
+  if (!config.push) {
+    await client.insert(notificationDeliveries).values({
+      notificationId: message.notificationId ?? null,
+      channel: 'push',
+      recipientAddress,
+      provider: 'push',
+      status: 'failed',
+      errorMessage: 'Push provider is not configured.',
+      idempotencyKey: message.idempotencyKey ?? null,
+    })
+    console.error('[notification-dispatch] push.send: VAPID not configured')
+    return 0
+  }
+
+  try {
+    const result = await sendPush(
+      config.push,
+      { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+      {
+        title: message.title,
+        body: message.body,
+        link: message.link ?? null,
+      },
+    )
+    await client.insert(notificationDeliveries).values({
+      notificationId: message.notificationId ?? null,
+      channel: 'push',
+      recipientAddress,
+      provider: 'push',
+      providerMessageId: result.providerMessageId,
+      status: 'sent',
+      sentAt: new Date().toISOString(),
+      idempotencyKey: message.idempotencyKey ?? null,
+    })
+    await client
+      .update(pushSubscriptions)
+      .set({ lastUsedAt: new Date().toISOString() })
+      .where(eq(pushSubscriptions.id, message.subscriptionId))
+    return 1
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'unknown error'
+    await client.insert(notificationDeliveries).values({
+      notificationId: message.notificationId ?? null,
+      channel: 'push',
+      recipientAddress,
+      provider: 'push',
+      status: 'failed',
+      errorMessage: msg,
+      idempotencyKey: message.idempotencyKey ?? null,
+    })
+    throw error // let the queue consumer retry
   }
 }
 
@@ -1175,6 +1364,9 @@ export async function dispatchMessage(
   }
   if (message.kind === 'sms.send') {
     return dispatchSmsSend(client, message, config ?? {})
+  }
+  if (message.kind === 'push.send') {
+    return dispatchPushSend(client, message, config ?? {})
   }
   if (message.kind === 'result.published') {
     return dispatchResultPublished(client, message.publicationId, config ?? {})

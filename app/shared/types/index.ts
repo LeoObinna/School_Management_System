@@ -1843,6 +1843,25 @@ export interface Announcement {
 
 export interface AnnouncementListItem extends Announcement {
   authorName: string | null
+  /** Phase 4 typed targets; empty/absent = audience-only publication. */
+  targets?: AnnouncementTarget[]
+}
+
+export type AnnouncementTargetType =
+  | 'public'
+  | 'all_parents'
+  | 'class'
+  | 'section'
+  | 'department'
+  | 'staff'
+  | 'user'
+
+export interface AnnouncementTarget {
+  id: string
+  announcementId: string
+  targetType: AnnouncementTargetType
+  targetId: string | null
+  createdAt: string
 }
 
 // Contact inbox (Phase 18C) — staff-facing view of public form submissions.
@@ -1876,13 +1895,14 @@ export interface Notification {
 export interface NotificationDelivery {
   id: string
   notificationId: string | null
-  channel: 'email' | 'sms'
+  channel: 'email' | 'sms' | 'push'
   recipientAddress: string
-  provider: 'resend' | 'termii'
+  provider: 'resend' | 'termii' | 'push'
   providerMessageId: string | null
   status: 'pending' | 'sent' | 'failed'
   sentAt: string | null
   errorMessage: string | null
+  idempotencyKey: string | null
   createdAt: string
 }
 
@@ -1908,6 +1928,118 @@ export interface MessageListItem extends Message {
   recipientName: string | null
   recipientEmail: string | null
 }
+
+// ---------------------------------------------------------------------------
+// Notification engine + helpdesk (Phase 4, spec §5.8)
+// ---------------------------------------------------------------------------
+export type NotificationChannel = 'in_app' | 'email' | 'sms' | 'push'
+
+export type NotificationRequestStatus =
+  | 'pending'
+  | 'completed'
+  | 'partial'
+  | 'failed'
+
+export interface NotificationRequest {
+  id: string
+  event: string
+  template: string
+  audience: Audience | null
+  channels: NotificationChannel[]
+  idempotencyKey: string
+  sourceId: string | null
+  status: NotificationRequestStatus
+  recipientCount: number
+  errorMessage: string | null
+  createdAt: string
+  processedAt: string | null
+}
+
+export interface PushSubscription {
+  id: string
+  userId: string
+  userAgent: string | null
+  expiresAt: string | null
+  revokedAt: string | null
+  createdAt: string
+}
+
+export type HelpdeskTicketKind =
+  | 'complaint'
+  | 'support'
+  | 'request'
+  | 'enquiry'
+
+export type HelpdeskPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+export type HelpdeskStatus =
+  | 'open'
+  | 'in_progress'
+  | 'awaiting_requester'
+  | 'resolved'
+  | 'closed'
+
+export interface HelpdeskMessage {
+  id: string
+  ticketId: string
+  authorUserId: string | null
+  authorName: string | null
+  body: string
+  isInternal: boolean
+  createdAt: string
+}
+
+export interface HelpdeskTicket {
+  id: string
+  kind: HelpdeskTicketKind
+  subject: string
+  requesterUserId: string
+  requesterStudentId: string | null
+  departmentId: string | null
+  assigneeUserId: string | null
+  priority: HelpdeskPriority
+  status: HelpdeskStatus
+  resolvedAt: string | null
+  closedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface HelpdeskTicketListItem extends HelpdeskTicket {
+  requesterName: string | null
+  requesterEmail: string | null
+  assigneeName: string | null
+  messageCount: number
+}
+
+export interface HelpdeskTicketDetail extends HelpdeskTicketListItem {
+  messages: HelpdeskMessage[]
+}
+
+/**
+ * One active guardian link and its per-child permissions (spec §7.3).
+ * Resolved server-side from `student_parents`; never accepted from the
+ * client. A guardian may hold different permissions per child.
+ */
+export interface GuardianChildLink {
+  studentId: string
+  relationship: string
+  isPrimary: boolean
+  canViewAcademic: boolean
+  canViewFinance: boolean
+  canViewMedical: boolean
+  canPickup: boolean
+  canReceiveNotifications: boolean
+  activeFrom: string | null
+  activeTo: string | null
+}
+
+export type GuardianCapability =
+  | 'academic'
+  | 'finance'
+  | 'medical'
+  | 'pickup'
+  | 'notifications'
 
 // ---------------------------------------------------------------------------
 // Events & gallery (README §22, Phase 10)

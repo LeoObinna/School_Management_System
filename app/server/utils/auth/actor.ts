@@ -27,6 +27,10 @@ import {
 } from '../../../database/schema'
 import { getAuthContext, type AuthContext } from './context'
 import type { SmsDb } from '../pagination'
+import type { GuardianChildLink } from '../../../shared/types'
+import {
+  guardianChildIds,
+} from '../../../shared/utils/guardian-scope'
 
 /**
  * DB-resolved business ids for the authenticated user. Cached per
@@ -38,8 +42,14 @@ export interface ActorBusinessIds {
   teacherId: string | null
   studentId: string | null
   staffProfileId: string | null
-  /** Student ids linked to the caller (for parent logins). */
+  /** Student ids linked to the caller (for parent logins), active today. */
   children: string[]
+  /**
+   * Per-child guardian links (Phase 4). Includes inactive links so an
+   * admin view can explain them; `children` only contains active ones.
+   * Portal guards resolve permissions from this list, never the client.
+   */
+  guardianLinks: GuardianChildLink[]
 }
 
 /** Full actor context for a scoped service call. */
@@ -85,6 +95,7 @@ export const EMPTY_BUSINESS_IDS: ActorBusinessIds = {
   studentId: null,
   staffProfileId: null,
   children: [],
+  guardianLinks: [],
 }
 
 /**
@@ -139,16 +150,29 @@ export async function resolveActorBusinessIds(
   ])
 
   let children: string[] = []
+  let guardianLinks: GuardianChildLink[] = []
   if (parentRow[0] && !studentRow[0]) {
     const childRows = await db
-      .select({ id: students.id })
+      .select({
+        studentId: students.id,
+        relationship: studentParents.relationship,
+        isPrimary: studentParents.isPrimary,
+        canViewAcademic: studentParents.canViewAcademic,
+        canViewFinance: studentParents.canViewFinance,
+        canViewMedical: studentParents.canViewMedical,
+        canPickup: studentParents.canPickup,
+        canReceiveNotifications: studentParents.canReceiveNotifications,
+        activeFrom: studentParents.activeFrom,
+        activeTo: studentParents.activeTo,
+      })
       .from(studentParents)
       .innerJoin(
         students,
         and(eq(studentParents.studentId, students.id), activeStudent),
       )
       .where(eq(studentParents.parentId, parentRow[0].id))
-    children = childRows.map((r) => r.id)
+    guardianLinks = childRows as GuardianChildLink[]
+    children = guardianChildIds(guardianLinks)
   }
 
   const ids: ActorBusinessIds = {
@@ -157,6 +181,7 @@ export async function resolveActorBusinessIds(
     studentId: studentRow[0]?.id ?? null,
     staffProfileId: staffRow[0]?.id ?? null,
     children,
+    guardianLinks,
   }
   event.context.actorBusinessIds = ids
   return ids

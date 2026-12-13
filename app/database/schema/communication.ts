@@ -28,6 +28,7 @@ import {
   notificationStatusEnum,
   messageDirectionEnum,
   contactMessageStatusEnum,
+  announcementTargetTypeEnum,
 } from './enums'
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,33 @@ export const announcements = sqliteTable(
   },
   (t) => ({
     statusIdx: index('announcements_status_idx').on(t.status, t.publishedAt),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Announcement targets (Phase 4 — typed audience narrowing, §5.8)
+// ---------------------------------------------------------------------------
+export const announcementTargets = sqliteTable(
+  'announcement_targets',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    announcementId: text('announcement_id')
+      .notNull()
+      .references(() => announcements.id, { onDelete: 'cascade' }),
+    targetType: announcementTargetTypeEnum('target_type').notNull(),
+    // class/section/department/user id; null for public/all_parents/staff.
+    // Deliberately no FK: one column references four different tables.
+    targetId: text('target_id'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    announcementIdx: index('announcement_targets_announcement_idx').on(
+      t.announcementId,
+    ),
   }),
 )
 

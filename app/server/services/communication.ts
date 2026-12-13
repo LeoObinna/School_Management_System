@@ -30,6 +30,7 @@ import {
 import { toJsonList, toJsonModel } from '../utils/serialize'
 import {
   announcements,
+  announcementTargets,
   messages,
   notificationDeliveries,
   notifications,
@@ -38,6 +39,7 @@ import {
 import type {
   AnnouncementCreate,
   AnnouncementListQuery,
+  AnnouncementTargetInput,
   AnnouncementUpdate,
   MessageCreate,
   MessageListQuery,
@@ -46,6 +48,7 @@ import type {
 import type {
   Announcement,
   AnnouncementListItem,
+  AnnouncementTarget,
   Audience,
   Message,
   MessageListItem,
@@ -62,6 +65,11 @@ import {
   countAnnouncementRecipients,
   dispatchAnnouncement,
 } from './notification-dispatch'
+import {
+  completeNotificationRequest,
+  recordNotificationRequest,
+} from './notification-requests'
+import { buildNotificationIdempotencyKey } from '../../shared/utils/notification-request'
 import {
   sendNotification,
   type NotificationQueueLike,
@@ -153,6 +161,12 @@ export async function listAnnouncements(
     authorName: r.authorName ?? null,
   }))
 
+  // Phase 4: staff lists show the typed targets; family-facing scope
+  // skips the extra query (targets never widen what they can read).
+  if (!scope.publishedOnly) {
+    await attachTargets(client, data)
+  }
+
   return {
     data,
     meta: {
@@ -186,9 +200,76 @@ export async function getAnnouncement(
   if (!audienceAllows(scope.audiences, row.announcement.audience)) {
     throw smsNotFound('Announcement not found.')
   }
-  return {
+  const item: AnnouncementListItem = {
     ...toJsonModel<Announcement>(row.announcement),
     authorName: row.authorName ?? null,
+  }
+  if (!scope.publishedOnly) {
+    await attachTargets(client, [item])
+  }
+  return item
+}
+
+/**
+ * Loads typed targets for a page of announcements in one query and
+ * groups them onto the list items.
+ */
+async function attachTargets(
+  client: SmsDb,
+  items: AnnouncementListItem[],
+): Promise<void> {
+  if (items.length === 0) return
+  const rows = await client
+    .select()
+    .from(announcementTargets)
+    .where(
+      inArray(
+        announcementTargets.announcementId,
+        items.map((item) => item.id),
+      ),
+    )
+  const byAnnouncement = new Map<string, AnnouncementTarget[]>()
+  for (const row of rows.map((r) =>
+    toJsonModel<AnnouncementTarget>(r),
+  )) {
+    const list = byAnnouncement.get(row.announcementId) ?? []
+    list.push(row)
+    byAnnouncement.set(row.announcementId, list)
+  }
+  for (const item of items) {
+    item.targets = byAnnouncement.get(item.id) ?? []
+  }
+}
+
+/**
+ * Replaces an announcement's explicit targets. An empty list clears
+ * them, returning the announcement to role-audience targeting.
+ */
+async function replaceTargets(
+  client: SmsDb,
+  announcementId: string,
+  targets: readonly AnnouncementTargetInput[],
+): Promise<void> {
+  await client
+    .delete(announcementTargets)
+    .where(eq(announcementTargets.announcementId, announcementId))
+  if (targets.length === 0) return
+
+  const seen = new Set<string>()
+  const rows = targets
+    .filter((target) => {
+      const key = `${target.targetType}:${target.targetId ?? ''}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .map((target) => ({
+      announcementId,
+      targetType: target.targetType,
+      targetId: target.targetId ?? null,
+    }))
+  if (rows.length > 0) {
+    await client.insert(announcementTargets).values(rows)
   }
 }
 
@@ -251,6 +332,9 @@ export async function createAnnouncement(
       publishedAt: status === 'published' ? new Date().toISOString() : null,
     })
     .returning()
+  if (input.targets) {
+    await replaceTargets(client, row!.id, input.targets)
+  }
   return getAnnouncement(row!.id)
 }
 
@@ -283,6 +367,9 @@ export async function updateAnnouncement(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(announcements.id, id))
+  if (input.targets !== undefined) {
+    await replaceTargets(client, id, input.targets ?? [])
+  }
   return getAnnouncement(id)
 }
 
@@ -313,6 +400,30 @@ export async function publishAnnouncement(
   }
 
   const audience = row.audience as Audience
+  const targetRows = await client
+    .select({
+      targetType: announcementTargets.targetType,
+      targetId: announcementTargets.targetId,
+    })
+    .from(announcementTargets)
+    .where(eq(announcementTargets.announcementId, id))
+    .limit(100)
+  const targets = targetRows as AnnouncementTarget[]
+
+  // Phase 4: one idempotent request row per publication. A queue
+  // redelivery or a concurrent cron publish finds the same key.
+  const requestKey = buildNotificationIdempotencyKey(
+    'announcement.published',
+    id,
+  )
+  const request = await recordNotificationRequest(client, {
+    event: 'announcement.published',
+    template: 'announcement',
+    audience,
+    channels: ['in_app'],
+    idempotencyKey: requestKey,
+    sourceId: id,
+  })
 
   // 1. Flip to published (a single UPDATE is inherently atomic on D1).
   //    Notification fan-out is intentionally separate: it runs
@@ -329,7 +440,7 @@ export async function publishAnnouncement(
 
   // 2. Recipient count is reported immediately (`notified` in the API
   //    response); the per-recipient rows are created by the consumer.
-  const notified = await countAnnouncementRecipients(client, audience)
+  const notified = await countAnnouncementRecipients(client, audience, targets)
 
   // 3. Enqueue fan-out. Under Workers the message goes to
   //    NOTIFICATION_QUEUE and the queue() consumer inserts the rows
@@ -342,6 +453,10 @@ export async function publishAnnouncement(
     })
   } else {
     await dispatchAnnouncement(client, id)
+  }
+
+  if (request.id) {
+    await completeNotificationRequest(client, request.id, notified)
   }
 
   const updated = await getAnnouncement(id)
@@ -408,11 +523,33 @@ export async function publishDueAnnouncements(
     }
 
     published += 1
+    const targetRows = await client
+      .select({
+        targetType: announcementTargets.targetType,
+        targetId: announcementTargets.targetId,
+      })
+      .from(announcementTargets)
+      .where(eq(announcementTargets.announcementId, item.id))
+      .limit(100)
+    const targets = targetRows as AnnouncementTarget[]
     const recipients = await countAnnouncementRecipients(
       client,
       item.audience as Audience,
+      targets,
     )
     notified += recipients
+
+    const request = await recordNotificationRequest(client, {
+      event: 'announcement.published',
+      template: 'announcement',
+      audience: item.audience as Audience,
+      channels: ['in_app'],
+      idempotencyKey: buildNotificationIdempotencyKey(
+        'announcement.published',
+        item.id,
+      ),
+      sourceId: item.id,
+    })
 
     if (queue) {
       await sendNotification(queue, {
@@ -421,6 +558,10 @@ export async function publishDueAnnouncements(
       })
     } else {
       await dispatchAnnouncement(client, item.id)
+    }
+
+    if (request.id) {
+      await completeNotificationRequest(client, request.id, recipients)
     }
   }
 
@@ -708,6 +849,42 @@ export async function getMessage(
     senderEmail: row.senderEmail ?? null,
     recipientName: rec?.name ?? null,
     recipientEmail: rec?.email ?? null,
+  }
+}
+
+/**
+ * Admin read of any message thread row (spec §5.8: "authorized Admin
+ * read access is explicit and audited"). The route writes the audit row;
+ * the caller must hold messages.view AND an admin role.
+ */
+export async function getMessageForAdmin(
+  id: string,
+): Promise<MessageListItem> {
+  const client = await db()
+  const [row] = await client
+    .select({
+      message: messages,
+      senderName: users.name,
+      senderEmail: users.email,
+    })
+    .from(messages)
+    .leftJoin(users, eq(messages.senderId, users.id))
+    .where(eq(messages.id, id))
+    .limit(1)
+  if (!row) throw smsNotFound('Message not found.')
+
+  const [recipient] = await client
+    .select({ name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, row.message.recipientId))
+    .limit(1)
+
+  return {
+    ...toJsonModel<Message>(row.message),
+    senderName: row.senderName ?? null,
+    senderEmail: row.senderEmail ?? null,
+    recipientName: recipient?.name ?? null,
+    recipientEmail: recipient?.email ?? null,
   }
 }
 

@@ -66,6 +66,8 @@ import type {
   StudentAttendanceQuery,
   TimetableListQuery,
 } from '../../shared/schemas'
+import type { GuardianCapability } from '../../shared/types'
+import { guardianCanAccessChild } from '../../shared/utils/guardian-scope'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -122,6 +124,43 @@ function assertChildOfStrict(actor: ActorProfile, studentId: string): void {
   if (!actor.children.includes(studentId)) {
     throw smsForbidden('You can only view your own children.')
   }
+}
+
+/**
+ * Phase 4: per-guardian permission gate (spec §7.3). The link must exist
+ * and be active (`children` already reflects that) AND grant the
+ * capability — a second guardian may be allowed billing but not grades.
+ * Admins bypass; every other caller, including a teacher who is also a
+ * parent, is held to their own link.
+ */
+function assertGuardianCapability(
+  actor: ActorProfile,
+  studentId: string,
+  capability: GuardianCapability,
+): void {
+  if (actor.isAdmin) return
+  if (
+    !guardianCanAccessChild(
+      actor.guardianLinks,
+      studentId,
+      capability,
+    )
+  ) {
+    throw smsForbidden(
+      'Your guardian permissions for this child do not include that record.',
+    )
+  }
+}
+
+/** Child ids whose guardian link grants the capability. */
+function permittedChildIds(
+  actor: ActorProfile,
+  capability: GuardianCapability,
+): string[] {
+  if (actor.isAdmin) return actor.children
+  return actor.children.filter((id) =>
+    guardianCanAccessChild(actor.guardianLinks, id, capability),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -218,8 +257,11 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
     authorName: r.authorName ?? null,
   }))
 
-  // --- Outstanding fees summary across all children.
-  const fees: ParentFeesSummary = await computeFeesSummary(client, actor.children)
+  // --- Outstanding fees summary across children with finance permission.
+  const fees: ParentFeesSummary = await computeFeesSummary(
+    client,
+    permittedChildIds(actor, 'finance'),
+  )
 
   return { profile, children, recentAnnouncements, fees }
 }
@@ -319,6 +361,7 @@ export async function getChildResults(
   actor: ActorProfile,
 ) {
   assertChildOf(actor, studentId)
+  assertGuardianCapability(actor, studentId, 'academic')
   return getStudentResults(
     studentId,
     query.sessionId,
@@ -343,6 +386,7 @@ export async function getChildAttendance(
   actor: ActorProfile,
 ) {
   assertChildOf(actor, studentId)
+  assertGuardianCapability(actor, studentId, 'academic')
   return studentAttendance(studentId, query, actor)
 }
 
@@ -362,6 +406,7 @@ export async function getChildAssignments(
   actor: ActorProfile,
 ) {
   assertChildOfStrict(actor, studentId)
+  assertGuardianCapability(actor, studentId, 'academic')
   return listAssignments(query, {
     ...actor,
     // Pin family scoping: a parent holds assignments.view, which would
@@ -389,6 +434,7 @@ export async function getChildTimetable(
   actor: ActorProfile,
 ) {
   assertChildOfStrict(actor, studentId)
+  assertGuardianCapability(actor, studentId, 'academic')
   return listTimetableEntries(query, {
     ...actor,
     isStaff: actor.isAdmin,
@@ -416,7 +462,9 @@ export async function getChildTimetable(
 export async function listMyTeachers(
   actor: ActorProfile,
 ): Promise<{ data: ParentTeacherContact[] }> {
-  if (actor.children.length === 0) {
+  // Only children whose link grants academic visibility expose teachers.
+  const childIds = permittedChildIds(actor, 'academic')
+  if (childIds.length === 0) {
     return { data: [] }
   }
   const client = await db()
@@ -430,7 +478,7 @@ export async function listMyTeachers(
     .from(studentEnrollments)
     .where(
       and(
-        inArray(studentEnrollments.studentId, actor.children),
+        inArray(studentEnrollments.studentId, childIds),
         eq(studentEnrollments.status, 'active'),
       ),
     )
@@ -572,9 +620,17 @@ export async function getParentOverview(
       .limit(1)
     if (!child) continue
 
+    // Phase 4: each slice is gated by this guardian's link for the child.
+    const canAcademic =
+      actor.isAdmin ||
+      guardianCanAccessChild(actor.guardianLinks, childId, 'academic')
+    const canFinance =
+      actor.isAdmin ||
+      guardianCanAccessChild(actor.guardianLinks, childId, 'finance')
+
     // --- Current-term progress (published results only).
     let progress: StudentResultSummary | null = null
-    if (session && term) {
+    if (canAcademic && session && term) {
       try {
         progress = await getStudentResults(childId, session.id, term.id, actor)
       } catch {
@@ -584,23 +640,26 @@ export async function getParentOverview(
     }
 
     // --- Cumulative average across published report cards (×100 ints).
-    const rcRows = await client
-      .select({ averageScore: reportCards.averageScore })
-      .from(reportCards)
-      .where(
-        and(
-          eq(reportCards.studentId, childId),
-          eq(reportCards.status, 'published'),
-          isNull(reportCards.archivedAt),
-        ),
-      )
-    const rcSum = rcRows.reduce((acc, r) => acc + (r.averageScore ?? 0), 0)
-    const cumulativeAverage =
-      rcRows.length > 0 ? (rcSum / rcRows.length / 100).toFixed(2) : null
+    let cumulativeAverage: string | null = null
+    if (canAcademic) {
+      const rcRows = await client
+        .select({ averageScore: reportCards.averageScore })
+        .from(reportCards)
+        .where(
+          and(
+            eq(reportCards.studentId, childId),
+            eq(reportCards.status, 'published'),
+            isNull(reportCards.archivedAt),
+          ),
+        )
+      const rcSum = rcRows.reduce((acc, r) => acc + (r.averageScore ?? 0), 0)
+      cumulativeAverage =
+        rcRows.length > 0 ? (rcSum / rcRows.length / 100).toFixed(2) : null
+    }
 
     // --- Attendance for the current session/term.
     let attendance = emptyAttendanceSummary()
-    if (session) {
+    if (canAcademic && session) {
       try {
         const query = {
           sessionId: session.id,
@@ -613,19 +672,21 @@ export async function getParentOverview(
     }
 
     // --- Per-child outstanding fees.
-    const invoiceRows = await client
-      .select({
-        balance: studentInvoices.balance,
-        dueDate: studentInvoices.dueDate,
-        status: studentInvoices.status,
-      })
-      .from(studentInvoices)
-      .where(
-        and(
-          eq(studentInvoices.studentId, childId),
-          inArray(studentInvoices.status, OUTSTANDING_INVOICE_STATUSES),
-        ),
-      )
+    const invoiceRows = canFinance
+      ? await client
+          .select({
+            balance: studentInvoices.balance,
+            dueDate: studentInvoices.dueDate,
+            status: studentInvoices.status,
+          })
+          .from(studentInvoices)
+          .where(
+            and(
+              eq(studentInvoices.studentId, childId),
+              inArray(studentInvoices.status, OUTSTANDING_INVOICE_STATUSES),
+            ),
+          )
+      : []
 
     children.push({
       studentId: child.id,

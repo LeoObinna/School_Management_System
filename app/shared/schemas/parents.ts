@@ -25,3 +25,35 @@ export const myChildResultsQuerySchema = z.object({
 })
 
 export type MyChildResultsQuery = z.infer<typeof myChildResultsQuerySchema>
+
+/**
+ * Admin update of one guardian link's per-child permissions (spec §7.3).
+ * Active-window dates are `YYYY-MM-DD`; `null` clears them. Every field
+ * is optional so a single flag can be corrected without resending the
+ * rest, but at least one must be present.
+ */
+export const guardianChildPermissionsUpdateSchema = z
+  .object({
+    canViewAcademic: z.boolean().optional(),
+    canViewFinance: z.boolean().optional(),
+    canViewMedical: z.boolean().optional(),
+    canPickup: z.boolean().optional(),
+    canReceiveNotifications: z.boolean().optional(),
+    activeFrom: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    activeTo: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+  })
+  .refine((obj) => Object.values(obj).some((v) => v !== undefined), {
+    message: 'At least one field is required.',
+  })
+
+export type GuardianChildPermissionsUpdate = z.infer<
+  typeof guardianChildPermissionsUpdateSchema
+>

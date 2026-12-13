@@ -68,6 +68,7 @@ const adminActor: ActorProfile = {
   studentId: null,
   staffProfileId: null,
   children: [],
+  guardianLinks: [],
   isStaff: true,
   isAdmin: true,
 }
@@ -78,6 +79,7 @@ const teacherActor: ActorProfile = {
   studentId: null,
   staffProfileId: null,
   children: [],
+  guardianLinks: [],
   isStaff: true,
   isAdmin: false,
 }

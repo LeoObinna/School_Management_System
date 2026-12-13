@@ -83,6 +83,7 @@ describe('getTeacherPerformance guard', () => {
     studentId: null,
     staffProfileId: null,
     children: [],
+    guardianLinks: [],
   } satisfies ActorProfile
 
   it('404s without a linked teacher profile', async () => {

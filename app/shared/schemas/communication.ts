@@ -31,6 +31,37 @@ export const NOTIFICATION_STATUSES = ['unread', 'read'] as const
 // ---------------------------------------------------------------------------
 // Announcements
 // ---------------------------------------------------------------------------
+export const ANNOUNCEMENT_TARGET_TYPES = [
+  'public',
+  'all_parents',
+  'class',
+  'section',
+  'department',
+  'staff',
+  'user',
+] as const
+
+/**
+ * One typed target. `targetId` is required for class/section/department/
+ * user and rejected for the three audience-wide target types (spec §5.8).
+ */
+export const announcementTargetSchema = z
+  .object({
+    targetType: z.enum(ANNOUNCEMENT_TARGET_TYPES),
+    targetId: uuidSchema.nullable().optional(),
+  })
+  .refine(
+    (obj) =>
+      ['class', 'section', 'department', 'user'].includes(obj.targetType)
+        ? Boolean(obj.targetId)
+        : !obj.targetId,
+    {
+      message:
+        'targetId is required for class/section/department/user targets and not allowed otherwise.',
+      path: ['targetId'],
+    },
+  )
+
 export const announcementCreateSchema = z
   .object({
     title: z.string().trim().min(1).max(255),
@@ -41,6 +72,7 @@ export const announcementCreateSchema = z
     // Required when status='scheduled'; ignored (stored as null) for
     // other statuses. Future-instant check lives in the service.
     scheduledFor: z.string().datetime().nullable().optional(),
+    targets: z.array(announcementTargetSchema).max(50).optional(),
   })
   .refine((obj) => obj.status !== 'scheduled' || Boolean(obj.scheduledFor), {
     message: 'scheduledFor is required when status is "scheduled".',
@@ -62,6 +94,7 @@ export const announcementUpdateSchema = z
     classId: uuidSchema.nullable().optional(),
     status: z.enum(PUBLICATION_STATUSES).optional(),
     scheduledFor: z.string().datetime().nullable().optional(),
+    targets: z.array(announcementTargetSchema).max(50).nullable().optional(),
   })
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'At least one field is required',
@@ -123,6 +156,7 @@ export const contactMessageStatusUpdateSchema = z.object({
 // Inferred types
 // ---------------------------------------------------------------------------
 export type AnnouncementCreate = z.infer<typeof announcementCreateSchema>
+export type AnnouncementTargetInput = z.infer<typeof announcementTargetSchema>
 export type AnnouncementUpdate = z.infer<typeof announcementUpdateSchema>
 export type AnnouncementListQuery = z.infer<
   typeof announcementListQuerySchema

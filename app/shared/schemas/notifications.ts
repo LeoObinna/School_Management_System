@@ -51,3 +51,20 @@ export const newsletterListQuerySchema = z.object({
 })
 
 export type NewsletterListQuery = z.infer<typeof newsletterListQuerySchema>
+
+// ---------------------------------------------------------------------------
+// Push subscriptions (Phase 4) — the browser supplies its endpoint + keys
+// ---------------------------------------------------------------------------
+export const pushSubscriptionCreateSchema = z.object({
+  endpoint: z.string().url().max(2048),
+  keys: z.object({
+    p256dh: z.string().min(1).max(512),
+    auth: z.string().min(1).max(64),
+  }),
+  expiresAt: z.string().datetime().nullable().optional(),
+  userAgent: z.string().trim().max(500).optional(),
+})
+
+export type PushSubscriptionCreate = z.infer<
+  typeof pushSubscriptionCreateSchema
+>

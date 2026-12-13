@@ -40,6 +40,7 @@ export const PORTAL_NAV: Record<
     { to: '/portal/student/profile', label: 'Profile' },
     { to: '/portal/student/resources', label: 'Resources' },
     { to: '/portal/student/enrollment', label: 'Enrollment' },
+    { to: '/portal/helpdesk', label: 'Helpdesk' },
   ],
   parent: [
     { to: '/portal/parent', label: 'Dashboard' },
@@ -54,6 +55,7 @@ export const PORTAL_NAV: Record<
     { to: '/portal/parent/notifications', label: 'Notifications' },
     { to: '/portal/parent/messages', label: 'Messages' },
     { to: '/portal/parent/pickup', label: 'Pick-up' },
+    { to: '/portal/helpdesk', label: 'Helpdesk' },
   ],
   teacher: [
     { to: '/portal/teacher', label: 'Dashboard' },
@@ -61,6 +63,7 @@ export const PORTAL_NAV: Record<
     { to: '/portal/teacher/scores', label: 'Scores' },
     { to: '/portal/teacher/lesson-notes', label: 'Notes' },
     { to: '/portal/teacher/performance', label: 'Performance' },
+    { to: '/portal/helpdesk', label: 'Helpdesk' },
   ],
 }
 

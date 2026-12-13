@@ -179,6 +179,7 @@ export const PERMISSION_SLUGS = [
   'reconciliation.view',
   'reconciliation.manage',
   'helpdesk.view',
+  'helpdesk.create',
   'helpdesk.manage',
   'cms.view',
   'cms.manage',
@@ -433,6 +434,7 @@ const TEACHER_PERMISSIONS: PermissionSlug[] = [
   'staff.leave.request',
   'calendar.view',
   'helpdesk.view',
+  'helpdesk.create',
   'campuses.view',
   'reports.view',
 ]
@@ -454,6 +456,9 @@ const STUDENT_PERMISSIONS: PermissionSlug[] = [
   'messages.send',
   'events.view',
   'gallery.view',
+  // Phase 4 helpdesk: a student may open and read their own tickets.
+  'helpdesk.view',
+  'helpdesk.create',
 ]
 
 // Parent: linked-children view plus fee visibility.
@@ -476,6 +481,9 @@ const PARENT_PERMISSIONS: PermissionSlug[] = [
   'events.view',
   'gallery.view',
   'security.pickup.request',
+  // Phase 4 helpdesk: parents may complain/ask about their own children.
+  'helpdesk.view',
+  'helpdesk.create',
 ]
 
 // Owner: read-only oversight across every domain plus approvals where
