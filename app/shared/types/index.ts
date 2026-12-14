@@ -2506,6 +2506,31 @@ export interface PublicAcademics {
   }[]
 }
 
+// --- 18E / Phase 8 CMS pages -------------------------------------------------
+
+/**
+ * GET /api/v1/public/pages/:slug — one published CMS page. `body` is
+ * plain text/Markdown source; nothing about authors or workflow state is
+ * exposed.
+ */
+export interface PublicCmsPage {
+  slug: string
+  title: string
+  summary: string | null
+  body: string
+  seoTitle: string | null
+  seoDescription: string | null
+  publishedAt: string | null
+  updatedAt: string
+}
+
+/** One published CMS page that opts into the public navigation. */
+export interface PublicCmsNavItem {
+  slug: string
+  label: string
+  sortOrder: number
+}
+
 /** One subject row in the public result checker (18D). */
 export interface PublicResultSubject {
   subjectName: string
@@ -3614,5 +3639,55 @@ export interface Payslip {
   objectKey: string | null
   issuedById: string | null
   issuedAt: string | null
+  createdAt: string
+}
+
+// ---------------------------------------------------------------------------
+// Website CMS (Phase 8)
+// ---------------------------------------------------------------------------
+
+export type CmsPageStatus = 'draft' | 'scheduled' | 'published' | 'archived'
+
+/** One editable CMS page (staff view — includes lifecycle metadata). */
+export interface CmsPage {
+  id: string
+  slug: string
+  title: string
+  summary: string | null
+  body: string
+  seoTitle: string | null
+  seoDescription: string | null
+  status: CmsPageStatus
+  publishedAt: string | null
+  scheduledFor: string | null
+  version: number
+  showInNav: boolean
+  navLabel: string | null
+  sortOrder: number
+  createdById: string | null
+  updatedById: string | null
+  publishedById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** List row: the page plus the editor's display name. */
+export interface CmsPageListItem extends CmsPage {
+  updatedByName: string | null
+}
+
+/** One append-only snapshot in the page's version history. */
+export interface CmsPageVersion {
+  id: string
+  pageId: string
+  version: number
+  title: string
+  summary: string | null
+  body: string
+  seoTitle: string | null
+  seoDescription: string | null
+  status: CmsPageStatus
+  createdById: string | null
+  createdByName: string | null
   createdAt: string
 }

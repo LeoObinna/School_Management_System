@@ -22,6 +22,8 @@ import {
   fetchPublicAcademics,
   fetchPublicAlbum,
   fetchPublicAlbums,
+  fetchPublicCmsNav,
+  fetchPublicCmsPage,
   fetchPublicEvents,
   fetchPublicNews,
   fetchPublicNewsItem,
@@ -33,6 +35,8 @@ import type {
   PublicAcademics,
   PublicAlbum,
   PublicAlbumDetail,
+  PublicCmsNavItem,
+  PublicCmsPage,
   PublicEvent,
   PublicNewsItem,
   PublicSiteSettings,
@@ -188,5 +192,44 @@ export function usePublicAcademics() {
       return await fetchPublicAcademics()
     },
     { default: () => null },
+  )
+}
+
+// --- Phase 8 CMS pages -------------------------------------------------------
+
+/**
+ * One PUBLISHED CMS page (null when the slug is unknown, draft,
+ * scheduled or archived — the page renders its own not-found state).
+ */
+export function usePublicCmsPage(slug: string) {
+  return useAsyncData<PublicCmsPage | null>(
+    `public:page:${slug}`,
+    async () => {
+      try {
+        if (import.meta.server) {
+          const { getPublicCmsPage } = await import('~/server/services/cms')
+          return await getPublicCmsPage(slug)
+        }
+        return await fetchPublicCmsPage(slug)
+      } catch {
+        return null
+      }
+    },
+    { default: () => null },
+  )
+}
+
+/** Published CMS pages that opt into the public navigation. */
+export function usePublicCmsNav() {
+  return useAsyncData<PublicCmsNavItem[]>(
+    'public:cms-nav',
+    async () => {
+      if (import.meta.server) {
+        const { getPublicCmsNav } = await import('~/server/services/cms')
+        return await getPublicCmsNav()
+      }
+      return await fetchPublicCmsNav()
+    },
+    { default: () => [] },
   )
 }

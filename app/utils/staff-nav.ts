@@ -97,6 +97,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
       { to: '/notifications', label: 'Notifications', permission: 'notifications.view' },
       { to: '/manage/events', label: 'Events', permission: 'events.view' },
       { to: '/manage/gallery', label: 'Gallery', permission: 'gallery.view' },
+      { to: '/manage/pages', label: 'Website pages', permission: 'cms.view' },
     ],
   },
   {

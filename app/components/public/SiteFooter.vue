@@ -13,6 +13,15 @@ const year = new Date().getFullYear()
 
 const exploreLinks = publicNavLinks.filter((link) => link.to !== '/')
 
+// Published CMS pages that opt into the site navigation (Phase 8).
+const { data: cmsNav } = await usePublicCmsNav()
+const pageLinks = computed(() =>
+  (cmsNav.value ?? []).map((page) => ({
+    label: page.label,
+    to: `/pages/${page.slug}`,
+  })),
+)
+
 const portalLinks = publicActions.filter(
   (action) => action.label !== 'Apply Now',
 )
@@ -42,7 +51,7 @@ const portalLinks = publicActions.filter(
             Explore
           </h2>
           <ul class="mt-4 space-y-2">
-            <li v-for="link in exploreLinks" :key="link.to">
+            <li v-for="link in [...exploreLinks, ...pageLinks]" :key="link.to">
               <NuxtLink
                 :to="link.to"
                 class="text-body-sm text-white/90 transition-colors hover:text-brand-accent"

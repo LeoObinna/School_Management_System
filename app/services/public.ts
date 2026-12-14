@@ -15,6 +15,8 @@ import type {
   PublicAcademics,
   PublicAlbum,
   PublicAlbumDetail,
+  PublicCmsNavItem,
+  PublicCmsPage,
   PublicEvent,
   PublicNewsItem,
   PublicResult,
@@ -86,6 +88,20 @@ export function fetchPublicAlbum(id: string): Promise<PublicAlbumDetail> {
 
 export function fetchPublicAcademics(): Promise<PublicAcademics> {
   return ofetch<PublicAcademics>('/api/v1/public/academics')
+}
+
+// --- Phase 8 CMS pages -------------------------------------------------------
+
+export function fetchPublicCmsPage(slug: string): Promise<PublicCmsPage> {
+  return ofetch<PublicCmsPage>(
+    `/api/v1/public/pages/${encodeURIComponent(slug)}`,
+  )
+}
+
+export function fetchPublicCmsNav(): Promise<PublicCmsNavItem[]> {
+  return ofetch<{ data: PublicCmsNavItem[] }>('/api/v1/public/pages').then(
+    (payload) => payload.data,
+  )
 }
 
 // --- 18C public forms --------------------------------------------------------

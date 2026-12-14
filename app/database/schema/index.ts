@@ -30,6 +30,7 @@ export * from './communication'
 export * from './notifications'
 export * from './helpdesk'
 export * from './events'
+export * from './cms'
 export * from './documents'
 export * from './inventory'
 export * from './security'
@@ -54,6 +55,7 @@ import * as communication from './communication'
 import * as notifications from './notifications'
 import * as helpdesk from './helpdesk'
 import * as events from './events'
+import * as cms from './cms'
 import * as documents from './documents'
 import * as inventory from './inventory'
 import * as security from './security'
@@ -79,6 +81,7 @@ export const schema = {
   ...notifications,
   ...helpdesk,
   ...events,
+  ...cms,
   ...documents,
   ...inventory,
   ...security,

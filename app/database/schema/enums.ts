@@ -685,3 +685,19 @@ export const documentConsentStatusEnum = sqliteEnum([
   'granted',
   'revoked',
 ] as const)
+
+// ---------------------------------------------------------------------------
+// Website CMS (Phase 8) — versioned public pages.
+// ---------------------------------------------------------------------------
+
+/**
+ * Publication state of a CMS page. Only `published` pages are readable
+ * on the public site; `scheduled` rows go live through the 5-minute cron
+ * once `scheduledFor` is due.
+ */
+export const cmsPageStatusEnum = sqliteEnum([
+  'draft',
+  'scheduled',
+  'published',
+  'archived',
+] as const)

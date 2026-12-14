@@ -40,6 +40,8 @@ const PUBLIC_ROUTES = [
   'server/api/v1/public/logo.get.ts',
   'server/api/v1/public/news/[id].get.ts',
   'server/api/v1/public/news/index.get.ts',
+  'server/api/v1/public/pages/[slug].get.ts',
+  'server/api/v1/public/pages/index.get.ts',
   'server/api/v1/public/results/index.get.ts',
   'server/api/v1/public/school-settings.get.ts',
   'server/api/v1/public/stats.get.ts',
