@@ -185,6 +185,7 @@ export const PERMISSION_SLUGS = [
   'cms.manage',
   'cms.publish',
   'imports.manage',
+  'backup.manage',
   'custody.view',
   'custody.manage',
   'consent.view',

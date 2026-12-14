@@ -701,3 +701,39 @@ export const cmsPageStatusEnum = sqliteEnum([
   'published',
   'archived',
 ] as const)
+
+// ---------------------------------------------------------------------------
+// Phase 9 — staged data import and encrypted backup drill.
+// ---------------------------------------------------------------------------
+
+/**
+ * What a staged import writes. Only students are supported for the pilot;
+ * the column exists so a future importer (staff, guardians) does not
+ * need a migration.
+ */
+export const importTargetEnum = sqliteEnum(['students'] as const)
+
+/** Lifecycle of one staged import batch. */
+export const importJobStatusEnum = sqliteEnum([
+  'validated',
+  'committed',
+  'rolled_back',
+  'failed',
+] as const)
+
+/** Per-row staging state. Only `valid` rows are written on commit. */
+export const importRowStatusEnum = sqliteEnum([
+  'valid',
+  'error',
+  'committed',
+  'rolled_back',
+] as const)
+
+/** Outcome of one encrypted logical backup. */
+export const backupRunStatusEnum = sqliteEnum([
+  'completed',
+  'verified',
+  'failed',
+] as const)
+
+export const backupTriggerEnum = sqliteEnum(['manual', 'scheduled'] as const)

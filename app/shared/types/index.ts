@@ -3691,3 +3691,104 @@ export interface CmsPageVersion {
   createdByName: string | null
   createdAt: string
 }
+
+// ---------------------------------------------------------------------------
+// Phase 9 — staged CSV imports and encrypted backup drill
+// ---------------------------------------------------------------------------
+
+export type ImportJobStatus =
+  | 'validated'
+  | 'committed'
+  | 'rolled_back'
+  | 'failed'
+
+export type ImportRowStatus = 'valid' | 'error' | 'committed' | 'rolled_back'
+
+/** One staging row with its validation outcome. */
+export interface ImportJobRow {
+  id: string
+  rowNumber: number
+  status: ImportRowStatus
+  /** Original CSV record as read from the file. */
+  raw: Record<string, string>
+  /** Normalized payload (null when the row failed validation). */
+  normalized: Record<string, unknown> | null
+  errors: string[]
+  createdRecordId: string | null
+}
+
+export interface ImportJob {
+  id: string
+  target: 'students'
+  filename: string
+  status: ImportJobStatus
+  sourceChecksum: string
+  totalRows: number
+  validRows: number
+  errorRows: number
+  committedRows: number
+  createdById: string | null
+  createdByName: string | null
+  note: string | null
+  committedAt: string | null
+  rolledBackAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ImportJobDetail extends ImportJob {
+  rows: ImportJobRow[]
+}
+
+export interface ImportErrorReportRow {
+  rowNumber: number
+  errors: string[]
+  raw: Record<string, string>
+}
+
+/** Downloadable error report for a batch that failed review or commit. */
+export interface ImportErrorReport {
+  jobId: string
+  filename: string
+  status: ImportJobStatus
+  totalRows: number
+  validRows: number
+  errorRows: number
+  errors: ImportErrorReportRow[]
+}
+
+export type BackupRunStatus = 'completed' | 'verified' | 'failed'
+export type BackupTrigger = 'manual' | 'scheduled'
+
+export interface BackupRun {
+  id: string
+  status: BackupRunStatus
+  trigger: BackupTrigger
+  objectKey: string
+  sizeBytes: number
+  checksum: string
+  contentChecksum: string
+  tableCount: number
+  tableCounts: Record<string, number>
+  generatedAt: string
+  completedAt: string | null
+  verifiedAt: string | null
+  note: string | null
+  error: string | null
+  createdById: string | null
+  createdByName: string | null
+  createdAt: string
+}
+
+/** Restore evidence produced by decrypting and counting a backup. */
+export interface BackupDrillEvidence {
+  runId: string
+  objectKey: string
+  checksumMatches: boolean
+  contentChecksumMatches: boolean
+  tableCountMatches: boolean
+  sizeBytes: number
+  generatedAt: string
+  tables: Array<{ name: string; rows: number; expectedRows: number }>
+  verifiedAt: string
+}

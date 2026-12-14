@@ -34,6 +34,8 @@ export * from './cms'
 export * from './documents'
 export * from './inventory'
 export * from './security'
+export * from './imports'
+export * from './backups'
 
 import * as campus from './campus'
 import * as core from './core'
@@ -59,6 +61,8 @@ import * as cms from './cms'
 import * as documents from './documents'
 import * as inventory from './inventory'
 import * as security from './security'
+import * as imports from './imports'
+import * as backups from './backups'
 
 export const schema = {
   ...campus,
@@ -85,6 +89,8 @@ export const schema = {
   ...documents,
   ...inventory,
   ...security,
+  ...imports,
+  ...backups,
 }
 
 export type Schema = typeof schema

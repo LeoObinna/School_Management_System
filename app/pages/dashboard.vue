@@ -724,6 +724,34 @@ onMounted(() => {
       </div>
     </VcsCard>
 
+    <VcsCard
+      v-if="auth.can('imports.manage') || auth.can('backup.manage')"
+      title="Data operations"
+    >
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <NuxtLink
+          v-if="auth.can('imports.manage')"
+          to="/manage/imports"
+          class="block rounded-lg border border-border-default bg-surface p-4 transition-colors hover:border-brand-primary hover:bg-surface-subtle"
+        >
+          <p class="font-medium text-text-primary">Staged import</p>
+          <p class="mt-1 text-sm text-text-secondary">
+            Validate a CSV, review every row, then commit or roll back
+          </p>
+        </NuxtLink>
+        <NuxtLink
+          v-if="auth.can('backup.manage')"
+          to="/manage/backups"
+          class="block rounded-lg border border-border-default bg-surface p-4 transition-colors hover:border-brand-primary hover:bg-surface-subtle"
+        >
+          <p class="font-medium text-text-primary">Backups</p>
+          <p class="mt-1 text-sm text-text-secondary">
+            Encrypted snapshots and the restore drill evidence
+          </p>
+        </NuxtLink>
+      </div>
+    </VcsCard>
+
     <VcsCard v-if="auth.can('inventory.view')" title="Inventory">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <NuxtLink

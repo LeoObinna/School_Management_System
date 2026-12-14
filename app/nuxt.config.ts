@@ -48,6 +48,7 @@ export default defineNuxtConfig({
         'process-document-expiry',
         'process-document-retention',
         'publish-scheduled-cms-pages',
+        'run-daily-backup',
       ],
     },
     // Inline the @jsquash WASM codecs (gallery thumbnails) as compiled
