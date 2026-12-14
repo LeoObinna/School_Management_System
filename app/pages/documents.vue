@@ -14,6 +14,7 @@ definePageMeta({ layout: 'staff', permissions: ['documents.view'] })
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('documents.manage'))
 const canApprove = computed(() => auth.can('documents.approve'))
+const canRetention = computed(() => auth.can('documents.retention.manage'))
 
 const R2_NOTICE =
   'Document upload/download requires `npm run cf:dev` or a deployed environment'
@@ -324,6 +325,33 @@ async function runExpiryPass() {
     expiryBusy.value = false
   }
 }
+
+// ---------------------------------------------------------------------------
+// Retention secure purge (Phase 7)
+// ---------------------------------------------------------------------------
+
+const purgeBusy = ref(false)
+
+async function runSecurePurge() {
+  if (
+    !window.confirm(
+      'Purge every document whose retention date has passed? Bytes are destroyed permanently.',
+    )
+  ) {
+    return
+  }
+  purgeBusy.value = true
+  loadError.value = null
+  try {
+    const outcome = await documentsApi.purge()
+    notice.value = `Secure purge complete: ${outcome.purged} document(s), ${outcome.keysDeleted} object(s) deleted.`
+    await loadDocuments()
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    purgeBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -332,8 +360,16 @@ async function runExpiryPass() {
       title="Documents"
       description="School policies, letters, certificates and other staff documents"
     >
-      <template v-if="canManage" #actions>
-        <VcsButton @click="openUpload">Upload document</VcsButton>
+      <template v-if="canManage || canRetention" #actions>
+        <VcsButton
+          v-if="canRetention"
+          variant="secondary"
+          :disabled="purgeBusy"
+          @click="runSecurePurge"
+        >
+          {{ purgeBusy ? 'Purging…' : 'Run secure purge' }}
+        </VcsButton>
+        <VcsButton v-if="canManage" @click="openUpload">Upload document</VcsButton>
       </template>
     </VcsPageHeader>
 
@@ -453,7 +489,26 @@ async function runExpiryPass() {
               >
                 {{ CONFIDENTIALITY_LABELS[doc.confidentialityLevel] }}
               </span>
+              <span
+                v-if="doc.scanStatus !== 'clean'"
+                class="rounded-full bg-danger/10 px-2.5 py-0.5 text-caption font-semibold text-danger"
+              >
+                Scan: {{ doc.scanStatus }}
+              </span>
+              <span
+                v-if="doc.legalHold"
+                class="rounded-full bg-danger/10 px-2.5 py-0.5 text-caption font-semibold text-danger"
+              >
+                Legal hold
+              </span>
+              <span
+                v-if="doc.purgedAt"
+                class="rounded-full bg-danger/10 px-2.5 py-0.5 text-caption font-semibold text-danger"
+              >
+                Purged
+              </span>
               <span class="text-caption text-text-muted">v{{ doc.version }}</span>
+              <span class="text-caption text-text-muted">· {{ doc.retentionClass }} retention</span>
               <span class="text-caption text-text-muted">· {{ visibilityLabel(doc.visibility) }}</span>
             </div>
             <p v-if="doc.rejectionReason" class="mt-2 text-caption text-danger">

@@ -125,6 +125,60 @@ export async function getObjectBytes(
 }
 
 /**
+ * Sets the download headers used by both the streaming and buffered
+ * paths. Private/no-store by default: documents are never publicly
+ * cacheable.
+ */
+export function setDownloadHeaders(
+  event: H3Event,
+  downloadName: string,
+  contentType: string,
+  options: {
+    disposition?: 'attachment' | 'inline'
+    cacheControl?: string
+  } = {},
+): void {
+  const asciiName = downloadName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  setHeader(event, 'Content-Type', contentType)
+  const disposition = options.disposition ?? 'attachment'
+  setHeader(
+    event,
+    'Content-Disposition',
+    `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
+  )
+  setHeader(
+    event,
+    'Cache-Control',
+    options.cacheControl ?? 'private, max-age=0, no-store',
+  )
+}
+
+/**
+ * Sends an in-memory object (post-decryption / post-watermark) with the
+ * same headers as {@link streamObject}. Used by the document download
+ * path where bytes must be transformed before they leave the server.
+ */
+export function sendObjectBytes(
+  event: H3Event,
+  bytes: Uint8Array,
+  downloadName: string,
+  contentType: string | null,
+  options: {
+    disposition?: 'attachment' | 'inline'
+    cacheControl?: string
+  } = {},
+): Uint8Array {
+  setDownloadHeaders(
+    event,
+    downloadName,
+    contentType || 'application/octet-stream',
+    options,
+  )
+  setHeader(event, 'Content-Length', bytes.byteLength)
+  return bytes
+}
+
+/**
  * Streams a private R2 object through the authorized API response.
  * Objects are never public; callers must complete authorization first.
  */

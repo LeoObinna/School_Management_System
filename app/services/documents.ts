@@ -3,10 +3,19 @@
  * Centralized — components never call $fetch directly.
  */
 import { api } from './api'
-import type { DocumentListItem } from '~/shared/types'
 import type {
+  DocumentAccessLogEntry,
+  DocumentConsent,
+  DocumentListItem,
+  DocumentPurgeOutcome,
+  DocumentSignedUrl,
+  DocumentVersion,
+} from '~/shared/types'
+import type {
+  DocumentConsentInput,
   DocumentCreate,
   DocumentListQuery,
+  DocumentRetentionUpdate,
   DocumentUpdate,
 } from '~/shared/schemas'
 
@@ -49,6 +58,27 @@ export const documentsApi = {
       '/documents/process-expiry',
       {},
     ),
+
+  // Phase 7 — versions, access audit, retention, consent, signed links
+  versions: (id: string) =>
+    api.get<{ data: DocumentVersion[] }>(`/documents/${id}/versions`),
+  accessLog: (id: string, limit?: number) =>
+    api.get<{ data: DocumentAccessLogEntry[] }>(
+      `/documents/${id}/access-log`,
+      { params: limit ? { limit } : undefined },
+    ),
+  setRetention: (id: string, body: DocumentRetentionUpdate) =>
+    api.put<DocumentListItem>(`/documents/${id}/retention`, body),
+  consents: (id: string) =>
+    api.get<{ data: DocumentConsent[] }>(`/documents/${id}/consent`),
+  setConsent: (id: string, body: DocumentConsentInput) =>
+    api.post<DocumentConsent>(`/documents/${id}/consent`, body),
+  signedUrl: (id: string, ttlSeconds?: number) =>
+    api.post<DocumentSignedUrl>(`/documents/${id}/signed-url`, {
+      ttlSeconds,
+    }),
+  purge: () =>
+    api.post<DocumentPurgeOutcome>('/documents/purge', {}),
 }
 
 export type { DocumentCreate }

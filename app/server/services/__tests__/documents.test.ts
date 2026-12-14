@@ -9,6 +9,7 @@ import type { ActorProfile } from '../../utils/auth/actor'
 
 let selectRows: Array<{ document: Record<string, unknown>; createdByName: string | null }> = []
 let inserted: Record<string, unknown> | null = null
+let inserts: Record<string, unknown>[] = []
 let updated: Record<string, unknown> | null = null
 let deletedKey: string | null = null
 let selectWhereArgs: unknown[] = []
@@ -32,7 +33,10 @@ vi.mock('../../utils/db', () => ({
     select: () => chain,
     insert: () => ({
       values: (v: Record<string, unknown>) => {
-        inserted = v
+        // Phase 7 write also appends a version row; keep `inserted`
+        // pointing at the first (document) insert for existing assertions.
+        if (!inserted) inserted = v
+        inserts.push(v)
         return {
           returning: () => Promise.resolve([{ id: 'doc-1' }]),
         }

@@ -18,11 +18,18 @@ import {
   text,
   integer,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
 import { campuses } from './campus'
 import {
+  documentAccessActionEnum,
+  documentAccessOutcomeEnum,
   documentConfidentialityEnum,
+  documentConsentStatusEnum,
+  documentEncryptionEnum,
+  documentRetentionClassEnum,
+  documentScanStatusEnum,
   documentStatusEnum,
   documentVisibilityEnum,
 } from './enums'
@@ -67,6 +74,35 @@ export const documents = sqliteTable(
     /** Set once the scheduled job has alerted the uploader/admins. */
     expiryNotifiedAt: text('expiry_notified_at'),
     submittedAt: text('submitted_at'),
+    // -----------------------------------------------------------------
+    // Security & retention (requirements §7, Phase 7)
+    // -----------------------------------------------------------------
+    /** SHA-256 of the stored bytes; also drives duplicate detection. */
+    contentHash: text('content_hash'),
+    /** Upload scan gate; only `clean` documents are downloadable. */
+    scanStatus: documentScanStatusEnum('scan_status')
+      .default('clean')
+      .notNull(),
+    scanEngine: text('scan_engine'),
+    scanDetail: text('scan_detail'),
+    scannedAt: text('scanned_at'),
+    /** At-rest protection for the R2 object (restricted levels encrypt). */
+    encryption: documentEncryptionEnum('encryption')
+      .default('none')
+      .notNull(),
+    retentionClass: documentRetentionClassEnum('retention_class')
+      .default('standard')
+      .notNull(),
+    /** Absolute keep-until date; null while the class is permanent. */
+    retainUntil: text('retain_until'),
+    legalHold: integer('legal_hold', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    legalHoldReason: text('legal_hold_reason'),
+    /** Shared-approval request opened for confidential/restricted docs. */
+    approvalRequestId: text('approval_request_id'),
+    /** Set when the scheduled/manual secure purge removed the bytes. */
+    purgedAt: text('purged_at'),
     createdById: text('created_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -85,5 +121,164 @@ export const documents = sqliteTable(
     confidentialityIdx: index('documents_confidentiality_idx').on(
       t.confidentialityLevel,
     ),
+    contentHashIdx: index('documents_content_hash_idx').on(t.contentHash),
+    scanStatusIdx: index('documents_scan_status_idx').on(t.scanStatus),
+    retainUntilIdx: index('documents_retain_until_idx').on(t.retainUntil),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Immutable version ledger (Phase 7).
+//
+// Every uploaded byte-set gets exactly one row. Rows are append-only: the
+// migration installs triggers that reject UPDATE (and DELETE while the
+// parent document still exists). `documents.version` is the current
+// pointer; history is read from here, never rewritten.
+// ---------------------------------------------------------------------------
+export const documentVersions = sqliteTable(
+  'document_versions',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    objectKey: text('object_key').notNull(),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type'),
+    sizeBytes: integer('size_bytes'),
+    contentHash: text('content_hash'),
+    scanStatus: documentScanStatusEnum('scan_status')
+      .default('clean')
+      .notNull(),
+    encryption: documentEncryptionEnum('encryption')
+      .default('none')
+      .notNull(),
+    uploadedById: text('uploaded_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    documentVersionIdx: uniqueIndex(
+      'document_versions_document_version_idx',
+    ).on(t.documentId, t.version),
+    contentHashIdx: index('document_versions_content_hash_idx').on(
+      t.contentHash,
+    ),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Access audit trail (Phase 7) — every view/download and every denial.
+//
+// `documentId` is nullable + `ON DELETE SET NULL` so the trail survives a
+// metadata delete; `documentTitle` keeps the human-readable reference.
+// ---------------------------------------------------------------------------
+export const documentAccessLogs = sqliteTable(
+  'document_access_logs',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    documentId: text('document_id').references(() => documents.id, {
+      onDelete: 'set null',
+    }),
+    documentTitle: text('document_title'),
+    userId: text('user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    action: documentAccessActionEnum('action').notNull(),
+    outcome: documentAccessOutcomeEnum('outcome')
+      .default('allowed')
+      .notNull(),
+    /** Salted hash of the caller IP — never the raw address. */
+    ipHash: text('ip_hash'),
+    userAgent: text('user_agent'),
+    detail: text('detail'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    documentIdx: index('document_access_logs_document_idx').on(
+      t.documentId,
+      t.createdAt,
+    ),
+    userIdx: index('document_access_logs_user_idx').on(t.userId, t.createdAt),
+    actionIdx: index('document_access_logs_action_idx').on(t.action),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Guardian consent (Phase 7) — required before student medical records can
+// be downloaded by non-admin staff.
+// ---------------------------------------------------------------------------
+export const documentConsents = sqliteTable(
+  'document_consents',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    ownerType: text('owner_type').notNull().default('student'),
+    ownerId: text('owner_id').notNull(),
+    guardianUserId: text('guardian_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    consentType: text('consent_type').notNull().default('document_access'),
+    status: documentConsentStatusEnum('status').default('granted').notNull(),
+    grantedAt: text('granted_at'),
+    revokedAt: text('revoked_at'),
+    expiresAt: text('expires_at'),
+    createdById: text('created_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    documentGuardianIdx: index('document_consents_document_guardian_idx').on(
+      t.documentId,
+      t.guardianUserId,
+    ),
+    ownerIdx: index('document_consents_owner_idx').on(t.ownerType, t.ownerId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Purge log (Phase 7) — proves which bytes were destroyed and why.
+// ---------------------------------------------------------------------------
+export const documentPurges = sqliteTable(
+  'document_purges',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    documentId: text('document_id').notNull(),
+    documentTitle: text('document_title'),
+    objectKeys: text('object_keys').notNull(),
+    reason: text('reason').notNull(),
+    purgedById: text('purged_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    purgedAt: text('purged_at').notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    documentIdx: index('document_purges_document_idx').on(t.documentId),
+    purgedAtIdx: index('document_purges_purged_at_idx').on(t.purgedAt),
   }),
 )

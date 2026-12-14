@@ -623,3 +623,65 @@ export const payslipStatusEnum = sqliteEnum([
   'issued',
   'void',
 ] as const)
+
+// ---------------------------------------------------------------------------
+// Document security & retention (Phase 7) — malware/content scan results,
+// at-rest encryption, access audit, guardian consent and retention classes.
+// ---------------------------------------------------------------------------
+
+/**
+ * Result of the upload scan gate. A document may only be downloaded while
+ * `clean`; `pending` is the transient state between byte write and scan.
+ * Legacy rows default to `clean` (they predate the gate).
+ */
+export const documentScanStatusEnum = sqliteEnum([
+  'pending',
+  'clean',
+  'infected',
+  'failed',
+] as const)
+
+/** At-rest protection applied to the stored R2 object. */
+export const documentEncryptionEnum = sqliteEnum([
+  'none',
+  'aes_gcm',
+] as const)
+
+/**
+ * Retention classes map a document to a statutory/operational keep
+ * duration. `permanent` rows are never auto-purged.
+ */
+export const documentRetentionClassEnum = sqliteEnum([
+  'standard',
+  'academic',
+  'financial',
+  'medical',
+  'permanent',
+] as const)
+
+/** Audit actions recorded against a document. */
+export const documentAccessActionEnum = sqliteEnum([
+  'view',
+  'download',
+  'upload',
+  'version',
+  'submit',
+  'approve',
+  'reject',
+  'archive',
+  'consent',
+  'retention',
+  'purge',
+] as const)
+
+/** Whether an audited access attempt succeeded. */
+export const documentAccessOutcomeEnum = sqliteEnum([
+  'allowed',
+  'denied',
+] as const)
+
+/** Guardian consent state for a sensitive document. */
+export const documentConsentStatusEnum = sqliteEnum([
+  'granted',
+  'revoked',
+] as const)

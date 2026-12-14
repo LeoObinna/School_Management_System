@@ -9,6 +9,7 @@
  */
 import { and, eq } from 'drizzle-orm'
 import {
+  documents,
   exams,
   reportCards,
   resultPublications,
@@ -157,6 +158,48 @@ export async function finalizeApprovalRequest(
           updatedAt: now,
         })
         .where(eq(studentDiscounts.id, request.resourceId))
+      return
+    }
+    // -----------------------------------------------------------------
+    // Document second-person approval (Phase 7). Restricted and
+    // confidential documents are decided here; the uploader can never
+    // be the approver because the shared policy blocks self-approval.
+    // -----------------------------------------------------------------
+    case 'document': {
+      if (request.status === 'approved') {
+        await client
+          .update(documents)
+          .set({
+            status: 'approved',
+            approvedById: decided?.decidedBy ?? null,
+            approvedAt: now,
+            rejectionReason: null,
+            approvalRequestId: request.id,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(documents.id, request.resourceId),
+              eq(documents.status, 'submitted'),
+            ),
+          )
+      } else {
+        await client
+          .update(documents)
+          .set({
+            status: 'rejected',
+            rejectionReason: decided?.notes ?? 'Rejected by approver.',
+            approvedById: decided?.decidedBy ?? null,
+            approvedAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(documents.id, request.resourceId),
+              eq(documents.status, 'submitted'),
+            ),
+          )
+      }
       return
     }
     default:

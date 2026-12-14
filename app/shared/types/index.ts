@@ -843,7 +843,7 @@ export interface LearningResourceListItem extends LearningResource {
 // ---------------------------------------------------------------------------
 
 export type DocumentVisibility = 'staff' | 'admin'
-export type DocumentOwnerType = 'school' | 'staff'
+export type DocumentOwnerType = 'school' | 'staff' | 'student'
 export type DocumentConfidentiality =
   | 'public'
   | 'internal'
@@ -858,6 +858,30 @@ export type DocumentStatus =
   | 'published'
   | 'archived'
   | 'expired'
+
+// Phase 7 — scan gate, encryption, access audit, consent, retention.
+export type DocumentScanStatus = 'pending' | 'clean' | 'infected' | 'failed'
+export type DocumentEncryption = 'none' | 'aes_gcm'
+export type DocumentRetentionClass =
+  | 'standard'
+  | 'academic'
+  | 'financial'
+  | 'medical'
+  | 'permanent'
+export type DocumentAccessAction =
+  | 'view'
+  | 'download'
+  | 'upload'
+  | 'version'
+  | 'submit'
+  | 'approve'
+  | 'reject'
+  | 'archive'
+  | 'consent'
+  | 'retention'
+  | 'purge'
+export type DocumentAccessOutcome = 'allowed' | 'denied'
+export type DocumentConsentStatus = 'granted' | 'revoked'
 
 export interface Document {
   id: string
@@ -881,6 +905,19 @@ export interface Document {
   expiresAt: string | null
   expiryNotifiedAt: string | null
   submittedAt: string | null
+  // Phase 7
+  contentHash: string | null
+  scanStatus: DocumentScanStatus
+  scanEngine: string | null
+  scanDetail: string | null
+  scannedAt: string | null
+  encryption: DocumentEncryption
+  retentionClass: DocumentRetentionClass
+  retainUntil: string | null
+  legalHold: boolean
+  legalHoldReason: string | null
+  approvalRequestId: string | null
+  purgedAt: string | null
   createdById: string | null
   createdAt: string
   updatedAt: string
@@ -894,6 +931,74 @@ export interface DocumentListItem extends Document {
 export interface DocumentAccess {
   document: Document
   objectKey: string
+}
+
+export interface DocumentVersion {
+  id: string
+  documentId: string
+  version: number
+  objectKey: string
+  fileName: string
+  mimeType: string | null
+  sizeBytes: number | null
+  contentHash: string | null
+  scanStatus: DocumentScanStatus
+  encryption: DocumentEncryption
+  uploadedById: string | null
+  uploadedByName?: string | null
+  createdAt: string
+}
+
+export interface DocumentAccessLogEntry {
+  id: string
+  documentId: string | null
+  documentTitle: string | null
+  userId: string | null
+  userName?: string | null
+  action: DocumentAccessAction
+  outcome: DocumentAccessOutcome
+  ipHash: string | null
+  userAgent: string | null
+  detail: string | null
+  createdAt: string
+}
+
+export interface DocumentConsent {
+  id: string
+  documentId: string
+  ownerType: DocumentOwnerType
+  ownerId: string
+  guardianUserId: string | null
+  consentType: string
+  status: DocumentConsentStatus
+  grantedAt: string | null
+  revokedAt: string | null
+  expiresAt: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DocumentPurgeCandidate {
+  id: string
+  title: string
+  objectKey: string
+  retentionClass: DocumentRetentionClass
+  retainUntil: string | null
+  legalHold: boolean
+  purgedAt: string | null
+}
+
+export interface DocumentPurgeOutcome {
+  purged: number
+  skipped: number
+  keysDeleted: number
+}
+
+export interface DocumentSignedUrl {
+  token: string
+  url: string
+  expiresAt: string
 }
 
 // ---------------------------------------------------------------------------
