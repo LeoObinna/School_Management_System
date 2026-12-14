@@ -3792,3 +3792,125 @@ export interface BackupDrillEvidence {
   tables: Array<{ name: string; rows: number; expectedRows: number }>
   verifiedAt: string
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6 — HR contracts (§6 / §17)
+// ---------------------------------------------------------------------------
+
+export type StaffContractType =
+  | 'permanent'
+  | 'fixed_term'
+  | 'part_time'
+  | 'probation'
+  | 'internship'
+  | 'volunteer'
+export type StaffContractStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'active'
+  | 'rejected'
+  | 'terminated'
+  | 'expired'
+
+export interface StaffContract {
+  id: string
+  personType: 'teacher' | 'staff'
+  teacherId: string | null
+  staffProfileId: string | null
+  contractNumber: string
+  contractType: StaffContractType
+  jobTitle: string
+  department: string | null
+  startDate: string
+  endDate: string | null
+  salaryAmount: number
+  currency: string
+  status: StaffContractStatus
+  terms: string | null
+  signedAt: string | null
+  approvedById: string | null
+  approvedAt: string | null
+  rejectedReason: string | null
+  terminatedAt: string | null
+  terminationReason: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StaffContractItem extends StaffContract {
+  personName: string
+  staffNumber: string | null
+  approvedByName: string | null
+  createdByName: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6 — gate devices and offline sync (§5.5 / §6.3)
+// ---------------------------------------------------------------------------
+
+export type GateDeviceStatus = 'active' | 'revoked'
+
+/** Public device view — the token hash never leaves the server. */
+export interface GateDevice {
+  id: string
+  name: string
+  location: string | null
+  serialNumber: string | null
+  status: GateDeviceStatus
+  tokenPrefix: string
+  lastSeenAt: string | null
+  registeredById: string | null
+  registeredByName: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** Registration response: the plaintext token is returned exactly once. */
+export interface GateDeviceRegistration {
+  device: GateDevice
+  token: string
+}
+
+export type GateSyncEventType = 'student_gate' | 'staff_gate'
+export type GateSyncEventStatus =
+  | 'accepted'
+  | 'conflict'
+  | 'rejected'
+  | 'duplicate'
+
+export interface GateSyncEventRecord {
+  id: string
+  deviceId: string
+  clientEventId: string
+  eventType: GateSyncEventType
+  status: GateSyncEventStatus
+  direction: 'in' | 'out'
+  method: 'scan' | 'manual'
+  staffPersonType: 'teacher' | 'staff' | null
+  studentId: string | null
+  teacherId: string | null
+  staffProfileId: string | null
+  occurredAt: string
+  reason: string | null
+  processedAt: string
+  createdAt: string
+}
+
+/** Per-event result returned to the syncing device. */
+export interface GateSyncEventResult {
+  clientEventId: string
+  status: GateSyncEventStatus
+  reason: string | null
+}
+
+export interface GateSyncResult {
+  deviceId: string
+  received: number
+  accepted: number
+  conflicts: number
+  rejected: number
+  duplicates: number
+  processedAt: string
+  events: GateSyncEventResult[]
+}

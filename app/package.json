@@ -18,6 +18,7 @@
     "db:d1:migrate": "wrangler d1 migrations apply DB --local",
     "db:d1:execute": "wrangler d1 execute DB --local",
     "db:d1:seed": "tsx database/seed-d1.ts",
+    "db:backup:drill": "tsx database/backup-drill.ts",
     "cf:dev": "npm run build && wrangler dev",
     "cf:type": "wrangler types",
     "deploy:production": "npm run build && wrangler deploy -e production"

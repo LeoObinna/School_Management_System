@@ -45,6 +45,9 @@ const PUBLIC_ROUTES = [
   'server/api/v1/public/results/index.get.ts',
   'server/api/v1/public/school-settings.get.ts',
   'server/api/v1/public/stats.get.ts',
+  // Device-authenticated, not user-authenticated: the gate reader proves
+  // itself with a hashed x-device-token checked inside the service.
+  'server/api/v1/security/devices/[id]/sync.post.ts',
 ]
 
 /**

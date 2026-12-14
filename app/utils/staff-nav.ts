@@ -30,6 +30,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
       { to: '/parents', label: 'Parents & guardians', permission: 'parents.view' },
       { to: '/teachers', label: 'Teachers', permission: 'teachers.view' },
       { to: '/staff', label: 'Staff', permission: 'staff.view' },
+      { to: '/staff/contracts', label: 'HR contracts', permission: 'staff.contracts.view' },
       { to: '/users', label: 'Login accounts', permission: 'users.view' },
       { to: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
       { to: '/enrollments', label: 'Enrollments', permission: 'enrollments.view' },
@@ -105,6 +106,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/security', label: 'Security & safety', permission: 'security.view' },
       { to: '/security/report', label: 'Report incident', permission: 'security.incidents.report' },
+      { to: '/security/devices', label: 'Gate devices', permission: 'gate.devices.manage' },
       { to: '/staff/leave', label: 'Staff leave', permission: 'staff.leave.request' },
     ],
   },

@@ -34,6 +34,8 @@ export * from './cms'
 export * from './documents'
 export * from './inventory'
 export * from './security'
+export * from './hr'
+export * from './gate-devices'
 export * from './imports'
 export * from './backups'
 
@@ -61,6 +63,8 @@ import * as cms from './cms'
 import * as documents from './documents'
 import * as inventory from './inventory'
 import * as security from './security'
+import * as hr from './hr'
+import * as gateDevices from './gate-devices'
 import * as imports from './imports'
 import * as backups from './backups'
 
@@ -89,6 +93,8 @@ export const schema = {
   ...documents,
   ...inventory,
   ...security,
+  ...hr,
+  ...gateDevices,
   ...imports,
   ...backups,
 }

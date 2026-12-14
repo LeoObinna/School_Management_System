@@ -34,6 +34,11 @@ import {
   requiresWatermark,
   scanAllowsDownload,
 } from '../../../shared/utils/document-security-policy'
+import {
+  canEditContract,
+  canTransitionContract,
+} from '../hr-contract-policy'
+import { evaluateOfflineEvent } from '../gate-sync-policy'
 
 type RoleSlug = (typeof ROLES)[number]['slug']
 
@@ -130,6 +135,22 @@ const MATRIX: Capability[] = [
     permission: 'enrollments.view',
     allowed: ['super_admin', 'admin', 'owner', 'teacher', 'head_of_department'],
   },
+  {
+    permission: 'staff.contracts.view',
+    allowed: ['super_admin', 'admin', 'owner', 'hr_officer'],
+  },
+  {
+    permission: 'staff.contracts.manage',
+    allowed: ['super_admin', 'admin', 'hr_officer'],
+  },
+  {
+    permission: 'staff.contracts.approve',
+    allowed: ['super_admin', 'admin', 'owner'],
+  },
+  {
+    permission: 'gate.devices.manage',
+    allowed: ['super_admin', 'admin', 'security', 'head_of_security'],
+  },
 ]
 
 describe('role acceptance matrix', () => {
@@ -212,5 +233,42 @@ describe('workflow acceptance', () => {
     expect([...BACKUP_TRIGGER_VALUES]).toEqual([
       ...backupTriggerEnum.enumValues,
     ])
+  })
+
+  it('enforces contract approval and offline gate safety', () => {
+    expect(canTransitionContract('draft', 'pending_approval')).toBe(true)
+    expect(canTransitionContract('draft', 'active')).toBe(false)
+    expect(canEditContract('active')).toBe(false)
+
+    const now = '2026-12-14T10:00:00.000Z'
+    const references = new Map([
+      ['student-1', true],
+      ['teacher-1', true],
+    ])
+    expect(
+      evaluateOfflineEvent(
+        {
+          clientEventId: 'release-1',
+          eventType: 'student_gate',
+          direction: 'out',
+          occurredAt: '2026-12-14T09:30:00.000Z',
+          studentId: 'student-1',
+        },
+        { now, references },
+      ).outcome,
+    ).toBe('conflict')
+    expect(
+      evaluateOfflineEvent(
+        {
+          clientEventId: 'staff-1',
+          eventType: 'staff_gate',
+          direction: 'in',
+          occurredAt: '2026-12-14T07:45:00.000Z',
+          personType: 'teacher',
+          teacherId: 'teacher-1',
+        },
+        { now, references },
+      ).outcome,
+    ).toBe('accepted')
   })
 })

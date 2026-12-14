@@ -737,3 +737,52 @@ export const backupRunStatusEnum = sqliteEnum([
 ] as const)
 
 export const backupTriggerEnum = sqliteEnum(['manual', 'scheduled'] as const)
+
+// ---------------------------------------------------------------------------
+// Phase 6 — HR contracts, gate devices and offline device sync.
+// ---------------------------------------------------------------------------
+
+/** Employment contract shape. Terms are data, not school policy constants. */
+export const staffContractTypeEnum = sqliteEnum([
+  'permanent',
+  'fixed_term',
+  'part_time',
+  'probation',
+  'internship',
+  'volunteer',
+] as const)
+
+/**
+ * Contract lifecycle. `pending_approval` is the separation-of-duties
+ * gate: HR drafts, the owner/admin approves, and only an `active`
+ * contract is a payroll input.
+ */
+export const staffContractStatusEnum = sqliteEnum([
+  'draft',
+  'pending_approval',
+  'active',
+  'rejected',
+  'terminated',
+  'expired',
+] as const)
+
+/** A gate device is either trusted (`active`) or blocked (`revoked`). */
+export const gateDeviceStatusEnum = sqliteEnum(['active', 'revoked'] as const)
+
+/** Kinds of movement a gate device may submit while offline. */
+export const gateSyncEventTypeEnum = sqliteEnum([
+  'student_gate',
+  'staff_gate',
+] as const)
+
+/**
+ * Per-event offline outcome. `conflict` means the server refused to
+ * record the movement and a human must resolve it; `duplicate` means
+ * the same clientEventId was already processed (safe replay).
+ */
+export const gateSyncEventStatusEnum = sqliteEnum([
+  'accepted',
+  'conflict',
+  'rejected',
+  'duplicate',
+] as const)
