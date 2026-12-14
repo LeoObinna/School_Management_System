@@ -99,10 +99,16 @@ async function managerRecipients(
     WHERE p.slug = 'helpdesk.manage'
       AND u.is_active = true AND u.deleted_at IS NULL
   `)
-  return rows
-    .map((row) => row.id)
-    .filter((id) => id && id !== excludeUserId)
-    .map((userId) => ({ userId, link: MANAGER_LINK }))
+  // DISTINCT already dedupes in SQL; the extra Set guard keeps a duplicate
+  // role grant from ever producing two notifications for one person.
+  const ids = [
+    ...new Set(
+      rows
+        .map((row) => row.id)
+        .filter((id) => Boolean(id) && id !== excludeUserId),
+    ),
+  ]
+  return ids.map((userId) => ({ userId, link: MANAGER_LINK }))
 }
 
 export interface HelpdeskTicketRef {
