@@ -535,6 +535,10 @@ const OWNER_PERMISSIONS: PermissionSlug[] = [
   'budgets.approve',
   'payroll.view',
   'payroll.approve',
+  // Phase 5 finance oversight: the owner reads (but does not execute)
+  // expense, reconciliation and ledger reporting.
+  'expenses.view',
+  'reconciliation.view',
   'staff.contracts.view',
   'staff.contracts.approve',
   'custody.view',

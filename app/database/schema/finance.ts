@@ -25,6 +25,7 @@ import {
 } from 'drizzle-orm/sqlite-core'
 import { students } from './people'
 import { users } from './core'
+import { approvalRequests } from './approvals'
 import { academicSessions, terms, classes } from './academics'
 import {
   invoiceStatusEnum,
@@ -344,6 +345,12 @@ export const studentDiscounts = sqliteTable(
     approvedById: text('approved_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    // Phase 5: discounts at or above the approval threshold stay
+    // inactive until the owner approves the shared approval request.
+    approvalRequestId: text('approval_request_id').references(
+      () => approvalRequests.id,
+      { onDelete: 'set null' },
+    ),
     createdById: text('created_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),

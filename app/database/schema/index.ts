@@ -23,6 +23,7 @@ export * from './assignments'
 export * from './lesson-notes'
 export * from './exams'
 export * from './finance'
+export * from './finance-ops'
 export * from './admissions'
 export * from './student-lifecycle'
 export * from './communication'
@@ -46,6 +47,7 @@ import * as assignments from './assignments'
 import * as lessonNotes from './lesson-notes'
 import * as exams from './exams'
 import * as finance from './finance'
+import * as financeOps from './finance-ops'
 import * as admissions from './admissions'
 import * as studentLifecycle from './student-lifecycle'
 import * as communication from './communication'
@@ -70,6 +72,7 @@ export const schema = {
   ...lessonNotes,
   ...exams,
   ...finance,
+  ...financeOps,
   ...admissions,
   ...studentLifecycle,
   ...communication,

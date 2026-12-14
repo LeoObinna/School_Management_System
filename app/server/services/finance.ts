@@ -102,6 +102,15 @@ import {
 } from '../../shared/utils/fee-policies'
 import type { AuthContext } from '../utils/auth/context'
 import type { H3Event } from 'h3'
+import { journalStatements } from './ledger'
+import { createApprovalRequest } from './approvals'
+import {
+  discountRequiresApproval,
+  invoiceAdjustmentJournal,
+  invoiceIssueJournal,
+  paymentJournal,
+  refundJournal,
+} from '../../shared/utils/ledger-policy'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -1304,7 +1313,12 @@ export async function issueInvoice(
   assertStaff(actor)
   const client = await db()
   const [existing] = await client
-    .select({ id: studentInvoices.id, status: studentInvoices.status })
+    .select({
+      id: studentInvoices.id,
+      status: studentInvoices.status,
+      total: studentInvoices.total,
+      invoiceNumber: studentInvoices.invoiceNumber,
+    })
     .from(studentInvoices)
     .where(eq(studentInvoices.id, id))
     .limit(1)
@@ -1312,10 +1326,28 @@ export async function issueInvoice(
   if (existing.status !== 'draft') {
     throw smsConflict('Only draft invoices can be issued.')
   }
-  await client
-    .update(studentInvoices)
-    .set({ status: 'issued', updatedAt: new Date().toISOString() })
-    .where(eq(studentInvoices.id, id))
+  const now = new Date().toISOString()
+  // Issuing recognises the receivable and the fee income in one journal;
+  // the update and the posting commit together.
+  const { statements: journal } = journalStatements(client, {
+    idempotencyKey: `invoice:${id}:issue`,
+    sourceType: 'invoice',
+    sourceId: id,
+    memo: `Invoice ${existing.invoiceNumber} issued`,
+    postedById: actor.userId,
+    postedAt: now,
+    lines: invoiceIssueJournal(
+      existing.total,
+      `Invoice ${existing.invoiceNumber}`,
+    ),
+  })
+  await runBatch(client, [
+    client
+      .update(studentInvoices)
+      .set({ status: 'issued', updatedAt: now })
+      .where(eq(studentInvoices.id, id)),
+    ...journal,
+  ])
   return getInvoice(id, actor)
 }
 
@@ -1687,6 +1719,22 @@ async function applyPaymentVerification(
   // Receipt number is allocated before the batch; all three writes run
   // atomically together.
   const receipt = await receiptInsert(client, id, opts.verifiedById)
+  const now = new Date().toISOString()
+  // Cash/bank in, receivable down — posted with the verification in the
+  // same batch so the ledger can never disagree with the payment row.
+  const { statements: journal } = journalStatements(client, {
+    idempotencyKey: `payment:${id}:verified`,
+    sourceType: 'payment',
+    sourceId: id,
+    memo: `Payment ${payment.paymentReference} verified`,
+    postedById: opts.verifiedById,
+    postedAt: now,
+    lines: paymentJournal(
+      amountKobo,
+      payment.method,
+      `Payment ${payment.paymentReference}`,
+    ),
+  })
   const statements: D1BatchItem[] = [
     client
       .update(payments)
@@ -1703,10 +1751,10 @@ async function applyPaymentVerification(
             : payment.webhookPayload,
         // Gateway payments are created with paidAt null (Phase 15);
         // manual payments carry paidAt from recording time.
-        paidAt: payment.paidAt ?? new Date().toISOString(),
-        verifiedAt: new Date().toISOString(),
+        paidAt: payment.paidAt ?? now,
+        verifiedAt: now,
         verifiedById: opts.verifiedById,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       })
       .where(eq(payments.id, id)),
     client
@@ -1715,9 +1763,10 @@ async function applyPaymentVerification(
         amountPaid: amountPaidKobo,
         balance: newBalanceKobo,
         status: invoicePaymentStatus(newBalanceKobo, amountPaidKobo),
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       })
       .where(eq(studentInvoices.id, invoice.id)),
+    ...journal,
   ]
   if (receipt) statements.push(receipt)
   await runBatch(client, statements)
@@ -1851,16 +1900,29 @@ async function applyRefund(
       : invoicePaymentStatus(newBalanceKobo, amountPaidKobo)
 
   const refundNote = notes?.trim()
-  await client.batch([
+  const now = new Date().toISOString()
+  const { statements: journal } = journalStatements(client, {
+    idempotencyKey: `legacy-refund:${id}`,
+    sourceType: 'refund',
+    sourceId: id,
+    memo: `Refund ${payment.paymentReference}`,
+    postedAt: now,
+    lines: refundJournal(
+      amountKobo,
+      payment.method,
+      `Refund ${payment.paymentReference}`,
+    ),
+  })
+  await runBatch(client, [
     client
       .update(payments)
       .set({
         status: 'refunded',
-        refundedAt: new Date().toISOString(),
+        refundedAt: now,
         notes: refundNote
           ? `Refunded: ${refundNote}`
           : sql`coalesce(${payments.notes}, '') || 'Refunded.'`,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       })
       .where(eq(payments.id, id)),
     client
@@ -1869,9 +1931,10 @@ async function applyRefund(
         amountPaid: Math.max(0, amountPaidKobo),
         balance: Math.max(0, newBalanceKobo),
         status: nextStatus,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       })
       .where(eq(studentInvoices.id, invoice.id)),
+    ...journal,
   ])
   // Re-allocate the remaining payments across the instalment plan.
   await reconcileInvoiceInstalments(client, invoice.id)
@@ -1974,6 +2037,7 @@ export async function refundPayment(
 async function applyInvoiceAdjustment(
   invoiceId: string,
   amountKobo: number,
+  idempotencyKey: string = `invoice-adjustment:${invoiceId}:${crypto.randomUUID()}`,
 ): Promise<void> {
   const client = await db()
   const [invoice] = await client
@@ -1983,16 +2047,31 @@ async function applyInvoiceAdjustment(
     .limit(1)
   if (!invoice) throw smsNotFound('Invoice not found.')
   const next = computeInvoiceWriteOff(invoice, amountKobo)
-  await client
-    .update(studentInvoices)
-    .set({
-      discount: next.discount,
-      total: next.total,
-      balance: next.balance,
-      status: next.status,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(studentInvoices.id, invoiceId))
+  const now = new Date().toISOString()
+  const { statements: journal } = journalStatements(client, {
+    idempotencyKey,
+    sourceType: 'invoice_adjustment',
+    sourceId: invoiceId,
+    memo: `Adjustment on invoice ${invoice.invoiceNumber}`,
+    postedAt: now,
+    lines: invoiceAdjustmentJournal(
+      amountKobo,
+      `Adjustment on invoice ${invoice.invoiceNumber}`,
+    ),
+  })
+  await runBatch(client, [
+    client
+      .update(studentInvoices)
+      .set({
+        discount: next.discount,
+        total: next.total,
+        balance: next.balance,
+        status: next.status,
+        updatedAt: now,
+      })
+      .where(eq(studentInvoices.id, invoiceId)),
+    ...journal,
+  ])
 }
 
 export async function requestInvoiceAdjustment(
@@ -2147,7 +2226,11 @@ export async function approveFinanceRequest(
     if (!request.invoiceId) {
       throw smsConflict('This adjustment request has no invoice attached.')
     }
-    await applyInvoiceAdjustment(request.invoiceId, request.amount)
+    await applyInvoiceAdjustment(
+      request.invoiceId,
+      request.amount,
+      `invoice-adjustment:${request.id}`,
+    )
   }
 
   const now = new Date().toISOString()
@@ -2493,17 +2576,45 @@ export async function createStudentDiscount(
   assertStaff(actor)
   const client = await db()
   const now = new Date().toISOString()
+  const discountId = crypto.randomUUID()
+  // Owner sign-off is required for large or high-percentage discounts
+  // (§5.4); the discount is stored inactive until that approval lands.
+  const needsApproval =
+    !actor.canApproveFees &&
+    discountRequiresApproval({
+      amountKobo: input.amountKobo ?? null,
+      percentBasisPoints: input.percentBasisPoints ?? null,
+      thresholdKobo: DUAL_APPROVAL_THRESHOLD_KOBO,
+    })
+  const approval = needsApproval
+    ? await createApprovalRequest(
+        {
+          resourceType: 'student_discount',
+          resourceId: discountId,
+          requestKind: 'discount_approval',
+          payload: {
+            discountId,
+            studentId: input.studentId,
+            amountKobo: input.amountKobo ?? null,
+            percentBasisPoints: input.percentBasisPoints ?? null,
+          },
+          approverRoleSlugs: ['owner'],
+        },
+        actor.userId,
+      )
+    : null
   const row = {
-    id: crypto.randomUUID(),
+    id: discountId,
     studentId: input.studentId,
     sessionId: input.sessionId,
     type: input.type,
     name: input.name,
     amountKobo: input.amountKobo ?? null,
     percentBasisPoints: input.percentBasisPoints ?? null,
-    isActive: input.isActive,
+    isActive: needsApproval ? false : input.isActive,
     reason: input.reason && input.reason !== '' ? input.reason : null,
-    approvedById: actor.userId,
+    approvedById: needsApproval ? null : actor.userId,
+    approvalRequestId: approval?.id ?? null,
     createdById: actor.userId,
     createdAt: now,
     updatedAt: now,
@@ -2624,7 +2735,7 @@ export async function listStudentDiscounts(
  * (oldest-first) so each row's `amountPaid`/`status` stays correct after
  * a payment is verified, refunded, or a plan is (re)generated.
  */
-async function reconcileInvoiceInstalments(
+export async function reconcileInvoiceInstalments(
   client: SmsDb,
   invoiceId: string,
 ): Promise<void> {

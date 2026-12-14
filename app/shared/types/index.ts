@@ -3155,3 +3155,359 @@ export interface ApprovalRequestDetail {
     notes: string | null
   }[]
 }
+
+// ---------------------------------------------------------------------------
+// Finance operations (Phase 5)
+// ---------------------------------------------------------------------------
+export type LedgerAccountType =
+  | 'asset'
+  | 'liability'
+  | 'equity'
+  | 'income'
+  | 'expense'
+
+export interface LedgerAccount {
+  id: string
+  code: string
+  name: string
+  type: LedgerAccountType
+  description: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface LedgerAccountBalance extends LedgerAccount {
+  debitKobo: number
+  creditKobo: number
+  balanceKobo: number
+}
+
+export interface TrialBalance {
+  accounts: LedgerAccountBalance[]
+  totals: {
+    debitKobo: number
+    creditKobo: number
+    balanced: boolean
+  }
+}
+
+export interface LedgerEntryRow {
+  id: string
+  transactionId: string
+  postedAt: string
+  sourceType: string
+  sourceId: string | null
+  memo: string | null
+  accountId: string
+  accountCode: string
+  accountName: string
+  debitKobo: number
+  creditKobo: number
+}
+
+export type RefundStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'processed'
+  | 'cancelled'
+
+export interface PaymentRefundRequest {
+  id: string
+  paymentId: string
+  invoiceId: string
+  paymentReference: string
+  studentName: string
+  amountKobo: number
+  reason: string
+  status: RefundStatus
+  approvalRequestId: string | null
+  requestedById: string | null
+  requestedAt: string
+  decidedById: string | null
+  decidedAt: string | null
+  processedAt: string | null
+  decisionNotes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AgeingBucket = 'current' | '1_30' | '31_60' | '61_90' | '90_plus'
+
+export interface AgeingReport {
+  asOf: string
+  buckets: Record<AgeingBucket, number>
+  totalKobo: number
+  invoiceCount: number
+  rows: {
+    invoiceId: string
+    invoiceNumber: string
+    studentId: string
+    studentName: string
+    dueDate: string | null
+    balanceKobo: number
+    bucket: AgeingBucket
+  }[]
+}
+
+export interface Vendor {
+  id: string
+  name: string
+  contactName: string | null
+  email: string | null
+  phone: string | null
+  address: string | null
+  notes: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ExpenseCategory {
+  id: string
+  name: string
+  description: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type ExpenseStatus =
+  | 'draft'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'paid'
+  | 'void'
+
+export interface Expense {
+  id: string
+  expenseNumber: string
+  vendorId: string | null
+  vendorName: string | null
+  categoryId: string | null
+  categoryName: string | null
+  expenseDate: string
+  description: string
+  amountKobo: number
+  status: ExpenseStatus
+  approvalRequestId: string | null
+  submittedById: string | null
+  submittedAt: string | null
+  approvedById: string | null
+  approvedAt: string | null
+  rejectionReason: string | null
+  paidAt: string | null
+  paidById: string | null
+  paymentMethod: PaymentMethod | null
+  paymentReference: string | null
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type BudgetStatus =
+  | 'draft'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'locked'
+
+export interface BudgetLine {
+  id: string
+  budgetId: string
+  categoryId: string | null
+  categoryName: string | null
+  description: string
+  plannedKobo: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Budget {
+  id: string
+  sessionId: string
+  sessionName: string
+  name: string
+  status: BudgetStatus
+  totalKobo: number
+  approvalRequestId: string | null
+  submittedById: string | null
+  submittedAt: string | null
+  approvedById: string | null
+  approvedAt: string | null
+  rejectionReason: string | null
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+  lines?: BudgetLine[]
+}
+
+export interface BudgetVarianceReport {
+  budgetId: string
+  plannedKobo: number
+  actualKobo: number
+  varianceKobo: number
+  rows: {
+    categoryId: string | null
+    categoryName: string
+    plannedKobo: number
+    actualKobo: number
+    varianceKobo: number
+  }[]
+}
+
+export interface BankAccount {
+  id: string
+  name: string
+  bankName: string
+  accountNumber: string
+  ledgerAccountId: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type BankStatementStatus = 'open' | 'closed'
+export type BankLineStatus = 'unmatched' | 'matched' | 'ignored'
+
+export interface BankStatement {
+  id: string
+  bankAccountId: string
+  bankAccountName: string
+  periodStart: string
+  periodEnd: string
+  openingBalanceKobo: number
+  closingBalanceKobo: number
+  status: BankStatementStatus
+  closedAt: string | null
+  closedById: string | null
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BankStatementLine {
+  id: string
+  statementId: string
+  lineDate: string
+  description: string
+  amountKobo: number
+  reference: string | null
+  status: BankLineStatus
+  matchedPaymentId: string | null
+  matchedExpenseId: string | null
+  matchedAt: string | null
+  matchedById: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ReconciliationSummary {
+  statementId: string
+  status: BankStatementStatus
+  openingBalanceKobo: number
+  closingBalanceKobo: number
+  matchedInKobo: number
+  matchedOutKobo: number
+  unmatchedCount: number
+  expectedClosingKobo: number
+  differenceKobo: number
+  reconciled: boolean
+  lines: BankStatementLine[]
+}
+
+export type SalaryComponentType = 'earning' | 'deduction'
+
+export interface SalaryComponent {
+  id: string
+  name: string
+  type: SalaryComponentType
+  amountKobo: number
+  isActive: boolean
+  description: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StaffSalary {
+  id: string
+  staffProfileId: string
+  staffName: string
+  staffNumber: string
+  baseSalaryKobo: number
+  effectiveFrom: string
+  effectiveTo: string | null
+  isActive: boolean
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type PayrollRunStatus =
+  | 'draft'
+  | 'submitted'
+  | 'approved'
+  | 'paid'
+  | 'cancelled'
+
+export interface PayrollRun {
+  id: string
+  periodMonth: string
+  sessionId: string | null
+  status: PayrollRunStatus
+  grossKobo: number
+  deductionsKobo: number
+  netKobo: number
+  approvalRequestId: string | null
+  submittedById: string | null
+  submittedAt: string | null
+  approvedById: string | null
+  approvedAt: string | null
+  paidAt: string | null
+  paidById: string | null
+  paymentMethod: PaymentMethod | null
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+  items?: PayrollItem[]
+}
+
+export interface PayrollItem {
+  id: string
+  runId: string
+  staffProfileId: string
+  staffName: string
+  staffNumber: string
+  baseKobo: number
+  allowancesKobo: number
+  deductionsKobo: number
+  netKobo: number
+  notes: string | null
+  createdAt: string
+}
+
+export type PayslipStatus = 'draft' | 'issued' | 'void'
+
+export interface Payslip {
+  id: string
+  payslipNumber: string
+  runId: string
+  payrollItemId: string
+  staffProfileId: string
+  staffName: string
+  periodMonth: string
+  grossKobo: number
+  deductionsKobo: number
+  netKobo: number
+  status: PayslipStatus
+  objectKey: string | null
+  issuedById: string | null
+  issuedAt: string | null
+  createdAt: string
+}

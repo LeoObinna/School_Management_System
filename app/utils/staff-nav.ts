@@ -74,6 +74,11 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
       { to: '/finance/payments', label: 'Payment tracking', permission: 'payments.view' },
       { to: '/finance/fees', label: 'Fee structures', permission: 'fees.view' },
       { to: '/finance/discounts', label: 'Discounts & scholarships', permission: 'fees.discounts.manage' },
+      { to: '/finance/expenses', label: 'Expenses & vendors', permission: 'expenses.view' },
+      { to: '/finance/budgets', label: 'Budgets', permission: 'budgets.view' },
+      { to: '/finance/reconciliation', label: 'Bank reconciliation', permission: 'reconciliation.view' },
+      { to: '/finance/ageing', label: 'Debtors ageing', permission: 'finance.export' },
+      { to: '/payroll', label: 'Payroll', permission: 'payroll.view' },
     ],
   },
   {

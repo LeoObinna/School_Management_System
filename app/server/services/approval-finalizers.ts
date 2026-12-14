@@ -12,6 +12,7 @@ import {
   exams,
   reportCards,
   resultPublications,
+  studentDiscounts,
 } from '../../database/schema'
 import type { ApprovalDetail } from './approvals'
 
@@ -97,6 +98,65 @@ export async function finalizeApprovalRequest(
             eq(reportCards.status, 'submitted'),
           ),
         )
+      return
+    }
+    // -----------------------------------------------------------------
+    // Finance maker-checker (Phase 5). The owning service validates the
+    // current record state again before moving money.
+    // -----------------------------------------------------------------
+    case 'payment_refund': {
+      const { applyRefund, rejectRefund } = await import('./refunds')
+      if (request.status === 'approved') {
+        await applyRefund(request.resourceId, decided?.decidedBy ?? null, decided?.notes ?? null)
+      } else {
+        await rejectRefund(
+          request.resourceId,
+          decided?.decidedBy ?? request.requestedBy,
+          decided?.notes ?? null,
+        )
+      }
+      return
+    }
+    case 'expense': {
+      const { applyExpenseDecision } = await import('./expenses')
+      await applyExpenseDecision(
+        request.resourceId,
+        request.status === 'approved' ? 'approved' : 'rejected',
+        decided?.decidedBy ?? null,
+        decided?.notes ?? null,
+      )
+      return
+    }
+    case 'budget': {
+      const { applyBudgetDecision } = await import('./expenses')
+      await applyBudgetDecision(
+        request.resourceId,
+        request.status === 'approved' ? 'approved' : 'rejected',
+        decided?.decidedBy ?? null,
+        decided?.notes ?? null,
+      )
+      return
+    }
+    case 'payroll_run': {
+      const { applyPayrollDecision } = await import('./payroll')
+      await applyPayrollDecision(
+        request.resourceId,
+        request.status === 'approved' ? 'approved' : 'rejected',
+        decided?.decidedBy ?? null,
+        decided?.notes ?? null,
+      )
+      return
+    }
+    case 'student_discount': {
+      if (request.status !== 'approved') return
+      await client
+        .update(studentDiscounts)
+        .set({
+          isActive: true,
+          approvedById: decided?.decidedBy ?? null,
+          updatedAt: now,
+        })
+        .where(eq(studentDiscounts.id, request.resourceId))
       return
     }
     default:

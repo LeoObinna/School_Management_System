@@ -543,3 +543,83 @@ export const helpdeskStatusEnum = sqliteEnum([
   'resolved',
   'closed',
 ] as const)
+
+// ---------------------------------------------------------------------------
+// Finance operations (Phase 5) — ledger, banking, expenses, budgets, payroll
+// ---------------------------------------------------------------------------
+
+/** Standard double-entry account classes. */
+export const ledgerAccountTypeEnum = sqliteEnum([
+  'asset',
+  'liability',
+  'equity',
+  'income',
+  'expense',
+] as const)
+
+/** What produced a posted journal (one journal per source record). */
+export const ledgerSourceTypeEnum = sqliteEnum([
+  'invoice',
+  'payment',
+  'refund',
+  'invoice_adjustment',
+  'expense',
+  'payroll',
+  'opening',
+  'manual',
+] as const)
+
+/** Parent refund request lifecycle (shared approval decides it). */
+export const refundStatusEnum = sqliteEnum([
+  'pending',
+  'approved',
+  'rejected',
+  'processed',
+  'cancelled',
+] as const)
+
+/** A bank statement is `open` until the accountant locks the period. */
+export const bankStatementStatusEnum = sqliteEnum(['open', 'closed'] as const)
+
+/** Manual match state of one imported statement line. */
+export const bankLineStatusEnum = sqliteEnum([
+  'unmatched',
+  'matched',
+  'ignored',
+] as const)
+
+export const expenseStatusEnum = sqliteEnum([
+  'draft',
+  'submitted',
+  'approved',
+  'rejected',
+  'paid',
+  'void',
+] as const)
+
+export const budgetStatusEnum = sqliteEnum([
+  'draft',
+  'submitted',
+  'approved',
+  'rejected',
+  'locked',
+] as const)
+
+export const salaryComponentTypeEnum = sqliteEnum([
+  'earning',
+  'deduction',
+] as const)
+
+export const payrollRunStatusEnum = sqliteEnum([
+  'draft',
+  'submitted',
+  'approved',
+  'paid',
+  'cancelled',
+] as const)
+
+export const payslipStatusEnum = sqliteEnum([
+  'draft',
+  'issued',
+  'void',
+] as const)
