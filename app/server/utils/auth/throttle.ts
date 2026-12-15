@@ -38,6 +38,9 @@ export const RATE_LIMIT_RULES = {
   // by the 18C/18D public POST endpoints).
   'public-admission': { maxAttempts: 5, windowSeconds: 3600 }, // 5 / hour
   'public-admission-status': { maxAttempts: 20, windowSeconds: 600 }, // 20 / 10 min
+  // Applicant document uploads: same guardian credentials as the status
+  // check, fewer writes per hour.
+  'public-admission-document': { maxAttempts: 10, windowSeconds: 3600 }, // 10 / hour
   'public-contact': { maxAttempts: 3, windowSeconds: 600 }, // 3 / 10 min
   'public-result-check': { maxAttempts: 10, windowSeconds: 600 }, // 10 / 10 min
   // Phase 27 credential hardening.
@@ -134,6 +137,10 @@ const memoryLimiters: Record<RateLimitScope, SlidingWindowLimiter> = {
   'public-admission-status': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['public-admission-status'].maxAttempts,
     RATE_LIMIT_RULES['public-admission-status'].windowSeconds,
+  ),
+  'public-admission-document': new SlidingWindowLimiter(
+    RATE_LIMIT_RULES['public-admission-document'].maxAttempts,
+    RATE_LIMIT_RULES['public-admission-document'].windowSeconds,
   ),
   'public-contact': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['public-contact'].maxAttempts,

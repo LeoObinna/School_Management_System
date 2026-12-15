@@ -16,7 +16,7 @@
  * service calls {@link dispatchAnnouncement} directly as a synchronous
  * fallback so notifications are still created.
  */
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   announcements,
@@ -24,8 +24,13 @@ import {
   classes,
   notificationDeliveries,
   notifications,
+  parents,
+  reportCards,
   resultPublications,
+  studentParents,
+  students,
   terms,
+  users,
 } from '../../database/schema'
 import type { Audience } from '../../shared/types'
 import type { AnnouncementTarget } from '../../shared/types'
@@ -94,6 +99,16 @@ export const resultPublishedMessageSchema = z.object({
 
 export type ResultPublishedMessage = z.infer<typeof resultPublishedMessageSchema>
 
+/** A report card just moved to published. */
+export const reportCardPublishedMessageSchema = z.object({
+  kind: z.literal('report_card.published'),
+  reportCardId: z.string().uuid(),
+})
+
+export type ReportCardPublishedMessage = z.infer<
+  typeof reportCardPublishedMessageSchema
+>
+
 /** Phase 17C: a payment just transitioned to verified (Paystack flows). */
 export const paymentVerifiedMessageSchema = z.object({
   kind: z.literal('payment.verified'),
@@ -140,6 +155,7 @@ const queueMessageSchema = z.union([
   announcementPublishedMessageSchema,
   emailSendMessageSchema,
   resultPublishedMessageSchema,
+  reportCardPublishedMessageSchema,
   paymentVerifiedMessageSchema,
   attendanceSubmittedMessageSchema,
   smsSendMessageSchema,
@@ -150,6 +166,7 @@ export type NotificationQueueMessage =
   | AnnouncementPublishedMessage
   | EmailSendMessage
   | ResultPublishedMessage
+  | ReportCardPublishedMessage
   | PaymentVerifiedMessage
   | AttendanceSubmittedMessage
   | SmsSendMessage
@@ -979,6 +996,103 @@ export async function dispatchResultPublished(
 }
 
 /**
+ * Report-card published fan-out: in-app notification to every linked
+ * parent and to the student's own account (when one is linked). No-op
+ * when the card is missing or no longer published. Idempotent through
+ * the notification dedupe key.
+ */
+export async function dispatchReportCardPublished(
+  client: SmsDb,
+  reportCardId: string,
+): Promise<number> {
+  const [card] = await client
+    .select({
+      studentId: reportCards.studentId,
+      classId: reportCards.classId,
+      termId: reportCards.termId,
+      status: reportCards.status,
+    })
+    .from(reportCards)
+    .where(eq(reportCards.id, reportCardId))
+    .limit(1)
+  if (!card) throw smsNotFound('Report card not found.')
+  if (card.status !== 'published') return 0
+
+  const [student] = await client
+    .select({
+      firstName: students.firstName,
+      lastName: students.lastName,
+      userId: students.userId,
+    })
+    .from(students)
+    .where(eq(students.id, card.studentId))
+    .limit(1)
+  if (!student) throw smsNotFound('Student not found.')
+
+  const [classRow] = await client
+    .select({ name: classes.name })
+    .from(classes)
+    .where(eq(classes.id, card.classId))
+    .limit(1)
+  const [termRow] = await client
+    .select({ name: terms.name })
+    .from(terms)
+    .where(eq(terms.id, card.termId))
+    .limit(1)
+
+  const studentName = `${student.firstName} ${student.lastName}`
+  const className = classRow?.name ?? 'their class'
+  const termName = termRow?.name ?? 'the term'
+  const title = `Report card published — ${studentName}`
+  const body = `${termName} report card for ${studentName} (${className}) is now available on the portal.`
+
+  const parentRows = await client
+    .select({
+      userId: users.id,
+      email: users.email,
+      firstName: parents.firstName,
+      lastName: parents.lastName,
+    })
+    .from(studentParents)
+    .innerJoin(parents, eq(studentParents.parentId, parents.id))
+    .innerJoin(users, eq(parents.userId, users.id))
+    .where(
+      and(
+        eq(studentParents.studentId, card.studentId),
+        eq(parents.isActive, true),
+        isNull(parents.deletedAt),
+        eq(users.isActive, true),
+        isNull(users.deletedAt),
+      ),
+    )
+
+  let notified = 0
+  for (const parent of parentRows) {
+    const notificationId = await insertNotificationIfAbsent(client, {
+      userId: parent.userId,
+      type: 'report_card_published',
+      title,
+      body,
+      link: `/portal/parent/report-cards?card=${reportCardId}&student=${card.studentId}`,
+    })
+    if (notificationId) notified += 1
+  }
+
+  if (student.userId) {
+    const notificationId = await insertNotificationIfAbsent(client, {
+      userId: student.userId,
+      type: 'report_card_published',
+      title,
+      body,
+      link: `/portal/student`,
+    })
+    if (notificationId) notified += 1
+  }
+
+  return notified
+}
+
+/**
  * Payment-verified fan-out (Phase 17C): receipt confirmation (in-app +
  * email) to every parent of the student. No-op (0) when the payment is
  * missing/verified-and-already-fanned-out or not in `verified` status.
@@ -1370,6 +1484,9 @@ export async function dispatchMessage(
   }
   if (message.kind === 'result.published') {
     return dispatchResultPublished(client, message.publicationId, config ?? {})
+  }
+  if (message.kind === 'report_card.published') {
+    return dispatchReportCardPublished(client, message.reportCardId)
   }
   if (message.kind === 'payment.verified') {
     return dispatchPaymentVerified(client, message.paymentId, config ?? {})

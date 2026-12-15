@@ -10,6 +10,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import {
   roles,
+  students,
   userInvitationRoles,
   userInvitations,
   userRoles,
@@ -23,7 +24,11 @@ import {
   invitationExpiryIso,
 } from '../utils/auth/invitations'
 import { smsConflict, smsNotFound } from '../utils/http-errors'
-import { runBatch, type SmsDb } from '../utils/pagination'
+import {
+  runBatch,
+  type D1BatchItem,
+  type SmsDb,
+} from '../utils/pagination'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -278,7 +283,7 @@ export async function acceptInvitation(
   const userId = crypto.randomUUID()
   const passwordHash = await hashPassword(input.password)
 
-  await runBatch(client, [
+  const statements: D1BatchItem[] = [
     client.insert(users).values({
       id: userId,
       name: input.name.trim(),
@@ -306,7 +311,26 @@ export async function acceptInvitation(
       .update(userInvitations)
       .set({ acceptedAt: now, updatedAt: now })
       .where(eq(userInvitations.id, invitation.id)),
-  ])
+  ]
+
+  // A student invitation links the new account to its student record so
+  // the student portal resolves the right person. Never steal an already
+  // linked account.
+  if (invitation.targetStudentId) {
+    statements.push(
+      client
+        .update(students)
+        .set({ userId, updatedAt: now })
+        .where(
+          and(
+            eq(students.id, invitation.targetStudentId),
+            isNull(students.userId),
+          ),
+        ),
+    )
+  }
+
+  await runBatch(client, statements)
 
   return { userId, email: invitation.email }
 }

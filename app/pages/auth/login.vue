@@ -2,11 +2,15 @@
 import { computed, ref } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import {
+  landingPathForRole,
   landingPathForRoles,
   PORTAL_HOMES,
+  ROLE_LABELS,
+  STAFF_ROLE_ORDER,
   type PortalRole,
 } from '~/utils/portal'
 import { needsCredentialSetup } from '~/utils/credential-setup'
+import type { RoleSlug } from '~/shared/types'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -35,13 +39,23 @@ const PORTALS: Array<{ id: PortalChoice; label: string; description: string }> =
   {
     id: 'staff',
     label: 'Staff / Admin',
-    description: 'School-wide administration and reporting.',
+    description: 'All other school roles: finance, safety, HR, admissions and more.',
   },
 ]
 
 // One credential store serves every role; the choice only decides where
-// the portal tab sends you after a successful sign-in.
-const portal = ref<PortalChoice>('parent')
+// the portal tab sends you after a successful sign-in. "Auto" lets the
+// account's assigned roles decide.
+const portal = ref<PortalChoice>('staff')
+const staffRole = ref<RoleSlug | 'auto'>('auto')
+
+const staffRoleOptions = computed(() => [
+  { label: 'Use my account roles', value: 'auto' },
+  ...STAFF_ROLE_ORDER.map((role) => ({
+    label: ROLE_LABELS[role],
+    value: role,
+  })),
+])
 
 const email = ref('')
 const password = ref('')
@@ -85,7 +99,13 @@ function safeRedirect(value: unknown): string | null {
  * the choice can never trap a user on an inaccessible surface.
  */
 function destination(): string {
-  if (portal.value !== 'staff' && auth.hasRole(portal.value)) {
+  if (portal.value === 'staff') {
+    if (staffRole.value !== 'auto' && auth.hasRole(staffRole.value)) {
+      return landingPathForRole(staffRole.value)
+    }
+    return landingPathForRoles(auth.roles)
+  }
+  if (auth.hasRole(portal.value)) {
     return PORTAL_HOMES[portal.value]
   }
   return landingPathForRoles(auth.roles)
@@ -246,6 +266,18 @@ function backToCredentials() {
         </div>
       </fieldset>
 
+      <div v-if="portal === 'staff'" class="space-y-1">
+        <VcsSelect
+          v-model="staffRole"
+          label="Staff role (optional)"
+          :options="staffRoleOptions"
+        />
+        <p class="text-xs text-text-muted">
+          Used only to choose your landing page. Your account's assigned roles
+          still control access.
+        </p>
+      </div>
+
       <VcsInput
         v-model="email"
         label="Email"
@@ -288,7 +320,9 @@ function backToCredentials() {
 
     <p v-else class="text-body-sm text-text-secondary">
       You are already signed in.
-      <NuxtLink to="/dashboard" class="text-brand-primary hover:underline">Go to dashboard</NuxtLink>
+      <NuxtLink :to="landingPathForRoles(auth.roles)" class="text-brand-primary hover:underline">
+        Go to your workspace
+      </NuxtLink>
     </p>
   </div>
 </template>

@@ -166,7 +166,17 @@ export type RoleSlug =
   | 'owner'
   | 'accountant'
   | 'security'
+  | 'head_of_security'
   | 'teacher'
+  | 'head_of_department'
+  | 'exam_officer'
+  | 'nurse'
+  | 'librarian'
+  | 'transport_officer'
+  | 'receptionist'
+  | 'hr_officer'
+  | 'counsellor'
+  | 'it_officer'
   | 'student'
   | 'parent'
 
@@ -528,6 +538,57 @@ export interface StudentEnrollmentDetail extends StudentEnrollment {
   sectionName: string | null
   sessionName: string
   termName: string | null
+}
+
+/** One active student on the year-end promotion screen. */
+export interface PromotionCandidate {
+  studentId: string
+  admissionNumber: string
+  firstName: string
+  lastName: string
+  status: string
+  classId: string
+  className: string
+  sectionName: string | null
+  enrollmentId: string
+}
+
+export interface PromotionRunResult {
+  promoted: number
+  repeated: number
+  graduated: number
+  transferred: number
+  skipped: number
+}
+
+// ---------------------------------------------------------------------------
+// Staff substitution (Student safety & operations)
+// ---------------------------------------------------------------------------
+
+export type SubstitutionStatus =
+  | 'planned'
+  | 'confirmed'
+  | 'completed'
+  | 'cancelled'
+
+export interface StaffSubstitutionItem {
+  id: string
+  personType: 'teacher' | 'staff'
+  teacherId: string | null
+  staffProfileId: string | null
+  substituteTeacherId: string
+  date: string
+  classId: string | null
+  reason: string | null
+  status: SubstitutionStatus
+  notes: string | null
+  createdById: string | null
+  createdAt: string
+  updatedAt: string
+  absentPersonName: string
+  substituteName: string
+  className: string | null
+  createdByName: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -3551,6 +3612,15 @@ export interface ReconciliationSummary {
   lines: BankStatementLine[]
 }
 
+/** Outcome of a bank statement CSV import (Finance controls). */
+export interface BankImportResult {
+  parsed: number
+  imported: number
+  skippedDuplicates: number
+  autoMatched: number
+  unmatched: number
+}
+
 export type SalaryComponentType = 'earning' | 'deduction'
 
 export interface SalaryComponent {
@@ -3620,6 +3690,28 @@ export interface PayrollItem {
   netKobo: number
   notes: string | null
   createdAt: string
+}
+
+/** One salaried staff line in the payroll-to-gate reconciliation. */
+export interface PayrollGateReconciliationRow {
+  staffProfileId: string
+  staffName: string
+  staffNumber: string
+  netKobo: number
+  gateDays: number
+  flagged: boolean
+}
+
+/** Payroll-to-gate attendance reconciliation for one monthly run. */
+export interface PayrollGateReconciliation {
+  runId: string
+  periodMonth: string
+  monthStart: string
+  monthEnd: string
+  items: PayrollGateReconciliationRow[]
+  gateOnly: PayrollGateReconciliationRow[]
+  missingGateRecords: number
+  unpaidGateActivity: number
 }
 
 export type PayslipStatus = 'draft' | 'issued' | 'void'

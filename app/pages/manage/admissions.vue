@@ -597,6 +597,8 @@ const enrollForm = reactive({
   enrollmentDate: '',
   createGuardianParent: false,
   provisionGuardianAccounts: true,
+  studentEmail: '',
+  provisionStudentAccount: true,
 })
 
 const enrollSections = computed(() =>
@@ -624,6 +626,8 @@ function openEnroll() {
   enrollForm.enrollmentDate = today()
   enrollForm.createGuardianParent = Boolean(app.guardianName)
   enrollForm.provisionGuardianAccounts = true
+  enrollForm.studentEmail = ''
+  enrollForm.provisionStudentAccount = true
   enrollError.value = null
   enrollModalOpen.value = true
 }
@@ -646,6 +650,8 @@ async function submitEnroll() {
       enrollmentDate: enrollForm.enrollmentDate,
       createGuardianParent: enrollForm.createGuardianParent,
       provisionGuardianAccounts: enrollForm.provisionGuardianAccounts,
+      studentEmail: enrollForm.studentEmail.trim() || null,
+      provisionStudentAccount: enrollForm.provisionStudentAccount,
     })
     enrollModalOpen.value = false
     detailOpen.value = false
@@ -1697,6 +1703,20 @@ async function toggleOnboarding(item: AdmissionOnboardingItem): Promise<void> {
             class="h-4 w-4 accent-brand-primary"
           >
           Email one-time portal invitations to guardians with an address
+        </label>
+        <VcsInput
+          v-model="enrollForm.studentEmail"
+          label="Student email (optional)"
+          type="email"
+          placeholder="student@example.com"
+        />
+        <label class="flex items-center gap-2 text-body-sm text-text-secondary">
+          <input
+            v-model="enrollForm.provisionStudentAccount"
+            type="checkbox"
+            class="h-4 w-4 accent-brand-primary"
+          >
+          Email a one-time student portal invitation when an address is provided
         </label>
       </form>
       <template #footer>

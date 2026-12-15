@@ -786,3 +786,12 @@ export const gateSyncEventStatusEnum = sqliteEnum([
   'rejected',
   'duplicate',
 ] as const)
+
+// Staff substitution (Student safety & operations). A planned cover can
+// be confirmed, completed or cancelled; completed/cancelled are terminal.
+export const substitutionStatusEnum = sqliteEnum([
+  'planned',
+  'confirmed',
+  'completed',
+  'cancelled',
+] as const)

@@ -7,7 +7,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  landingPathForRole,
   landingPathForRoles,
+  ROLE_LANDING,
+  ROLE_PRIORITY,
   primaryPortalRole,
 } from '../portal'
 import type { RoleSlug } from '~/shared/types'
@@ -48,6 +51,13 @@ describe('primaryPortalRole', () => {
   it('returns null for unknown or empty role lists', () => {
     expect(primaryPortalRole([])).toBeNull()
   })
+
+  it('treats every specialist role as staff, even alongside teacher', () => {
+    expect(primaryPortalRole(roles('security'))).toBeNull()
+    expect(primaryPortalRole(roles('accountant', 'teacher'))).toBeNull()
+    expect(primaryPortalRole(roles('nurse', 'parent'))).toBeNull()
+    expect(primaryPortalRole(roles('hr_officer'))).toBeNull()
+  })
 })
 
 describe('landingPathForRoles', () => {
@@ -61,5 +71,57 @@ describe('landingPathForRoles', () => {
     expect(landingPathForRoles(roles('super_admin'))).toBe('/dashboard')
     expect(landingPathForRoles(roles('admin'))).toBe('/dashboard')
     expect(landingPathForRoles([])).toBe('/dashboard')
+  })
+
+  it('routes every specialist role to the surface it owns', () => {
+    expect(landingPathForRoles(roles('owner'))).toBe('/reports/owner')
+    expect(landingPathForRoles(roles('accountant'))).toBe('/finance/invoices')
+    expect(landingPathForRoles(roles('security'))).toBe('/security')
+    expect(landingPathForRoles(roles('head_of_security'))).toBe('/security')
+    expect(landingPathForRoles(roles('hr_officer'))).toBe('/staff/contracts')
+    expect(landingPathForRoles(roles('receptionist'))).toBe('/admissions')
+    expect(landingPathForRoles(roles('exam_officer'))).toBe('/exams')
+    expect(landingPathForRoles(roles('head_of_department'))).toBe('/approvals')
+    expect(landingPathForRoles(roles('it_officer'))).toBe('/settings')
+    expect(landingPathForRoles(roles('counsellor'))).toBe('/students')
+    expect(landingPathForRoles(roles('librarian'))).toBe('/resources')
+    expect(landingPathForRoles(roles('nurse'))).toBe('/dashboard')
+    expect(landingPathForRoles(roles('transport_officer'))).toBe('/dashboard')
+  })
+
+  it('prefers staff ownership over portal access for multi-role accounts', () => {
+    expect(landingPathForRoles(roles('teacher', 'parent'))).toBe(
+      '/portal/teacher',
+    )
+    expect(landingPathForRoles(roles('security', 'teacher'))).toBe('/security')
+    expect(landingPathForRoles(roles('owner', 'parent'))).toBe('/reports/owner')
+  })
+
+  it('defines a landing page and priority entry for all 18 roles', () => {
+    const allRoles: RoleSlug[] = [
+      'super_admin',
+      'admin',
+      'owner',
+      'accountant',
+      'security',
+      'head_of_security',
+      'teacher',
+      'head_of_department',
+      'exam_officer',
+      'nurse',
+      'librarian',
+      'transport_officer',
+      'receptionist',
+      'hr_officer',
+      'counsellor',
+      'it_officer',
+      'student',
+      'parent',
+    ]
+    expect(ROLE_PRIORITY).toHaveLength(allRoles.length)
+    for (const role of allRoles) {
+      expect(ROLE_LANDING[role]).toBeTruthy()
+      expect(landingPathForRole(role)).toBe(ROLE_LANDING[role])
+    }
   })
 })

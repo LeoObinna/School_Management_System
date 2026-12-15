@@ -8,6 +8,7 @@ import { api } from './api'
 import type {
   AgeingReport,
   BankAccount,
+  BankImportResult,
   BankStatement,
   Budget,
   BudgetVarianceReport,
@@ -15,6 +16,7 @@ import type {
   ExpenseCategory,
   LedgerAccount,
   LedgerEntryRow,
+  PayrollGateReconciliation,
   PayrollRun,
   PaymentRefundRequest,
   Payslip,
@@ -167,6 +169,11 @@ export const financeOpsApi = {
     api.post<ReconciliationSummary>(
       `/finance/bank-statements/${statementId}/close`,
     ),
+  importBankStatement: (statementId: string, csv: string) =>
+    api.post<BankImportResult>(
+      `/finance/bank-statements/${statementId}/import`,
+      { csv },
+    ),
 }
 
 export const payrollApi = {
@@ -191,6 +198,8 @@ export const payrollApi = {
       params,
     }),
   getRun: (id: string) => api.get<PayrollRun>(`/payroll/runs/${id}`),
+  gateReconciliation: (id: string) =>
+    api.get<PayrollGateReconciliation>(`/payroll/runs/${id}/gate-reconciliation`),
   createRun: (body: PayrollRunCreate) =>
     api.post<PayrollRun>('/payroll/runs', body),
   submitRun: (id: string) => api.post<PayrollRun>(`/payroll/runs/${id}/submit`),

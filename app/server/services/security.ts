@@ -20,6 +20,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   like,
   or,
   sql,
@@ -464,6 +465,53 @@ export async function recordStudentGateLog(
     })
     .returning({ id: studentGateLogs.id })
   if (!created) throw smsFieldError('form', 'Gate log could not be saved.')
+
+  // Parent arrival/pick-up alert (best effort — never fail the scan if
+  // notification delivery has a problem).
+  try {
+    const parentUsers = await client
+      .select({ userId: users.id })
+      .from(studentParents)
+      .innerJoin(parents, eq(studentParents.parentId, parents.id))
+      .innerJoin(users, eq(parents.userId, users.id))
+      .where(
+        and(
+          eq(studentParents.studentId, input.studentId),
+          eq(parents.isActive, true),
+          isNull(parents.deletedAt),
+          eq(users.isActive, true),
+          isNull(users.deletedAt),
+        ),
+      )
+    if (parentUsers.length > 0) {
+      const [studentName] = await client
+        .select({ first: students.firstName, last: students.lastName })
+        .from(students)
+        .where(eq(students.id, input.studentId))
+        .limit(1)
+      const name = studentName
+        ? `${studentName.first} ${studentName.last}`
+        : 'Your child'
+      const isArrival = input.direction === 'in'
+      const time = (input.occurredAt ?? new Date().toISOString()).slice(11, 16)
+      await client.insert(notifications).values(
+        parentUsers.map((parent) => ({
+          userId: parent.userId,
+          type: 'student_gate',
+          title: isArrival
+            ? `Arrival recorded — ${name}`
+            : `Pick-up recorded — ${name}`,
+          body: isArrival
+            ? `${name} was scanned in at ${time}.`
+            : `${name} was released at ${time} to an authorised pick-up person.`,
+          link: '/portal/parent',
+        })),
+      )
+    }
+  } catch (error) {
+    console.error('[security] failed to create gate notification:', error)
+  }
+
   const [row] = await studentLogSelect(client)
     .where(eq(studentGateLogs.id, created.id))
     .limit(1)

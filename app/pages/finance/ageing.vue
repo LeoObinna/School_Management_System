@@ -12,6 +12,7 @@ const report = ref<AgeingReport | null>(null)
 const sessionId = ref('')
 const loading = ref(true)
 const loadError = ref<string | null>(null)
+const apiBase = useRuntimeConfig().public.apiBaseUrl
 
 const BUCKETS = [
   { key: 'current', label: 'Current' },
@@ -110,6 +111,36 @@ onMounted(load)
 
     <VcsCard v-if="report" class="text-body-sm text-text-secondary">
       Total outstanding: <strong>{{ formatMoney(report.totalKobo) }}</strong>
+    </VcsCard>
+
+    <VcsCard>
+      <h2 class="font-display text-h5 text-brand-primary">Accounting exports</h2>
+      <p class="mt-1 text-body-sm text-text-secondary">
+        Download the ledgers your accountant needs for the period hand-off.
+      </p>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <a
+          class="rounded-md border border-border px-3 py-2 text-body-sm text-text-primary hover:bg-surface-muted"
+          :href="`${apiBase}/finance/export/ledger?format=csv`"
+          download
+        >
+          Journal lines (CSV)
+        </a>
+        <a
+          class="rounded-md border border-border px-3 py-2 text-body-sm text-text-primary hover:bg-surface-muted"
+          :href="`${apiBase}/finance/export/invoices?format=csv`"
+          download
+        >
+          Invoices (CSV)
+        </a>
+        <a
+          class="rounded-md border border-border px-3 py-2 text-body-sm text-text-primary hover:bg-surface-muted"
+          :href="`${apiBase}/finance/export/payments?format=csv`"
+          download
+        >
+          Payments (CSV)
+        </a>
+      </div>
     </VcsCard>
   </div>
 </template>

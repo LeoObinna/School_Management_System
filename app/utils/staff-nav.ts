@@ -31,9 +31,11 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
       { to: '/teachers', label: 'Teachers', permission: 'teachers.view' },
       { to: '/staff', label: 'Staff', permission: 'staff.view' },
       { to: '/staff/contracts', label: 'HR contracts', permission: 'staff.contracts.view' },
+      { to: '/staff/substitutions', label: 'Substitutions', permission: 'staff.substitutes.manage' },
       { to: '/users', label: 'Login accounts', permission: 'users.view' },
       { to: '/roles', label: 'Roles & permissions', permission: 'roles.view' },
       { to: '/enrollments', label: 'Enrollments', permission: 'enrollments.view' },
+      { to: '/enrollments/promote', label: 'Promotion', permission: 'enrollments.update' },
     ],
   },
   {

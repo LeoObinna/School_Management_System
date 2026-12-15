@@ -174,8 +174,13 @@ describe('parseQueueMessage (17C kinds)', () => {
       kind: 'payment.verified',
       paymentId: '22222222-2222-4222-8222-222222222222',
     }
+    const reportCardMsg = {
+      kind: 'report_card.published',
+      reportCardId: '33333333-3333-4333-8333-333333333333',
+    }
     expect(parseQueueMessage(resultMsg)).toEqual(resultMsg)
     expect(parseQueueMessage(JSON.stringify(paymentMsg))).toEqual(paymentMsg)
+    expect(parseQueueMessage(reportCardMsg)).toEqual(reportCardMsg)
   })
 
   it('rejects malformed ids on the new kinds', () => {
@@ -184,6 +189,9 @@ describe('parseQueueMessage (17C kinds)', () => {
     ).toThrow(z.ZodError)
     expect(() =>
       parseQueueMessage({ kind: 'payment.verified' }),
+    ).toThrow(z.ZodError)
+    expect(() =>
+      parseQueueMessage({ kind: 'report_card.published', reportCardId: 'nope' }),
     ).toThrow(z.ZodError)
   })
 })

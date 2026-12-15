@@ -10,14 +10,16 @@
  * `payroll_runs.period_month` is unique, so the same month can never be
  * run twice (duplicate payroll rejection).
  */
-import { and, asc, desc, eq, gte, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import {
   payrollItems,
   payrollRuns,
   payslips,
   salaryComponents,
+  staffGateLogs,
   staffProfiles,
   staffSalaries,
+  teachers,
 } from '../../database/schema'
 import {
   isUniqueViolation,
@@ -34,6 +36,8 @@ import {
 import { runBatch, type D1BatchItem, type SmsDb } from '../utils/pagination'
 import { toJsonList, toJsonModel } from '../utils/serialize'
 import type {
+  PayrollGateReconciliation,
+  PayrollGateReconciliationRow,
   PayrollItem,
   PayrollRun,
   Payslip,
@@ -293,6 +297,142 @@ export async function listPayrollItems(
     staffName: `${row.firstName} ${row.lastName}`,
     staffNumber: row.staffNumber,
   }))
+}
+
+/**
+ * Payroll-to-gate reconciliation for one monthly run.
+ *
+ * Each salaried staff member should have gate attendance in the pay
+ * period. This report lists salaried staff with no gate records (paid
+ * without attendance) and staff who scanned at the gate but are not on
+ * the run (attendance without pay) so the accountant can investigate
+ * before the run is approved. Gate scans recorded against a teacher
+ * record are resolved through the shared user account.
+ */
+export async function payrollGateReconciliation(
+  runId: string,
+): Promise<PayrollGateReconciliation> {
+  const client = await db()
+  const run = await loadRun(client, runId)
+  const [year, month] = run.periodMonth.split('-').map(Number)
+  const monthStart = new Date(Date.UTC(year!, month! - 1, 1))
+  const monthEnd = new Date(Date.UTC(year!, month!, 0))
+  const startIso = `${monthStart.toISOString().slice(0, 10)}T00:00:00.000Z`
+  const endIso = `${monthEnd.toISOString().slice(0, 10)}T23:59:59.999Z`
+
+  const items = await listPayrollItems(runId)
+  const itemByStaff = new Map(items.map((item) => [item.staffProfileId, item]))
+
+  const logs = await client
+    .select({
+      staffProfileId: staffGateLogs.staffProfileId,
+      teacherId: staffGateLogs.teacherId,
+      occurredAt: staffGateLogs.occurredAt,
+    })
+    .from(staffGateLogs)
+    .where(
+      and(
+        gte(staffGateLogs.occurredAt, startIso),
+        lte(staffGateLogs.occurredAt, endIso),
+      ),
+    )
+
+  // Teacher gate scans only carry a teacher id; map it to the staff
+  // profile through the user account both records share.
+  const teacherIds = [
+    ...new Set(logs.map((log) => log.teacherId).filter(Boolean) as string[]),
+  ]
+  const teacherUserIds = new Map<string, string | null>()
+  if (teacherIds.length > 0) {
+    const rows = await client
+      .select({ id: teachers.id, userId: teachers.userId })
+      .from(teachers)
+      .where(inArray(teachers.id, teacherIds))
+    for (const row of rows) teacherUserIds.set(row.id, row.userId)
+  }
+  const userIds = [
+    ...new Set(
+      [...teacherUserIds.values()].filter(Boolean) as string[],
+    ),
+  ]
+  const profileByUser = new Map<string, string>()
+  if (userIds.length > 0) {
+    const rows = await client
+      .select({ id: staffProfiles.id, userId: staffProfiles.userId })
+      .from(staffProfiles)
+      .where(inArray(staffProfiles.userId, userIds))
+    for (const row of rows) {
+      if (row.userId) profileByUser.set(row.userId, row.id)
+    }
+  }
+
+  const daysByProfile = new Map<string, Set<string>>()
+  const addDay = (profileId: string, day: string) => {
+    const days = daysByProfile.get(profileId) ?? new Set<string>()
+    days.add(day)
+    daysByProfile.set(profileId, days)
+  }
+  for (const log of logs) {
+    const day = log.occurredAt.slice(0, 10)
+    if (log.staffProfileId) {
+      addDay(log.staffProfileId, day)
+      continue
+    }
+    if (log.teacherId) {
+      const userId = teacherUserIds.get(log.teacherId)
+      const profileId = userId ? profileByUser.get(userId) : undefined
+      if (profileId) addDay(profileId, day)
+    }
+  }
+
+  const rows: PayrollGateReconciliationRow[] = items.map((item) => {
+    const gateDays = daysByProfile.get(item.staffProfileId)?.size ?? 0
+    return {
+      staffProfileId: item.staffProfileId,
+      staffName: item.staffName ?? '',
+      staffNumber: item.staffNumber ?? '',
+      netKobo: item.netKobo,
+      gateDays,
+      flagged: gateDays === 0,
+    }
+  })
+
+  const gateOnlyIds = [...daysByProfile.keys()].filter(
+    (profileId) => !itemByStaff.has(profileId),
+  )
+  const gateOnly: PayrollGateReconciliationRow[] = []
+  if (gateOnlyIds.length > 0) {
+    const profiles = await client
+      .select({
+        id: staffProfiles.id,
+        firstName: staffProfiles.firstName,
+        lastName: staffProfiles.lastName,
+        staffNumber: staffProfiles.staffNumber,
+      })
+      .from(staffProfiles)
+      .where(inArray(staffProfiles.id, gateOnlyIds))
+    for (const profile of profiles) {
+      gateOnly.push({
+        staffProfileId: profile.id,
+        staffName: `${profile.firstName} ${profile.lastName}`,
+        staffNumber: profile.staffNumber,
+        netKobo: 0,
+        gateDays: daysByProfile.get(profile.id)?.size ?? 0,
+        flagged: true,
+      })
+    }
+  }
+
+  return {
+    runId,
+    periodMonth: run.periodMonth,
+    monthStart: monthStart.toISOString().slice(0, 10),
+    monthEnd: monthEnd.toISOString().slice(0, 10),
+    items: rows,
+    gateOnly,
+    missingGateRecords: rows.filter((row) => row.flagged).length,
+    unpaidGateActivity: gateOnly.length,
+  }
 }
 
 export async function getPayrollRun(id: string): Promise<PayrollRun> {

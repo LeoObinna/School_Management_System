@@ -261,6 +261,12 @@ async function assertReferences(
   }
 }
 
+interface InvitationRequest {
+  email: string
+  role: 'parent' | 'student'
+  targetStudentId?: string
+}
+
 interface PendingInvitation {
   email: string
   role: 'parent' | 'student'
@@ -268,34 +274,59 @@ interface PendingInvitation {
   expiresAt: string
 }
 
-/** Prepares guardian account invitations (never passwords). */
+/**
+ * Prepares one-time account invitations (never passwords). The same
+ * email can receive both parent and student roles in one invitation.
+ */
 async function buildInvitations(
   client: SmsDb,
-  emails: string[],
+  requests: InvitationRequest[],
   campusId: string,
   now: string,
   actor: EnrolmentActor,
 ): Promise<{ statements: D1BatchItem[]; invitations: PendingInvitation[] }> {
-  const unique = [...new Set(emails.map((email) => email.toLowerCase()))]
-  if (unique.length === 0) return { statements: [], invitations: [] }
+  const byEmail = new Map<
+    string,
+    { roles: Set<'parent' | 'student'>; targetStudentId: string | null }
+  >()
+  for (const request of requests) {
+    const email = request.email.trim().toLowerCase()
+    if (!email) continue
+    const entry = byEmail.get(email) ?? {
+      roles: new Set<'parent' | 'student'>(),
+      targetStudentId: null,
+    }
+    entry.roles.add(request.role)
+    if (request.role === 'student' && request.targetStudentId) {
+      entry.targetStudentId = request.targetStudentId
+    }
+    byEmail.set(email, entry)
+  }
+  if (byEmail.size === 0) return { statements: [], invitations: [] }
 
-  const [parentRole] = await client
-    .select({ id: roles.id })
+  const roleRows = await client
+    .select({ id: roles.id, slug: roles.slug })
     .from(roles)
-    .where(eq(roles.slug, 'parent'))
-    .limit(1)
-  if (!parentRole) return { statements: [], invitations: [] }
+    .where(inArray(roles.slug, ['parent', 'student']))
+  const roleBySlug = new Map(roleRows.map((row) => [row.slug, row.id]))
+  if (roleBySlug.size === 0) return { statements: [], invitations: [] }
 
+  const emails = [...byEmail.keys()]
   const taken = await client
     .select({ email: users.email })
     .from(users)
-    .where(inArray(users.email, unique))
+    .where(inArray(users.email, emails))
   const takenEmails = new Set(taken.map((row) => row.email.toLowerCase()))
 
   const statements: D1BatchItem[] = []
   const invitations: PendingInvitation[] = []
-  for (const email of unique) {
+  for (const [email, entry] of byEmail) {
     if (takenEmails.has(email)) continue
+    const roleIds = [...entry.roles]
+      .map((role) => roleBySlug.get(role))
+      .filter((roleId): roleId is string => Boolean(roleId))
+    if (roleIds.length === 0) continue
+
     const token = createInvitationToken()
     const tokenHash = await hashInvitationToken(token)
     const invitationId = crypto.randomUUID()
@@ -321,19 +352,29 @@ async function buildInvitations(
         campusId,
         tokenHash,
         expiresAt,
+        targetStudentId: entry.roles.has('student')
+          ? entry.targetStudentId
+          : null,
         createdById: actor.userId,
         createdAt: now,
         updatedAt: now,
       }),
     )
-    statements.push(
-      client.insert(userInvitationRoles).values({
-        invitationId,
-        roleId: parentRole.id,
-        createdAt: now,
-      }),
-    )
-    invitations.push({ email, role: 'parent', token, expiresAt })
+    for (const roleId of roleIds) {
+      statements.push(
+        client.insert(userInvitationRoles).values({
+          invitationId,
+          roleId,
+          createdAt: now,
+        }),
+      )
+    }
+    invitations.push({
+      email,
+      role: entry.roles.has('parent') ? 'parent' : 'student',
+      token,
+      expiresAt,
+    })
   }
   return { statements, invitations }
 }
@@ -473,9 +514,20 @@ export async function enrolApplication(
             )
               .map((row) => row.email)
               .filter((email): email is string => Boolean(email))
+      const invitationRequests: InvitationRequest[] = guardianEmails.map(
+        (email) => ({ email, role: 'parent' }),
+      )
+      const studentEmail = input.studentEmail?.trim().toLowerCase()
+      if (input.provisionStudentAccount !== false && studentEmail) {
+        invitationRequests.push({
+          email: studentEmail,
+          role: 'student',
+          targetStudentId: studentId,
+        })
+      }
       const invitations = await buildInvitations(
         client,
-        guardianEmails,
+        invitationRequests,
         campusId,
         now,
         actor,

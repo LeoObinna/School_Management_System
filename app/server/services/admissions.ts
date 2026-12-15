@@ -509,15 +509,14 @@ export async function createPublicApplication(
 }
 
 /**
- * Public status check: exact match on application number plus the
- * guardian email (case-insensitive) or phone used on the application.
- * Every mismatch throws the same generic 404 so application numbers
- * cannot be enumerated.
+ * Loads one application and verifies guardian ownership using the same
+ * factors as the public status check. Every mismatch is the same generic
+ * 404 so application numbers cannot be enumerated.
  */
-export async function getPublicApplicationStatus(
+async function loadPublicApplication(
+  client: SmsDb,
   query: AdmissionStatusQuery,
-): Promise<AdmissionStatusResponse> {
-  const client = await db()
+): Promise<typeof admissionApplications.$inferSelect> {
   const [row] = await client
     .select()
     .from(admissionApplications)
@@ -540,12 +539,38 @@ export async function getPublicApplicationStatus(
   if (!row || (!emailMatch && !phoneMatch)) {
     throw smsNotFound('No application matches those details.')
   }
+  return row
+}
+
+/**
+ * Public status check: exact match on application number plus the
+ * guardian email (case-insensitive) or phone used on the application.
+ * Every mismatch throws the same generic 404 so application numbers
+ * cannot be enumerated.
+ */
+export async function getPublicApplicationStatus(
+  query: AdmissionStatusQuery,
+): Promise<AdmissionStatusResponse> {
+  const client = await db()
+  const row = await loadPublicApplication(client, query)
 
   return {
     applicationNumber: row.applicationNumber,
     status: row.status,
     statusLabel: ADMISSION_STATUS_LABELS[row.status] ?? row.status,
   }
+}
+
+/**
+ * Resolves the application id for the public document upload after the
+ * same guardian ownership check as the status lookup.
+ */
+export async function resolvePublicApplicationId(
+  query: AdmissionStatusQuery,
+): Promise<string> {
+  const client = await db()
+  const row = await loadPublicApplication(client, query)
+  return row.id
 }
 
 export async function updateApplication(

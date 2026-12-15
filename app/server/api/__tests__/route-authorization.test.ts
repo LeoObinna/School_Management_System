@@ -31,6 +31,7 @@ const PUBLIC_ROUTES = [
   'server/api/v1/payments/paystack/webhook.post.ts',
   'server/api/v1/public/academics.get.ts',
   'server/api/v1/public/admissions/applications.post.ts',
+  'server/api/v1/public/admissions/documents.post.ts',
   'server/api/v1/public/admissions/status.get.ts',
   'server/api/v1/public/contact.post.ts',
   'server/api/v1/public/events/index.get.ts',

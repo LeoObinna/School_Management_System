@@ -128,6 +128,30 @@ export function fetchPublicApplicationStatus(
   )
 }
 
+/** Uploads one applicant document; ownership is proven by the same
+ * factors as the status check (application number + guardian contact). */
+export function uploadPublicAdmissionDocument(input: {
+  applicationNumber: string
+  guardianEmail?: string
+  guardianPhone?: string
+  documentType: string
+  file: File
+}): Promise<{ uploaded: boolean; documentCount: number; status: string }> {
+  const form = new FormData()
+  form.append('applicationNumber', input.applicationNumber)
+  if (input.guardianEmail) form.append('guardianEmail', input.guardianEmail)
+  if (input.guardianPhone) form.append('guardianPhone', input.guardianPhone)
+  form.append('documentType', input.documentType)
+  form.append('file', input.file)
+  return ofetch<{ uploaded: boolean; documentCount: number; status: string }>(
+    '/api/v1/public/admissions/documents',
+    {
+      method: 'POST',
+      body: form,
+    },
+  )
+}
+
 export function sendPublicContactMessage(
   body: ContactMessageCreate,
 ): Promise<ContactMessageResponse> {

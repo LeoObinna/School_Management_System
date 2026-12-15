@@ -5,6 +5,7 @@ import { payrollApi } from '~/services/finance-ops'
 import { formatApiError } from '~/utils/errors'
 import { formatMoney, parseNairaToKobo } from '~/shared/utils/money'
 import type {
+  PayrollGateReconciliation,
   PayrollRun,
   Payslip,
   SalaryComponent,
@@ -23,6 +24,7 @@ const salaries = ref<StaffSalary[]>([])
 const staff = ref<StaffProfile[]>([])
 const components = ref<SalaryComponent[]>([])
 const selected = ref<PayrollRun | null>(null)
+const gateReport = ref<PayrollGateReconciliation | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const busyId = ref<string | null>(null)
@@ -116,8 +118,19 @@ async function pay(run: PayrollRun) {
 
 async function open(run: PayrollRun) {
   loadError.value = null
+  gateReport.value = null
   try {
     selected.value = await payrollApi.getRun(run.id)
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  }
+}
+
+async function checkAttendance() {
+  if (!selected.value) return
+  loadError.value = null
+  try {
+    gateReport.value = await payrollApi.gateReconciliation(selected.value.id)
   } catch (e) {
     loadError.value = formatApiError(e)
   }
@@ -267,6 +280,59 @@ onMounted(load)
           <td class="text-right font-medium">{{ formatMoney(item.netKobo) }}</td>
         </tr>
       </VcsTable>
+    </VcsCard>
+
+    <VcsCard v-if="selected">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="font-display text-h5 text-brand-primary">Paid vs gate attendance</h2>
+          <p class="mt-1 text-body-sm text-text-secondary">
+            Cross-check salaried staff against gate scans for {{ selected.periodMonth }}
+            before the run is approved.
+          </p>
+        </div>
+        <VcsButton variant="secondary" @click="checkAttendance">Run attendance check</VcsButton>
+      </div>
+
+      <template v-if="gateReport">
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <VcsStatCard
+            label="No gate records"
+            :value="String(gateReport.missingGateRecords)"
+            hint="Paid but no attendance"
+          />
+          <VcsStatCard
+            label="Unpaid gate activity"
+            :value="String(gateReport.unpaidGateActivity)"
+            hint="Scanned but not on the run"
+          />
+        </div>
+
+        <div v-if="gateReport.missingGateRecords > 0" class="mt-4">
+          <h3 class="font-display text-h6 text-brand-primary">Paid without gate records</h3>
+          <ul class="mt-2 space-y-1 text-body-sm text-text-secondary">
+            <li v-for="row in gateReport.items.filter((item) => item.flagged)" :key="row.staffProfileId">
+              {{ row.staffName }} ({{ row.staffNumber }}) — {{ formatMoney(row.netKobo) }}, 0 gate days
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="gateReport.gateOnly.length > 0" class="mt-4">
+          <h3 class="font-display text-h6 text-brand-primary">Gate activity not on this run</h3>
+          <ul class="mt-2 space-y-1 text-body-sm text-text-secondary">
+            <li v-for="row in gateReport.gateOnly" :key="row.staffProfileId">
+              {{ row.staffName }} ({{ row.staffNumber }}) — {{ row.gateDays }} gate day(s)
+            </li>
+          </ul>
+        </div>
+
+        <p
+          v-if="gateReport.missingGateRecords === 0 && gateReport.gateOnly.length === 0"
+          class="mt-4 rounded-md bg-success/10 p-3 text-body-sm text-success"
+        >
+          Every staff member on this run has gate attendance recorded this month.
+        </p>
+      </template>
     </VcsCard>
 
     <VcsCard v-if="canManage">

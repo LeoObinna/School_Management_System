@@ -254,5 +254,10 @@ export const applicationEnrollSchema = z.object({
   // Account bundle: issue one-time parent invitations instead of
   // passwords. Student logins require a verified email (Phase 4).
   provisionGuardianAccounts: z.boolean().optional(),
+  // Optional student login. When supplied (and provisioning is not
+  // disabled), the student receives a one-time invitation and the
+  // accepted account is linked to the student record.
+  studentEmail: emailSchema.nullish(),
+  provisionStudentAccount: z.boolean().optional(),
 })
 export type ApplicationEnroll = z.infer<typeof applicationEnrollSchema>

@@ -5,6 +5,7 @@ import { formatApiError } from '~/utils/errors'
 import { formatMoney, parseNairaToKobo } from '~/shared/utils/money'
 import type {
   BankAccount,
+  BankImportResult,
   BankStatement,
   ReconciliationSummary,
 } from '~/shared/types'
@@ -21,6 +22,8 @@ const loading = ref(true)
 const saving = ref(false)
 const loadError = ref<string | null>(null)
 const notice = ref<string | null>(null)
+const importResult = ref<BankImportResult | null>(null)
+const importing = ref(false)
 
 const accountForm = reactive({
   name: '',
@@ -100,10 +103,34 @@ async function createStatement() {
 
 async function open(statementId: string) {
   loadError.value = null
+  importResult.value = null
   try {
     summary.value = await financeOpsApi.getReconciliation(statementId)
   } catch (e) {
     loadError.value = formatApiError(e)
+  }
+}
+
+async function importCsv(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || !summary.value) return
+  importing.value = true
+  loadError.value = null
+  importResult.value = null
+  try {
+    const csv = await file.text()
+    importResult.value = await financeOpsApi.importBankStatement(
+      summary.value.statementId,
+      csv,
+    )
+    notice.value = 'Statement imported.'
+    await open(summary.value.statementId)
+  } catch (e) {
+    loadError.value = formatApiError(e)
+  } finally {
+    importing.value = false
+    input.value = ''
   }
 }
 
@@ -284,6 +311,33 @@ onMounted(load)
             Period locked
           </VcsButton>
         </div>
+      </VcsCard>
+
+      <VcsCard v-if="canManage && summary.status === 'open'">
+        <h3 class="font-display text-h6 text-brand-primary">Import bank CSV</h3>
+        <p class="mt-1 text-body-sm text-text-secondary">
+          Upload the statement export from your bank. Duplicate lines are skipped and
+          unambiguous matches to verified payments or paid expenses are applied automatically.
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <label class="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-2 text-body-sm text-text-primary hover:bg-surface-muted">
+            <span>{{ importing ? 'Importing…' : 'Choose CSV file' }}</span>
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              class="sr-only"
+              :disabled="importing"
+              @change="importCsv"
+            >
+          </label>
+        </div>
+        <dl v-if="importResult" class="mt-4 grid gap-3 sm:grid-cols-5">
+          <div><dt class="text-body-sm text-text-muted">Parsed</dt><dd class="font-medium">{{ importResult.parsed }}</dd></div>
+          <div><dt class="text-body-sm text-text-muted">Imported</dt><dd class="font-medium">{{ importResult.imported }}</dd></div>
+          <div><dt class="text-body-sm text-text-muted">Duplicates skipped</dt><dd class="font-medium">{{ importResult.skippedDuplicates }}</dd></div>
+          <div><dt class="text-body-sm text-text-muted">Auto-matched</dt><dd class="font-medium">{{ importResult.autoMatched }}</dd></div>
+          <div><dt class="text-body-sm text-text-muted">Needs review</dt><dd class="font-medium">{{ importResult.unmatched }}</dd></div>
+        </dl>
       </VcsCard>
 
       <VcsCard v-if="canManage && summary.status === 'open'">

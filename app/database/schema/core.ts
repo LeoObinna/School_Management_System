@@ -186,6 +186,12 @@ export const userInvitations = sqliteTable(
     }),
     email: text('email').notNull(),
     phone: text('phone'),
+    /**
+     * When the invitation is for a student login, the student it should
+     * link on acceptance. Kept as a plain id to avoid a circular schema
+     * import between core and people.
+     */
+    targetStudentId: text('target_student_id'),
     /** SHA-256 hex of the single-use invitation token; the raw token is never stored. */
     tokenHash: text('token_hash').notNull(),
     expiresAt: text('expires_at').notNull(),
