@@ -16,6 +16,7 @@ import {
 } from '../../database/schema'
 import { smsConflict, smsFieldError, smsNotFound } from '../utils/http-errors'
 import { runBatch, type D1BatchItem, type SmsDb } from '../utils/pagination'
+import type { BankImportResult } from '../../shared/types'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -26,14 +27,6 @@ export interface ParsedBankLine {
   description: string
   amountKobo: number
   reference: string | null
-}
-
-export interface BankImportResult {
-  parsed: number
-  imported: number
-  skippedDuplicates: number
-  autoMatched: number
-  unmatched: number
 }
 
 function splitCsvRow(row: string): string[] {
