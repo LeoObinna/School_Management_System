@@ -20,6 +20,14 @@ import {
 
 const GENDERS = ['male', 'female', 'other'] as const
 
+const roleIdsSchema = uuidSchema
+  .array()
+  .min(1)
+  .max(10)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: 'Role IDs must be unique.',
+  })
+
 const userBaseSchema = z.object({
   name: nameSchema,
   email: emailSchema,
@@ -32,7 +40,9 @@ const userBaseSchema = z.object({
   isActive: z.boolean().optional(),
 })
 
-export const userCreateSchema = userBaseSchema
+export const userCreateSchema = userBaseSchema.extend({
+  roleIds: roleIdsSchema,
+})
 export type UserCreate = z.infer<typeof userCreateSchema>
 
 export const userUpdateSchema = userBaseSchema
@@ -60,6 +70,6 @@ export type AdminResetPassword = z.infer<typeof adminResetPasswordSchema>
 
 /** Body for PUT /users/{id}/roles — replaces the user's role set. */
 export const userRolesUpdateSchema = z.object({
-  roleIds: uuidSchema.array().min(1).max(10),
+  roleIds: roleIdsSchema,
 })
 export type UserRolesUpdate = z.infer<typeof userRolesUpdateSchema>

@@ -268,21 +268,21 @@ export const ROLES: RoleSeed[] = [
     slug: 'owner',
     name: 'Owner / Proprietor',
     description:
-      'Oversight and approvals: enrolment, finance, academic performance, staff and governance reports.',
+      'Full system access across account administration, school operations, finance, academics and audit logs.',
     isSystem: false,
   },
   {
     slug: 'accountant',
     name: 'Accountant',
     description:
-      'Finance module: fee structures, invoices, payments, receipts, expenses and financial reports.',
+      'Read-only financial reporting and transaction access. Cannot create, modify, approve or refund records.',
     isSystem: false,
   },
   {
     slug: 'security',
     name: 'Security Officer',
     description:
-      'Gate and safety module: staff attendance, drop-off/pick-up, visitors, incidents and emergencies.',
+      'Audit-log access and account/role administration, including invitations and MFA management.',
     isSystem: false,
   },
   {
@@ -487,130 +487,34 @@ const PARENT_PERMISSIONS: PermissionSlug[] = [
   'helpdesk.create',
 ]
 
-// Owner: read-only oversight across every domain plus approvals where
-// the requirements assign the owner as final approver. Operational
-// management (discounts, instalment edits, leave administration) is not
-// an owner permission.
-const OWNER_PERMISSIONS: PermissionSlug[] = [
-  'dashboard.view',
-  'students.view',
-  'parents.view',
-  'teachers.view',
-  'staff.view',
-  'academic_sessions.view',
-  'terms.view',
-  'classes.view',
-  'sections.view',
-  'subjects.view',
-  'enrollments.view',
-  'attendance.view',
-  'exam_results.view',
-  'report_cards.view',
-  'fees.view',
-  'fees.approve',
-  'invoices.view',
-  'payments.view',
-  'payments.approve',
-  'receipts.view',
-  'finance.export',
-  'admissions.view',
-  'id_cards.view',
-  'documents.view',
-  'documents.approve',
-  'documents.retention.manage',
-  'security.view',
-  'reports.view',
-  'reports.export',
-  'announcements.view',
-  'notifications.view',
-  'messages.view',
-  'events.view',
-  'gallery.view',
-  'campuses.view',
-  'departments.view',
-  'calendar.view',
-  'report_card_templates.view',
-  'approvals.view',
-  'approvals.decide',
-  'budgets.view',
-  'budgets.approve',
-  'payroll.view',
-  'payroll.approve',
-  // Phase 5 finance oversight: the owner reads (but does not execute)
-  // expense, reconciliation and ledger reporting.
-  'expenses.view',
-  'reconciliation.view',
-  'staff.contracts.view',
-  'staff.contracts.approve',
-  'custody.view',
-  'consent.view',
-  'cms.view',
-  'helpdesk.view',
-]
+// Owner: full system access (assigned ALL below).
 
-// Accountant: finance only — no grades, medical or discipline records.
+// Accountant: financial reporting and transaction visibility only.
 const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
-  'students.view',
-  'parents.view',
   'fees.view',
-  'fees.manage_structure',
-  'fees.discounts.manage',
   'invoices.view',
-  'invoices.create',
-  'invoices.update',
-  'invoices.instalments.manage',
   'payments.view',
-  'payments.record',
-  'payments.verify',
-  'payments.refund',
   'receipts.view',
-  'receipts.generate',
   'finance.export',
-  'documents.view',
-  'reports.view',
-  'reports.export',
-  'announcements.view',
-  'notifications.view',
-  'messages.view',
-  'events.view',
-  'gallery.view',
-  'staff.leave.request',
-  // Phase 27 finance operations (payroll prepared by the accountant,
-  // approved by the owner/two-person rule).
-  'payroll.view',
-  'payroll.manage',
   'expenses.view',
-  'expenses.manage',
-  'vendors.manage',
   'budgets.view',
-  'budgets.manage',
+  'payroll.view',
   'reconciliation.view',
-  'reconciliation.manage',
-  'campuses.view',
 ]
 
-// Security: gate and safety only — no grades, fees, medical or private
-// teacher-parent messages.
+// Security: audit visibility and identity/access administration only.
 const SECURITY_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
-  'students.view',
-  'teachers.view',
-  'staff.view',
-  'security.view',
-  'security.gate.manage',
-  'security.student_gate.manage',
-  'security.pickup.manage',
-  'security.visitors.manage',
-  'security.incidents.report',
-  'security.incidents.manage',
-  'security.emergency.respond',
-  'notifications.view',
-  'messages.view',
-  'staff.leave.request',
-  'gate.devices.manage',
-  'security.custody_alert.view',
-  'campuses.view',
+  'users.view',
+  'users.create',
+  'users.update',
+  'users.delete',
+  'users.invite',
+  'roles.view',
+  'roles.manage',
+  'audit_logs.view',
+  'mfa.manage',
 ]
 
 // Head of Department: teacher delivery plus department oversight and
@@ -655,12 +559,28 @@ const EXAM_OFFICER_PERMISSIONS: PermissionSlug[] = [
   'approvals.decide',
 ]
 
-// Head of Security: gate-safety process owner.
+// Head of Security: gate-safety process owner. This role is deliberately
+// separate from the identity/access administration scope above.
 const HEAD_SECURITY_PERMISSIONS: PermissionSlug[] = [
-  ...SECURITY_PERMISSIONS,
+  'dashboard.view',
+  'students.view',
+  'teachers.view',
   'staff.view',
+  'security.view',
+  'security.gate.manage',
+  'security.student_gate.manage',
+  'security.pickup.manage',
+  'security.visitors.manage',
+  'security.incidents.report',
   'security.incidents.manage',
+  'security.emergency.respond',
   'security.emergency.manage',
+  'notifications.view',
+  'messages.view',
+  'staff.leave.request',
+  'gate.devices.manage',
+  'security.custody_alert.view',
+  'campuses.view',
   'approvals.view',
   'approvals.decide',
 ]
@@ -772,7 +692,7 @@ const IT_PERMISSIONS: PermissionSlug[] = [
 export const ROLE_PERMISSIONS: Record<RoleSeed['slug'], PermissionSlug[]> = {
   super_admin: ALL,
   admin: ALL.filter((slug) => !ADMIN_EXCLUDE.includes(slug)),
-  owner: OWNER_PERMISSIONS,
+  owner: ALL,
   accountant: ACCOUNTANT_PERMISSIONS,
   security: SECURITY_PERMISSIONS,
   head_of_security: HEAD_SECURITY_PERMISSIONS,

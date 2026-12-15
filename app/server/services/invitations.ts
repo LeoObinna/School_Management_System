@@ -40,6 +40,7 @@ export const MFA_REQUIRED_ROLE_SLUGS = [
   'admin',
   'owner',
   'accountant',
+  'security',
 ] as const
 
 export interface InvitationCreateInput {

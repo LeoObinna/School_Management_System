@@ -59,7 +59,7 @@ export const ROLE_LANDING: Record<RoleSlug, string> = {
   admin: '/dashboard',
   owner: '/reports/owner',
   accountant: '/finance/invoices',
-  security: '/security',
+  security: '/users',
   head_of_security: '/security',
   teacher: '/portal/teacher',
   head_of_department: '/approvals',

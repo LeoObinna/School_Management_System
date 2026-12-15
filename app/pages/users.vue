@@ -36,6 +36,7 @@ const form = reactive({
   phone: '',
   gender: '',
   isActive: true,
+  roleIds: [] as string[],
 })
 
 // --- roles modal -----------------------------------------------------------
@@ -81,6 +82,7 @@ function openCreate() {
     phone: '',
     gender: '',
     isActive: true,
+    roleIds: [],
   })
   modalOpen.value = true
 }
@@ -95,6 +97,7 @@ function openEdit(user: UserListItem) {
     phone: user.phone ?? '',
     gender: '',
     isActive: user.isActive,
+    roleIds: [],
   })
   modalOpen.value = true
 }
@@ -119,6 +122,10 @@ async function submit() {
       if (!form.password) {
         throw new Error('Password is required when creating a user.')
       }
+      if (form.roleIds.length === 0) {
+        throw new Error('Select at least one role when creating a user.')
+      }
+      body.roleIds = form.roleIds
       await usersApi.createUser(body as never)
     }
     modalOpen.value = false
@@ -155,7 +162,8 @@ async function unlock(user: UserListItem) {
   }
 }
 
-async function softDelete(user: UserListItem) {  if (
+async function softDelete(user: UserListItem) {
+  if (
     !confirm(
       `Permanently deactivate ${user.email}? They will not be able to log in. This is reversible from the user record.`,
     )
@@ -177,7 +185,7 @@ async function openRoles(user: UserListItem) {
   try {
     // Lazy-load the picker choices once; admin-only.
     if (rolesChoices.value.length === 0) {
-      // The list endpoint returns the 5 roles; reuse it as the picker.
+      // Reuse the complete role list as the picker.
       const res = await rolesApi.listRoles()
       rolesChoices.value = res.data.map((r: RoleListItem) => ({
         id: r.id,
@@ -435,10 +443,34 @@ onMounted(async () => {
           label="Password"
           type="password"
           :required="!editing"
-          :description="editing ? 'Leave blank to keep the current password.' : undefined"
+          :description="editing ? 'Leave blank to keep the current password.' : 'Use a strong temporary password. The user must change it after signing in.'"
           minlength="8"
           maxlength="256"
         />
+        <fieldset v-if="!editing" class="space-y-2">
+          <legend class="text-body-sm font-medium text-text-primary">
+            Roles
+          </legend>
+          <p class="text-body-sm text-text-secondary">
+            Select at least one role. Privileged roles require MFA enrollment.
+          </p>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label
+              v-for="role in allRoles"
+              :key="role.id"
+              class="flex items-center gap-2 text-body-sm text-text-primary"
+            >
+              <input
+                v-model="form.roleIds"
+                :value="role.id"
+                type="checkbox"
+                class="h-4 w-4 accent-brand-primary"
+              >
+              <span>{{ role.name }}</span>
+              <span class="text-text-muted">({{ role.slug }})</span>
+            </label>
+          </div>
+        </fieldset>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <VcsInput v-model="form.phone" label="Phone" maxlength="50" />
           <VcsSelect

@@ -53,6 +53,7 @@ import {
 import { hashPassword, verifyPassword } from '../utils/auth/password'
 import { loadUserGrants } from '../utils/auth/context'
 import { runBatch, type D1BatchItem, type SmsDb } from '../utils/pagination'
+import { MFA_REQUIRED_ROLE_SLUGS } from './invitations'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -194,7 +195,7 @@ export async function getUserOrThrow(id: string): Promise<UserDetail> {
   }
   // Reuse the auth-context grant loader so permissions stay consistent
   // with what the route layer enforces (super_admin wildcard, etc.).
-  const grants = await loadUserGrants(id)
+  const grants = await loadUserGrants(id, true)
   if (!grants) {
     // Soft-deleted between the two reads above; treat as not found.
     throw smsNotFound('User not found.')
@@ -224,23 +225,42 @@ export async function getUserOrThrow(id: string): Promise<UserDetail> {
 
 export async function createUser(input: UserCreate): Promise<UserDetail> {
   const client = await db()
+  const roleRows = await client
+    .select({ id: roles.id, slug: roles.slug })
+    .from(roles)
+    .where(inArray(roles.id, input.roleIds))
+  if (roleRows.length !== input.roleIds.length) {
+    throw smsFieldError('roleIds', 'One or more roles do not exist.')
+  }
+
+  const userId = crypto.randomUUID()
   const passwordHash = await hashPassword(input.password)
+  const requiresMfa = roleRows.some((role) =>
+    (MFA_REQUIRED_ROLE_SLUGS as readonly string[]).includes(role.slug),
+  )
   try {
-    const [row] = await client
-      .insert(users)
-      .values({
+    const statements: D1BatchItem[] = [
+      client.insert(users).values({
+        id: userId,
         name: input.name,
         email: input.email,
         password: passwordHash,
         phone: input.phone || null,
         gender: input.gender ?? null,
         isActive: input.isActive ?? true,
-      })
-      .returning({ id: users.id })
-    if (!row) {
-      throw smsConflict('Could not create user.')
+        mustChangePassword: true,
+        mfaRequired: requiresMfa,
+      }) as unknown as D1BatchItem,
+    ]
+    for (const roleId of input.roleIds) {
+      statements.push(
+        client
+          .insert(userRoles)
+          .values({ userId, roleId }) as unknown as D1BatchItem,
+      )
     }
-    return getUserOrThrow(row.id)
+    await runBatch(client, statements)
+    return await getUserOrThrow(userId)
   } catch (e) {
     if (isUniqueViolation(e)) {
       throw smsConflict('A user with this email already exists.')
@@ -261,6 +281,8 @@ export async function updateUser(
   }
   if (input.password) {
     values.password = await hashPassword(input.password)
+    values.mustChangePassword = true
+    values.passwordChangedAt = null
   }
   if (input.phone === '') {
     values.phone = null
@@ -292,7 +314,12 @@ export async function adminResetPassword(
   const passwordHash = await hashPassword(newPassword)
   await client
     .update(users)
-    .set({ password: passwordHash, updatedAt: new Date().toISOString() })
+    .set({
+      password: passwordHash,
+      mustChangePassword: true,
+      passwordChangedAt: null,
+      updatedAt: new Date().toISOString(),
+    })
     .where(and(eq(users.id, id), activeUser))
 }
 
@@ -406,12 +433,15 @@ export async function setUserRoles(
   await getUserOrThrow(id)
 
   const roleRows = await client
-    .select({ id: roles.id })
+    .select({ id: roles.id, slug: roles.slug })
     .from(roles)
     .where(inArray(roles.id, input.roleIds))
   if (roleRows.length !== input.roleIds.length) {
     throw smsFieldError('roleIds', 'One or more roles do not exist.')
   }
+  const requiresMfa = roleRows.some((role) =>
+    (MFA_REQUIRED_ROLE_SLUGS as readonly string[]).includes(role.slug),
+  )
 
   // Delete existing grants then insert the new set inside one D1 batch
   // (single transaction). Drizzle's batch tuple typing is non-empty; we
@@ -421,6 +451,10 @@ export async function setUserRoles(
     client
       .delete(userRoles)
       .where(eq(userRoles.userId, id)) as unknown as D1BatchItem,
+    client
+      .update(users)
+      .set({ mfaRequired: requiresMfa, updatedAt: new Date().toISOString() })
+      .where(eq(users.id, id)) as unknown as D1BatchItem,
   ]
   for (const roleId of input.roleIds) {
     inserts.push(
@@ -550,7 +584,7 @@ export async function getRoleDetailOrThrow(
 }
 
 /**
- * Fetches all 5 role rows (admin role picker). Used by the user-management
+ * Fetches every role row (admin role picker). Used by the user-management
  * UI to populate the role checkbox list when assigning roles to a user.
  */
 export async function listRolesForPicker(): Promise<

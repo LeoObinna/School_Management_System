@@ -22,8 +22,25 @@ describe('userCreateSchema', () => {
         name: 'Ada Okafor',
         email: 'ada@example.com',
         password: 'secret123',
+        roleIds: [UUID],
       }).success,
     ).toBe(true)
+  })
+
+  it('requires at least one role and rejects duplicate role IDs', () => {
+    const account = {
+      name: 'Ada Okafor',
+      email: 'ada@example.com',
+      password: 'secret123',
+    }
+    expect(userCreateSchema.safeParse(account).success).toBe(false)
+    expect(
+      userCreateSchema.safeParse({ ...account, roleIds: [] }).success,
+    ).toBe(false)
+    expect(
+      userCreateSchema.safeParse({ ...account, roleIds: [UUID, UUID] })
+        .success,
+    ).toBe(false)
   })
 
   it('rejects a malformed email', () => {
@@ -55,6 +72,7 @@ describe('userCreateSchema', () => {
         phone: '+234 802 000 0000',
         gender: 'female',
         isActive: false,
+        roleIds: [UUID],
       }).success,
     ).toBe(true)
   })
@@ -135,7 +153,11 @@ describe('userRolesUpdateSchema', () => {
   })
 
   it('accepts up to 10 role ids', () => {
-    const ids = Array.from({ length: 10 }, () => UUID)
+    const ids = Array.from(
+      { length: 10 },
+      (_, index) =>
+        `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    )
     expect(
       userRolesUpdateSchema.safeParse({ roleIds: ids }).success,
     ).toBe(true)
@@ -145,6 +167,12 @@ describe('userRolesUpdateSchema', () => {
     const ids = Array.from({ length: 11 }, () => UUID)
     expect(
       userRolesUpdateSchema.safeParse({ roleIds: ids }).success,
+    ).toBe(false)
+  })
+
+  it('rejects duplicate role IDs', () => {
+    expect(
+      userRolesUpdateSchema.safeParse({ roleIds: [UUID, UUID] }).success,
     ).toBe(false)
   })
 

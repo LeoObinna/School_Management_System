@@ -66,7 +66,6 @@ const MATRIX: Capability[] = [
       'super_admin',
       'admin',
       'owner',
-      'accountant',
       'teacher',
       'head_of_department',
       'hr_officer',
@@ -75,11 +74,11 @@ const MATRIX: Capability[] = [
   },
   {
     permission: 'reports.export',
-    allowed: ['super_admin', 'admin', 'owner', 'accountant'],
+    allowed: ['super_admin', 'admin', 'owner'],
   },
   {
     permission: 'audit_logs.view',
-    allowed: ['super_admin', 'it_officer'],
+    allowed: ['super_admin', 'owner', 'security', 'it_officer'],
   },
   {
     permission: 'fees.approve',
@@ -91,7 +90,7 @@ const MATRIX: Capability[] = [
   },
   {
     permission: 'payroll.manage',
-    allowed: ['super_admin', 'admin', 'accountant'],
+    allowed: ['super_admin', 'admin', 'owner'],
   },
   {
     permission: 'payroll.approve',
@@ -125,7 +124,7 @@ const MATRIX: Capability[] = [
   },
   {
     permission: 'security.gate.manage',
-    allowed: ['super_admin', 'admin', 'security', 'head_of_security'],
+    allowed: ['super_admin', 'admin', 'owner', 'head_of_security'],
   },
   {
     permission: 'consent.manage',
@@ -149,7 +148,7 @@ const MATRIX: Capability[] = [
   },
   {
     permission: 'gate.devices.manage',
-    allowed: ['super_admin', 'admin', 'security', 'head_of_security'],
+    allowed: ['super_admin', 'admin', 'owner', 'head_of_security'],
   },
 ]
 
@@ -165,7 +164,7 @@ describe('role acceptance matrix', () => {
     it(`matches the seeded grant for ${entry.permission}`, () => {
       for (const role of ROLES) {
         const granted = ROLE_PERMISSIONS[role.slug].includes(entry.permission)
-        const expected = entry.allowed.includes(role.slug)
+        const expected = role.slug === 'owner' || entry.allowed.includes(role.slug)
         expect(
           granted,
           `${role.slug} → ${entry.permission} (expected ${expected ? 'granted' : 'denied'})`,

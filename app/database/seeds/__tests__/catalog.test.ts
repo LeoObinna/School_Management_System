@@ -54,14 +54,8 @@ describe('role catalog', () => {
     ])
   })
 
-  it('keeps the owner read-only except for approvals', () => {
-    const owner = ROLE_PERMISSIONS.owner
-    expect(owner).toContain('fees.approve')
-    expect(owner).toContain('approvals.decide')
-    expect(owner).not.toContain('fees.discounts.manage')
-    expect(owner).not.toContain('invoices.instalments.manage')
-    expect(owner).not.toContain('staff.leave.manage')
-    expect(owner).not.toContain('payroll.manage')
+  it('grants the owner full system access', () => {
+    expect(ROLE_PERMISSIONS.owner).toEqual([...PERMISSION_SLUGS])
   })
 
   it('grants approval decisions only to approver roles', () => {
@@ -82,27 +76,46 @@ describe('role catalog', () => {
     expect(ROLE_PERMISSIONS.it_officer).not.toContain('fees.view')
   })
 
-  it('keeps payroll preparation with the accountant and approval with the owner', () => {
-    expect(ROLE_PERMISSIONS.accountant).toContain('payroll.manage')
+  it('keeps payroll visibility read-only for the accountant and manageable by the owner', () => {
+    expect(ROLE_PERMISSIONS.accountant).toContain('payroll.view')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('payroll.manage')
     expect(ROLE_PERMISSIONS.accountant).not.toContain('payroll.approve')
+    expect(ROLE_PERMISSIONS.owner).toContain('payroll.manage')
     expect(ROLE_PERMISSIONS.owner).toContain('payroll.approve')
     expect(ROLE_PERMISSIONS.admin).not.toContain('budgets.approve')
     expect(ROLE_PERMISSIONS.owner).toContain('budgets.approve')
   })
 
-  it('grants security officers gate & safety permissions only', () => {
-    const slugs = ROLE_PERMISSIONS.security
-    expect(slugs).toContain('security.gate.manage')
-    expect(slugs).toContain('security.pickup.manage')
-    expect(slugs).not.toContain('fees.view')
-    expect(slugs).not.toContain('exam_results.enter')
+  it('limits security officers to audit and identity/access management', () => {
+    expect(ROLE_PERMISSIONS.security).toEqual([
+      'dashboard.view',
+      'users.view',
+      'users.create',
+      'users.update',
+      'users.delete',
+      'users.invite',
+      'roles.view',
+      'roles.manage',
+      'audit_logs.view',
+      'mfa.manage',
+    ])
+    expect(ROLE_PERMISSIONS.head_of_security).toContain('security.gate.manage')
+    expect(ROLE_PERMISSIONS.head_of_security).not.toContain('users.create')
   })
 
-  it('keeps accountants out of academic and security modules', () => {
-    const slugs = ROLE_PERMISSIONS.accountant
-    expect(slugs).toContain('fees.manage_structure')
-    expect(slugs).not.toContain('exam_results.enter')
-    expect(slugs).not.toContain('security.gate.manage')
+  it('limits accountants to financial reporting and transaction views', () => {
+    expect(ROLE_PERMISSIONS.accountant).toEqual([
+      'dashboard.view',
+      'fees.view',
+      'invoices.view',
+      'payments.view',
+      'receipts.view',
+      'finance.export',
+      'expenses.view',
+      'budgets.view',
+      'payroll.view',
+      'reconciliation.view',
+    ])
   })
 
   it('keeps fee-structure approval owner-only (requirements §6.5)', () => {
@@ -111,9 +124,15 @@ describe('role catalog', () => {
     expect(ROLE_PERMISSIONS.accountant).not.toContain('fees.approve')
   })
 
-  it('keeps large-refund approval with a checker, not the accountant', () => {
-    expect(ROLE_PERMISSIONS.accountant).toContain('payments.refund')
-    expect(ROLE_PERMISSIONS.accountant).not.toContain('payments.approve')
+  it('keeps all payment mutations away from the read-only accountant', () => {
+    for (const slug of [
+      'payments.record',
+      'payments.verify',
+      'payments.refund',
+      'payments.approve',
+    ] as const) {
+      expect(ROLE_PERMISSIONS.accountant).not.toContain(slug)
+    }
     expect(ROLE_PERMISSIONS.admin).toContain('payments.approve')
     expect(ROLE_PERMISSIONS.owner).toContain('payments.approve')
   })

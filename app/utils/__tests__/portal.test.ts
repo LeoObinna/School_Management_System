@@ -76,7 +76,7 @@ describe('landingPathForRoles', () => {
   it('routes every specialist role to the surface it owns', () => {
     expect(landingPathForRoles(roles('owner'))).toBe('/reports/owner')
     expect(landingPathForRoles(roles('accountant'))).toBe('/finance/invoices')
-    expect(landingPathForRoles(roles('security'))).toBe('/security')
+    expect(landingPathForRoles(roles('security'))).toBe('/users')
     expect(landingPathForRoles(roles('head_of_security'))).toBe('/security')
     expect(landingPathForRoles(roles('hr_officer'))).toBe('/staff/contracts')
     expect(landingPathForRoles(roles('receptionist'))).toBe('/admissions')
@@ -93,7 +93,7 @@ describe('landingPathForRoles', () => {
     expect(landingPathForRoles(roles('teacher', 'parent'))).toBe(
       '/portal/teacher',
     )
-    expect(landingPathForRoles(roles('security', 'teacher'))).toBe('/security')
+    expect(landingPathForRoles(roles('security', 'teacher'))).toBe('/users')
     expect(landingPathForRoles(roles('owner', 'parent'))).toBe('/reports/owner')
   })
 

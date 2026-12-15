@@ -120,7 +120,10 @@ export async function loadAuthContext(
 export type UserGrants = Omit<AuthContext, 'sessionId'>
 
 /** Loads a user's profile, role slugs and permission slugs. */
-export async function loadUserGrants(userId: string): Promise<UserGrants | null> {
+export async function loadUserGrants(
+  userId: string,
+  includeInactive = false,
+): Promise<UserGrants | null> {
   const { db } = await import('../db')
   // D1/SQLite aggregate (group_concat with DISTINCT). The LEFT JOINs
   // multiply role × permission rows, but DISTINCT collapses each set;
@@ -144,7 +147,7 @@ export async function loadUserGrants(userId: string): Promise<UserGrants | null>
     LEFT JOIN role_permissions rp ON rp.role_id = r.id
     LEFT JOIN permissions p ON p.id = rp.permission_id
     WHERE u.id = ${userId}
-      AND u.is_active = true
+      AND (${includeInactive} OR u.is_active = true)
       AND u.deleted_at IS NULL
     GROUP BY u.id
     LIMIT 1
