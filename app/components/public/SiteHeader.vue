@@ -87,12 +87,12 @@ onBeforeUnmount(() => {
       </NuxtLink>
 
       <!-- Desktop navigation -->
-      <nav class="hidden lg:flex lg:items-center lg:gap-1" aria-label="Primary">
+      <nav class="hidden xl:flex xl:items-center xl:gap-0.5" aria-label="Primary">
         <NuxtLink
           v-for="link in publicNavLinks"
           :key="link.to"
           :to="link.to"
-          class="rounded-md px-3 py-2 text-button transition-colors duration-150 hover:bg-surface-subtle hover:text-brand-primary"
+          class="whitespace-nowrap rounded-md px-3 py-2 text-button transition-colors duration-150 hover:bg-surface-subtle hover:text-brand-primary"
           :class="isActive(link.to) ? 'text-brand-primary underline decoration-brand-accent decoration-2 underline-offset-8' : 'text-text-secondary'"
           :aria-current="isActive(link.to) ? 'page' : undefined"
         >
@@ -100,36 +100,37 @@ onBeforeUnmount(() => {
         </NuxtLink>
       </nav>
 
-      <!-- Portal actions (brief §5). Pay Fees / Check Results join at xl. -->
-      <div class="hidden items-center gap-2 lg:flex">
+      <!-- Portal actions (brief §5). The full desktop bar starts at xl (it does
+           not fit at lg without wrapping); Pay Fees / Check Results join at 2xl. -->
+      <div class="hidden shrink-0 items-center gap-2 xl:flex">
         <NuxtLink
           to="/portal/parent/fees"
-          class="hidden rounded-md px-3 py-2 text-button text-text-secondary transition-colors hover:text-brand-primary xl:inline-flex"
+          class="hidden whitespace-nowrap rounded-md px-3 py-2 text-button text-text-secondary transition-colors hover:text-brand-primary 2xl:inline-flex"
         >
           Pay Fees
         </NuxtLink>
         <NuxtLink
           to="/results/checker"
-          class="hidden rounded-md px-3 py-2 text-button text-text-secondary transition-colors hover:text-brand-primary xl:inline-flex"
+          class="hidden whitespace-nowrap rounded-md px-3 py-2 text-button text-text-secondary transition-colors hover:text-brand-primary 2xl:inline-flex"
         >
           Check Results
         </NuxtLink>
         <NuxtLink
           to="/auth/login"
-          class="inline-flex h-11 items-center rounded-md border border-brand-primary px-5 text-button text-brand-primary transition-colors duration-150 hover:bg-surface-subtle"
+          class="inline-flex h-11 items-center whitespace-nowrap rounded-md border border-brand-primary px-5 text-button text-brand-primary transition-colors duration-150 hover:bg-surface-subtle"
         >
           Portal Login
         </NuxtLink>
         <NuxtLink
           to="/admissions"
-          class="inline-flex h-11 items-center rounded-md bg-brand-primary px-5 text-button text-text-inverse shadow-sm transition-colors duration-150 hover:bg-primary-dark"
+          class="inline-flex h-11 items-center whitespace-nowrap rounded-md bg-brand-primary px-5 text-button text-text-inverse shadow-sm transition-colors duration-150 hover:bg-primary-dark"
         >
           Apply Now
         </NuxtLink>
       </div>
 
       <!-- Mobile trigger + compact CTA -->
-      <div class="flex items-center gap-2 lg:hidden">
+      <div class="flex items-center gap-2 xl:hidden">
         <NuxtLink
           to="/admissions"
           class="inline-flex h-11 shrink-0 items-center rounded-md bg-brand-primary px-3 text-button text-text-inverse sm:px-4"
@@ -167,7 +168,7 @@ onBeforeUnmount(() => {
     <div
       v-if="drawerOpen"
       id="public-mobile-nav"
-      class="mobile-drawer fixed inset-0 z-50 lg:hidden"
+      class="mobile-drawer fixed inset-0 z-50 xl:hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Site menu"

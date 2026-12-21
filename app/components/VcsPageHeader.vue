@@ -17,7 +17,7 @@ defineProps<{
     </nav>
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div class="min-w-0">
-        <h1 class="text-h3 text-text-primary">{{ title }}</h1>
+        <h1 class="font-display text-h3 font-semibold text-brand-primary">{{ title }}</h1>
         <p v-if="description" class="mt-1.5 text-body text-text-secondary">
           {{ description }}
         </p>

@@ -9,6 +9,11 @@ import { reportsApi } from '~/services/reports'
 import { teachersApi } from '~/services/teachers'
 import { studentsApi } from '~/services/students'
 import { parentsApi } from '~/services/parents'
+import { approvalsApi } from '~/services/approvals'
+import { admissionsApi } from '~/services/admissions'
+import { helpdeskApi } from '~/services/helpdesk'
+import { financeApi } from '~/services/finance'
+import { formatMoney } from '~/shared/utils/money'
 import { formatApiError } from '~/utils/errors'
 import type {
   OverviewReport,
@@ -91,12 +96,95 @@ async function loadParentSelf() {
   }
 }
 
+/**
+ * "Needs attention" tiles: the few queues a staff member should act on
+ * today. Each tile is permission-gated (UX only — the APIs enforce it
+ * again) and loads independently and best-effort, so one failing count
+ * never hides the others or breaks the dashboard.
+ */
+interface AttentionItem {
+  key: string
+  label: string
+  value: string
+  hint: string
+  to: string
+  urgent: boolean
+}
+const attention = ref<AttentionItem[]>([])
+const attentionLoading = ref(false)
+
+async function loadAttention() {
+  const tasks: Array<Promise<AttentionItem | null>> = []
+  if (auth.can('approvals.view')) {
+    tasks.push(
+      approvalsApi.list({ status: 'pending' }).then(({ data }) => ({
+        key: 'approvals',
+        label: 'Pending approvals',
+        value: String(data.length),
+        hint: data.length === 1 ? 'request awaiting a decision' : 'requests awaiting a decision',
+        to: '/approvals',
+        urgent: data.length > 0,
+      })),
+    )
+  }
+  if (auth.can('admissions.view')) {
+    tasks.push(
+      admissionsApi.listApplications({ status: 'applied', perPage: 1 }).then(({ meta }) => ({
+        key: 'admissions',
+        label: 'New applications',
+        value: String(meta.total),
+        hint: 'not yet reviewed',
+        to: '/manage/admissions',
+        urgent: meta.total > 0,
+      })),
+    )
+  }
+  if (auth.can('helpdesk.view')) {
+    tasks.push(
+      helpdeskApi.list({ status: 'open', perPage: 1 }).then(({ meta }) => ({
+        key: 'helpdesk',
+        label: 'Open tickets',
+        value: String(meta.total),
+        hint: 'helpdesk requests waiting',
+        to: '/manage/helpdesk',
+        urgent: meta.total > 0,
+      })),
+    )
+  }
+  if (auth.can('invoices.view')) {
+    tasks.push(
+      financeApi.summary().then((summary) => {
+        const overdue = summary.invoicesByStatus?.overdue ?? 0
+        return {
+          key: 'fees',
+          label: 'Outstanding fees',
+          value: formatMoney(summary.totalOutstanding),
+          hint: overdue > 0
+            ? `${overdue} overdue ${overdue === 1 ? 'invoice' : 'invoices'}`
+            : 'current session',
+          to: '/finance/ageing',
+          urgent: overdue > 0,
+        }
+      }),
+    )
+  }
+  if (tasks.length === 0) return
+  attentionLoading.value = true
+  const results = await Promise.allSettled(tasks)
+  attention.value = results
+    .filter((r): r is PromiseFulfilledResult<AttentionItem | null> => r.status === 'fulfilled')
+    .map((r) => r.value)
+    .filter((item): item is AttentionItem => item !== null)
+  attentionLoading.value = false
+}
+
 async function onLogout() {
   await auth.logout()
   await router.replace('/auth/login')
 }
 
 onMounted(() => {
+  void loadAttention()
   void loadOverview()
   void loadTeacherSelf()
   void loadStudentSelf()
@@ -111,28 +199,41 @@ onMounted(() => {
       :description="`Welcome back, ${auth.user?.name ?? 'there'}.`"
     />
 
-    <VcsCard :title="`Welcome, ${auth.user?.name ?? ''}`">
-      <div class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
-        <div>
-          <p class="text-text-muted">Roles</p>
-          <p class="font-medium text-text-primary">
-            {{ auth.roles.join(', ') || '—' }}
+    <section
+      v-if="attentionLoading || attention.length > 0"
+      aria-labelledby="attention-heading"
+    >
+      <h2
+        id="attention-heading"
+        class="mb-3 text-label font-semibold uppercase tracking-[0.12em] text-brand-accent-text"
+      >
+        Needs attention
+      </h2>
+      <VcsLoadingState
+        v-if="attentionLoading && attention.length === 0"
+        variant="text"
+        :count="2"
+        label="Loading items that need attention"
+      />
+      <div v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <NuxtLink
+          v-for="item in attention"
+          :key="item.key"
+          :to="item.to"
+          class="group rounded-lg border bg-surface p-5 transition-colors hover:border-brand-primary"
+          :class="item.urgent ? 'border-l-4 border-border-default border-l-brand-accent' : 'border-border-default'"
+        >
+          <p class="text-label uppercase tracking-[0.08em] text-text-secondary">
+            {{ item.label }}
           </p>
-        </div>
-        <div>
-          <p class="text-text-muted">Permissions</p>
-          <p class="font-medium text-text-primary">
-            {{ auth.permissions.length }} granted
+          <p class="mt-2 text-h4 font-semibold text-brand-primary">{{ item.value }}</p>
+          <p class="mt-1 flex items-center justify-between gap-2 text-body-sm text-text-muted">
+            <span>{{ item.hint }}</span>
+            <span aria-hidden="true" class="text-brand-primary transition-transform group-hover:translate-x-0.5">→</span>
           </p>
-        </div>
-        <div>
-          <p class="text-text-muted">Example check</p>
-          <p class="font-medium text-text-primary">
-            students.view → {{ auth.can('students.view') ? 'yes' : 'no' }}
-          </p>
-        </div>
+        </NuxtLink>
       </div>
-    </VcsCard>
+    </section>
 
     <VcsCard
       v-if="auth.can('dashboard.view') && teacherSelf"
@@ -781,7 +882,14 @@ onMounted(() => {
     </VcsCard>
 
     <VcsCard title="System Health">
-      <HealthStatus />
+      <!-- Live status is fetched in the browser; rendering it on the server
+           too produced a different result and hydration mismatches. -->
+      <ClientOnly>
+        <HealthStatus />
+        <template #fallback>
+          <p class="text-body-sm text-text-muted">Checking system status…</p>
+        </template>
+      </ClientOnly>
     </VcsCard>
   </div>
 </template>

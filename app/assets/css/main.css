@@ -285,3 +285,12 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Grid children default to `min-width: auto`, so a wide table inside a
+   column (e.g. the list half of a list/detail page) refuses to shrink and
+   pushes the whole page wider than a phone screen. Let page-grid columns
+   shrink so VcsTable's own horizontal scroll takes over. :where() keeps
+   specificity at zero, so explicit min-w-* utilities still win. */
+:where(#main-content .grid) > * {
+  min-width: 0;
+}

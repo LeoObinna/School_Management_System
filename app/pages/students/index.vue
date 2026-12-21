@@ -198,6 +198,9 @@ async function archive(student: Student) {
 
 // --- Detail: parents + enrollments ----------------------------------------
 const selectedId = ref('')
+const selectedStudent = computed(
+  () => items.value.find((row) => row.id === selectedId.value) ?? null,
+)
 const detailParents = ref<StudentParentDetail[]>([])
 const detailEnrollments = ref<StudentEnrollmentDetail[]>([])
 const detailLoading = ref(false)
@@ -358,29 +361,23 @@ onMounted(async () => {
             </td>
             <td><VcsStatusBadge :status="student.status" /></td>
             <td class="text-right" @click.stop>
-              <div class="flex flex-wrap justify-end gap-2">
+              <div class="flex justify-end gap-1 whitespace-nowrap">
                 <VcsButton
                   size="sm"
                   variant="ghost"
                   :to="`/students/${student.id}`"
+                  :aria-label="`View profile of ${student.firstName} ${student.lastName}`"
                 >
-                  View profile
+                  Profile
                 </VcsButton>
                 <VcsButton
                   v-if="canUpdate"
                   size="sm"
                   variant="ghost"
+                  :aria-label="`Edit ${student.firstName} ${student.lastName}`"
                   @click="openEdit(student)"
                 >
                   Edit
-                </VcsButton>
-                <VcsButton
-                  v-if="canDelete"
-                  size="sm"
-                  variant="danger"
-                  @click="archive(student)"
-                >
-                  Archive
                 </VcsButton>
               </div>
             </td>
@@ -485,6 +482,23 @@ onMounted(async () => {
                 </p>
               </li>
             </ul>
+          </VcsCard>
+
+          <!-- Archiving lives here, not on every list row, so the
+               destructive action is deliberate and never the loudest
+               thing on the page. -->
+          <VcsCard v-if="canDelete && selectedStudent && selectedStudent.status !== 'archived'">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-body-sm font-medium text-text-primary">Archive this student</p>
+                <p class="mt-0.5 text-caption text-text-muted">
+                  Removes {{ selectedStudent.admissionNumber }} from active lists. Records are retained.
+                </p>
+              </div>
+              <VcsButton size="sm" variant="danger" @click="archive(selectedStudent)">
+                Archive
+              </VcsButton>
+            </div>
           </VcsCard>
         </template>
       </section>

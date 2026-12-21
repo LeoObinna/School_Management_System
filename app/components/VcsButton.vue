@@ -2,7 +2,8 @@
 /**
  * VcsButton — the single button primitive (08 §19–§20).
  *
- * Variants: primary | secondary | gold | danger | ghost
+ * Variants: primary | secondary | gold | danger | ghost | ghost-inverse
+ *           (ghost-inverse is the ghost style for dark/brand backgrounds)
  * Sizes:    sm (36px compact) | md (44px default) | lg (48px)
  *
  * Renders NuxtLink for `to`, <a> for `href`, otherwise <button>.
@@ -14,7 +15,13 @@ import type { RouteLocationRaw } from 'vue-router'
 
 const props = withDefaults(
   defineProps<{
-    variant?: 'primary' | 'secondary' | 'gold' | 'danger' | 'ghost'
+    variant?:
+      | 'primary'
+      | 'secondary'
+      | 'gold'
+      | 'danger'
+      | 'ghost'
+      | 'ghost-inverse'
     size?: 'sm' | 'md' | 'lg'
     type?: 'button' | 'submit' | 'reset'
     to?: RouteLocationRaw
@@ -45,6 +52,8 @@ const variants: Record<string, string> = {
   danger: 'bg-brand-emphasis text-text-inverse hover:opacity-90',
   ghost:
     'bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary',
+  'ghost-inverse':
+    'bg-transparent text-text-inverse underline underline-offset-4 hover:bg-white/10',
 }
 
 const sizes: Record<string, string> = {

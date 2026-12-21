@@ -58,6 +58,7 @@ import type {
 import { smsNotFound } from '../utils/http-errors'
 import type { SmsDb } from '../utils/pagination'
 import { cacheKey, getOrSet } from '../utils/cache'
+import { formatLevelLabel } from '../../shared/utils/level-label'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -600,6 +601,9 @@ async function loadPublicAcademicsFromDb(
         }
       : null,
     terms: termRows,
-    levels: levelOrder.map((name) => ({ name, classes: byLevel.get(name)! })),
+    levels: levelOrder.map((name) => ({
+      name: formatLevelLabel(name),
+      classes: byLevel.get(name)!,
+    })),
   }
 }

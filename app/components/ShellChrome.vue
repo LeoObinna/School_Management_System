@@ -55,9 +55,18 @@ const homePath = computed(() =>
 const roleLabel = computed(() =>
   props.audience === 'staff' ? 'Staff portal' : PORTAL_ROLE_LABELS[props.audience],
 )
+// Fall back to the bundled crest when no logo is uploaded or the stored
+// object cannot be loaded, so the header never shows a broken image.
+const FALLBACK_LOGO = '/logo.png'
+const logoFailed = ref(false)
 const logoSrc = computed(() =>
-  settings.value?.logoKey ? schoolSettingsApi.logoUrl() : null,
+  settings.value?.logoKey && !logoFailed.value
+    ? schoolSettingsApi.logoUrl()
+    : FALLBACK_LOGO,
 )
+function onLogoError() {
+  logoFailed.value = true
+}
 
 const menuOpen = ref(false)
 
@@ -108,16 +117,26 @@ async function onLogout() {
       Skip to main content
     </a>
 
-    <header class="relative border-b border-border-default bg-surface">
+    <header
+      class="relative border-b border-border-default border-t-[3px] border-t-brand-accent bg-surface"
+    >
+      <!--
+        Phones/tablets: brand + actions on row 1, a horizontally scrollable
+        nav on row 2. xl+: one row (brand | nav | actions), nav scrolls
+        rather than wrapping if a role has many top-level items.
+      -->
       <div
-        class="mx-auto flex w-full max-w-content flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 sm:gap-x-6 sm:gap-y-2 sm:px-4 sm:py-3"
+        class="mx-auto flex w-full max-w-content flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:gap-x-4 sm:px-4 xl:flex-nowrap"
       >
-        <NuxtLink :to="homePath" class="flex min-w-0 items-center gap-2 sm:gap-3">
+        <NuxtLink
+          :to="homePath"
+          class="flex min-w-0 flex-1 items-center gap-2 py-2.5 sm:gap-3 xl:flex-none"
+        >
           <img
-            v-if="logoSrc"
             :src="logoSrc"
             alt=""
-            class="h-8 w-8 rounded-full object-cover sm:h-9 sm:w-9"
+            @error="onLogoError"
+            class="h-8 w-8 shrink-0 rounded-full object-cover sm:h-9 sm:w-9"
           >
           <span class="min-w-0">
             <span
@@ -125,33 +144,30 @@ async function onLogout() {
             >
               {{ settings?.name ?? 'Victorious Children School' }}
             </span>
-            <span class="block text-xs text-text-muted">{{ roleLabel }}</span>
+            <span class="block text-xs font-medium uppercase tracking-[0.14em] text-brand-accent-text">{{ roleLabel }}</span>
           </span>
         </NuxtLink>
 
         <nav
-          class="flex w-full items-center gap-1 overflow-x-auto pb-1 text-sm sm:w-auto sm:overflow-visible sm:pb-0"
+          class="order-last -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-1 overflow-x-auto border-t border-border-default px-3 text-sm sm:-mx-4 sm:w-[calc(100%+2rem)] sm:px-4 xl:order-none xl:mx-0 xl:w-auto xl:min-w-0 xl:flex-1 xl:border-t-0 xl:px-0"
           :aria-label="audience === 'staff' ? 'Staff' : 'Portal'"
         >
           <NuxtLink
             v-for="item in primaryNav"
             :key="item.to"
             :to="item.to"
-            class="shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-text-secondary hover:bg-surface-muted hover:text-brand-primary"
-            exact-active-class="bg-surface-muted font-medium text-brand-primary"
+            class="shrink-0 whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-text-secondary transition-colors hover:text-brand-primary xl:py-5"
+            exact-active-class="!border-brand-accent font-medium !text-brand-primary"
           >
             {{ item.label }}
           </NuxtLink>
         </nav>
 
-        <div class="ml-auto flex items-center gap-2 sm:gap-3">
-          <span class="hidden text-sm text-text-muted lg:block">
-            {{ auth.user?.email }}
-          </span>
+        <div class="flex shrink-0 items-center gap-2 py-2.5 sm:gap-2.5">
           <button
             v-if="audience === 'staff'"
             type="button"
-            class="rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
+            class="whitespace-nowrap rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
             aria-controls="module-menu"
             :aria-expanded="menuOpen"
             @click="toggleMenu"
@@ -160,13 +176,14 @@ async function onLogout() {
           </button>
           <NuxtLink
             to="/account"
-            class="hidden rounded-md px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary sm:inline-block sm:px-3"
+            :title="auth.user?.email ? `Signed in as ${auth.user.email}` : undefined"
+            class="hidden whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary sm:inline-block sm:px-3"
           >
             Account
           </NuxtLink>
           <button
             type="button"
-            class="rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
+            class="whitespace-nowrap rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
             @click="onLogout"
           >
             Sign out
@@ -207,7 +224,7 @@ async function onLogout() {
     <main
       id="main-content"
       tabindex="-1"
-      class="mx-auto w-full max-w-content flex-1 px-4 py-8 focus:outline-none"
+      class="mx-auto w-full min-w-0 max-w-content flex-1 px-3 py-6 focus:outline-none sm:px-4 sm:py-8"
     >
       <slot />
     </main>

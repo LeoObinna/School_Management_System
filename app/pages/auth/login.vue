@@ -293,7 +293,6 @@ function backToCredentials() {
         type="password"
         required
         autocomplete="current-password"
-        placeholder="••••••••"
       />
 
       <label class="flex items-center gap-2 text-body-sm text-text-secondary">

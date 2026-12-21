@@ -6,7 +6,7 @@
  * → news/events → gallery/community → portal CTA. Header/footer come
  * from the public layout.
  *
- * Copy uses canonical facts only (name, motto, Ojodu • Lagos). Statistics,
+ * Copy uses canonical facts only (name, motto, Ojodu • Lagos). Key facts,
  * news, events, gallery covers and academic levels are live from the
  * 18A/18B public APIs; each section falls back to a clearly-marked empty
  * state until content is published.
@@ -20,8 +20,6 @@ usePublicSeo({
   path: '/',
 })
 
-const { data: stats } = await usePublicStats()
-
 // 18B: live content sections — latest news, next events, recent albums.
 const [{ data: news }, { data: upcomingEvents }, { data: albums }] =
   await Promise.all([
@@ -30,15 +28,28 @@ const [{ data: news }, { data: upcomingEvents }, { data: albums }] =
     usePublicAlbums(1, 6),
   ])
 
-const statCards = computed(() => {
-  if (!stats.value) return []
+// Key facts strip. Live headcounts were shown here before, but raw
+// numbers read as small for a growing school and disclose more than a
+// marketing page needs. Every fact below is either canonical copy used
+// elsewhere on the site or derived from the published class levels.
+const factCards = computed(() => {
+  const levels = levelStrips.value
+    .map((level) => level.label)
+    .filter((label) => label !== 'Classes')
+  const span = levels.length > 1
+    ? `${levels[0]!.replace(/\s*\(.*\)$/, '')} to ${levels[levels.length - 1]!.replace(/\s*\(.*\)$/, '')}`
+    : levels[0] ?? null
   return [
-    { label: 'Students', value: stats.value.students },
-    { label: 'Teachers', value: stats.value.teachers },
-    { label: 'Classes', value: stats.value.classes },
-    { label: 'Subjects', value: stats.value.subjects },
-  ]
+    span ? { label: 'Levels', value: span } : null,
+    { label: 'Ethos', value: 'Christian' },
+    { label: 'Location', value: 'Ojodu, Lagos' },
+    { label: 'Online', value: 'Results & fees' },
+  ].filter((card): card is { label: string; value: string } => card !== null)
 })
+
+// Album covers that failed to load (even before hydration) render the
+// branded fallback tile instead of a broken image.
+const covers = useImageFallback()
 
 const newsItems = computed(() => news.value?.data ?? [])
 const eventItems = computed(() => upcomingEvents.value?.data ?? [])
@@ -110,14 +121,7 @@ const whyItems = [
           </div>
         </div>
         <div class="relative">
-          <img
-            src="https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=Nigerian%20primary%20school%20children%20in%20neat%20uniforms%20walking%20into%20a%20bright%20modern%20school%20building%20in%20Lagos%2C%20warm%20morning%20light%2C%20welcoming%20atmosphere%2C%20photorealistic%2C%20editorial%20photography&image_size=landscape_4_3"
-            alt="Pupils of Victorious Children School arriving at the school building in Ojodu, Lagos"
-            class="w-full rounded-xl object-cover shadow-md"
-            width="1024"
-            height="768"
-            loading="eager"
-          >
+          <PublicBrandPanel eager />
         </div>
       </div>
     </section>
@@ -133,16 +137,22 @@ const whyItems = [
       </div>
     </section>
 
-    <!-- Statistics (live aggregate counts; hidden until loaded) -->
-    <section v-if="statCards.length > 0" class="bg-surface-subtle">
-      <div class="mx-auto max-w-content px-5 py-16 md:px-6 xl:px-8">
+    <!-- Key facts (canonical copy + published levels; no live headcounts) -->
+    <section class="bg-surface-subtle">
+      <div class="mx-auto max-w-content px-5 py-12 md:px-6 xl:px-8">
         <dl class="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
-          <VcsStatCard
-            v-for="card in statCards"
+          <div
+            v-for="card in factCards"
             :key="card.label"
-            :label="card.label"
-            :value="card.value"
-          />
+            class="rounded-lg border border-border-default bg-surface p-5"
+          >
+            <dt class="text-label uppercase tracking-[0.08em] text-brand-accent-text">
+              {{ card.label }}
+            </dt>
+            <dd class="mt-2 font-display text-h5 font-semibold text-brand-primary">
+              {{ card.value }}
+            </dd>
+          </div>
         </dl>
       </div>
     </section>
@@ -214,9 +224,8 @@ const whyItems = [
           </VcsButton>
           <VcsButton
             to="/admissions"
-            variant="ghost"
+            variant="ghost-inverse"
             size="lg"
-            class="text-text-inverse hover:bg-white/10 hover:text-text-inverse"
           >
             Check application status
           </VcsButton>
@@ -281,14 +290,30 @@ const whyItems = [
               v-for="album in albumItems"
               :key="album.id"
               to="/gallery"
-              class="group overflow-hidden rounded-lg shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+              class="group relative block overflow-hidden rounded-lg bg-brand-primary shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
             >
               <img
-                :src="album.coverUrl!"
-                :alt="`Photos from ${album.title}`"
+                v-if="album.coverUrl && !covers.isFailed(album.id)"
+                :ref="covers.check(album.id)"
+                :src="album.coverUrl"
+                alt=""
                 class="aspect-[4/3] w-full object-cover transition-transform duration-[var(--duration-normal)] group-hover:scale-[1.02]"
                 loading="lazy"
+                @error="covers.onError(album.id)"
               >
+              <!-- Branded fallback when an album has no cover or it fails to load. -->
+              <div
+                v-else
+                class="flex aspect-[4/3] w-full items-center justify-center"
+                aria-hidden="true"
+              >
+                <img src="/logo.png" alt="" class="h-14 w-14 rounded-xl bg-white object-contain p-1.5 opacity-90">
+              </div>
+              <span
+                class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-2.5 pt-8 text-left text-body-sm font-medium text-white"
+              >
+                {{ album.title }}
+              </span>
             </NuxtLink>
           </div>
           <div class="mt-10 text-center">

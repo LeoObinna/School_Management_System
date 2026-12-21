@@ -65,14 +65,7 @@ const values = [
             published here soon.
           </p>
         </div>
-        <img
-          src="https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=Nigerian%20primary%20school%20classroom%20with%20children%20in%20uniforms%20raising%20hands%2C%20teacher%20smiling%20at%20the%20front%2C%20bright%20airy%20room%2C%20photorealistic%2C%20editorial%20photography&image_size=landscape_4_3"
-          alt="A bright classroom at Victorious Children School"
-          class="w-full rounded-xl object-cover shadow-md"
-          width="1024"
-          height="768"
-          loading="lazy"
-        >
+        <PublicBrandPanel />
       </div>
     </section>
 
@@ -114,9 +107,8 @@ const values = [
           </VcsButton>
           <VcsButton
             to="/contact"
-            variant="ghost"
+            variant="ghost-inverse"
             size="lg"
-            class="text-text-inverse hover:bg-white/10 hover:text-text-inverse"
           >
             Contact us
           </VcsButton>

@@ -9,6 +9,10 @@ import type { PublicAlbum } from '~/shared/types'
 
 defineProps<{ album: PublicAlbum }>()
 defineEmits<{ select: [album: PublicAlbum] }>()
+
+// A cover that fails to load falls back to the same placeholder as an
+// album without images, instead of an empty or broken-image box.
+const cover = useImageFallback()
 </script>
 
 <template>
@@ -19,12 +23,21 @@ defineEmits<{ select: [album: PublicAlbum] }>()
   >
     <div class="aspect-[4/3] w-full overflow-hidden bg-surface-muted">
       <img
-        v-if="album.coverUrl"
+        v-if="album.coverUrl && !cover.isFailed('cover')"
+        :ref="cover.check('cover')"
         :src="album.coverUrl"
         :alt="`Cover photo for the album ${album.title}`"
         class="h-full w-full object-cover transition-transform duration-[var(--duration-normal)] group-hover:scale-[1.02]"
         loading="lazy"
+        @error="cover.onError('cover')"
       >
+      <div
+        v-else
+        class="flex h-full w-full items-center justify-center bg-brand-primary"
+        aria-hidden="true"
+      >
+        <img src="/logo.png" alt="" class="h-14 w-14 rounded-xl bg-white object-contain p-1.5 opacity-90">
+      </div>
     </div>
     <div class="p-4">
       <h3 class="font-display text-h5 text-brand-primary">

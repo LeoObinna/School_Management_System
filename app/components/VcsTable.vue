@@ -9,7 +9,7 @@
 </script>
 
 <template>
-  <div class="overflow-x-auto rounded-lg border border-border-default bg-surface">
+  <div class="relative overflow-x-auto rounded-lg border border-border-default bg-surface">
     <table class="w-full border-collapse text-left text-body-sm">
       <caption v-if="$slots.caption" class="sr-only">
         <slot name="caption" />
