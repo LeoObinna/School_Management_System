@@ -17,6 +17,7 @@ import { invitationAcceptSchema } from '~/shared/schemas'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
 import { acceptInvitation } from '~/server/services/invitations'
 import { writeAudit } from '~/server/utils/audit'
+import { visibleEmail } from '~/shared/utils/phone'
 
 export default defineEventHandler(async (event) => {
   const data = parseBody(invitationAcceptSchema, await readBody(event))
@@ -48,6 +49,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     message: 'Your account is ready. You can now sign in.',
-    email: result.email,
+    // A phone-only account signs in with its phone number.
+    email: visibleEmail(result.email) ?? 'your phone number',
   }
 })

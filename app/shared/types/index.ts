@@ -1958,6 +1958,8 @@ export interface StudentLifecycleEvent {
 
 export interface EnrolmentInvitation {
   email: string
+  /** Set for phone invitations; they are accepted with an SMS code. */
+  phone?: string | null
   role: 'parent' | 'student'
   token: string
   expiresAt: string

@@ -20,6 +20,32 @@ export interface ForgotPasswordResponse extends MessageResponse {
   resetToken?: string
 }
 
+export interface PhoneCodeRequestResponse extends MessageResponse {
+  /** Dev-only: present when EXPOSE_RESET_TOKENS is on and no SMS provider is set. */
+  devCode?: string
+}
+
+export interface PhoneCodeVerifyResponse {
+  token: string
+  expiresInSeconds: number
+  name: string
+  newAccount: boolean
+}
+
+/** Phone sign-in: SMS code first, then a password. */
+export const phoneAuthApi = {
+  requestCode: (phone: string) =>
+    api.post<PhoneCodeRequestResponse>('/auth/phone/request-code', { phone }),
+  verifyCode: (body: { phone: string; code: string }) =>
+    api.post<PhoneCodeVerifyResponse>('/auth/phone/verify-code', body),
+  setPassword: (body: {
+    token: string
+    password: string
+    passwordConfirmation: string
+    remember?: boolean
+  }) => api.post<AuthSessionResponse>('/auth/phone/set-password', body),
+}
+
 export const authApi = {
   forgotPassword: (email: string) =>
     api.post<ForgotPasswordResponse>('/auth/forgot-password', { email }),

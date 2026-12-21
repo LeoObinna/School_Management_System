@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountContact } from '~/utils/contact'
 import { useAuthStore } from '~/stores/auth'
 import { peopleApi } from '~/services/people'
 import { usersApi } from '~/services/users'
@@ -33,7 +34,7 @@ async function loadAccountOptions() {
     accountOptions.value = [
       { label: '— Not linked —', value: '' },
       ...res.data.map((user: UserListItem) => ({
-        label: `${user.name} <${user.email}>`,
+        label: `${user.name} <${accountContact(user)}>`,
         value: user.id,
       })),
     ]

@@ -20,7 +20,7 @@ import {
   timingSafeEqual,
 } from './encoding'
 
-export type TokenPurpose = 'session' | 'reset' | 'mfa'
+export type TokenPurpose = 'session' | 'reset' | 'mfa' | 'phone-set'
 
 export interface BaseClaims {
   pur: TokenPurpose
@@ -52,11 +52,24 @@ export interface MfaChallengeClaims extends BaseClaims {
   rem: boolean // remember-me choice from the first step
 }
 
+/**
+ * Issued after a phone sign-in code is verified. It lets the holder set
+ * a password once (bound to the current password fingerprint) and
+ * carries no other authority.
+ */
+export interface PhoneSetClaims extends BaseClaims {
+  pur: 'phone-set'
+  sub: string // user id
+  fp: string // password fingerprint — void once the password changes
+}
+
 type ClaimsFor<P extends TokenPurpose> = P extends 'session'
   ? SessionClaims
   : P extends 'reset'
     ? ResetClaims
-    : MfaChallengeClaims
+    : P extends 'phone-set'
+      ? PhoneSetClaims
+      : MfaChallengeClaims
 
 async function hmac(secret: string, message: string): Promise<Uint8Array> {
   const key = await globalThis.crypto.subtle.importKey(
@@ -174,3 +187,6 @@ export const RESET_TOKEN_TTL_SECONDS = 60 * 60
 
 /** MFA challenge lifetime (seconds) — 5 minutes. */
 export const MFA_CHALLENGE_TTL_SECONDS = 5 * 60
+
+/** Time to choose a password after a phone code is verified. */
+export const PHONE_SET_TTL_SECONDS = 15 * 60

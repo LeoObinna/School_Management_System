@@ -280,11 +280,11 @@ function backToCredentials() {
 
       <VcsInput
         v-model="email"
-        label="Email"
-        type="email"
+        label="Email or phone number"
+        type="text"
         required
         autocomplete="username"
-        placeholder="you@school.edu"
+        description="Parents can use the phone number the school has on file."
       />
 
       <VcsInput
@@ -310,11 +310,18 @@ function backToCredentials() {
         {{ pending ? 'Signing in…' : 'Sign in' }}
       </VcsButton>
 
-      <p class="text-center text-body-sm">
-        <NuxtLink to="/auth/forgot-password" class="text-brand-primary hover:underline">
-          Forgot your password?
-        </NuxtLink>
-      </p>
+      <div class="space-y-2 border-t border-border-default pt-4 text-center text-body-sm">
+        <p>
+          <NuxtLink to="/auth/phone" class="font-medium text-brand-primary hover:underline">
+            First time, or forgot your password? Get a code by SMS
+          </NuxtLink>
+        </p>
+        <p>
+          <NuxtLink to="/auth/forgot-password" class="text-text-secondary hover:underline">
+            Reset by email instead
+          </NuxtLink>
+        </p>
+      </div>
     </form>
 
     <p v-else class="text-body-sm text-text-secondary">

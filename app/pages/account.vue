@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountContact } from '~/utils/contact'
 /**
  * Account settings (any authenticated user): update display name/phone
  * and change the password. Email and role changes remain admin-managed.
@@ -102,7 +103,7 @@ async function changePassword() {
         />
         <div>
           <span class="block text-body-sm font-semibold text-text-primary">Email</span>
-          <p class="text-body-sm text-text-secondary">{{ auth.user?.email }}</p>
+          <p class="text-body-sm text-text-secondary">{{ accountContact(auth.user) }}</p>
         </div>
 
         <p v-if="profileError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">

@@ -46,6 +46,10 @@ export const RATE_LIMIT_RULES = {
   // Phase 27 credential hardening.
   mfa: { maxAttempts: 10, windowSeconds: 300 }, // 10 / 5 min
   'invitation-accept': { maxAttempts: 10, windowSeconds: 900 }, // 10 / 15 min
+  // Phone sign-in (per IP; each phone number has its own cap in
+  // phone-codes.ts because every SMS costs money).
+  'phone-code': { maxAttempts: 5, windowSeconds: 900 }, // 5 / 15 min
+  'phone-verify': { maxAttempts: 10, windowSeconds: 600 }, // 10 / 10 min
 } as const satisfies Record<string, RateLimitRule>
 
 export type RateLimitScope = keyof typeof RATE_LIMIT_RULES
@@ -118,6 +122,14 @@ export const loginThrottler = new SlidingWindowLimiter(
 /** In-memory fallback limiters, one per scope. */
 const memoryLimiters: Record<RateLimitScope, SlidingWindowLimiter> = {
   login: loginThrottler,
+  'phone-code': new SlidingWindowLimiter(
+    RATE_LIMIT_RULES['phone-code'].maxAttempts,
+    RATE_LIMIT_RULES['phone-code'].windowSeconds,
+  ),
+  'phone-verify': new SlidingWindowLimiter(
+    RATE_LIMIT_RULES['phone-verify'].maxAttempts,
+    RATE_LIMIT_RULES['phone-verify'].windowSeconds,
+  ),
   'forgot-password': new SlidingWindowLimiter(
     RATE_LIMIT_RULES['forgot-password'].maxAttempts,
     RATE_LIMIT_RULES['forgot-password'].windowSeconds,

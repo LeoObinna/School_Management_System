@@ -1702,7 +1702,7 @@ async function toggleOnboarding(item: AdmissionOnboardingItem): Promise<void> {
             type="checkbox"
             class="h-4 w-4 accent-brand-primary"
           >
-          Email one-time portal invitations to guardians with an address
+          Invite guardians to the parent portal (by email, or by phone for guardians without email)
         </label>
         <VcsInput
           v-model="enrollForm.studentEmail"

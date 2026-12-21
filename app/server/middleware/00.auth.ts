@@ -45,6 +45,9 @@ const CSRF_EXEMPT_PATHS = new Set([
   '/api/v1/auth/reset-password',
   '/api/v1/auth/mfa/verify',
   '/api/v1/auth/invitations/accept',
+  '/api/v1/auth/phone/request-code',
+  '/api/v1/auth/phone/verify-code',
+  '/api/v1/auth/phone/set-password',
 ])
 
 /**

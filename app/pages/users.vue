@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountContact } from '~/utils/contact'
 import { useAuthStore } from '~/stores/auth'
 import { usersApi, rolesApi } from '~/services/users'
 import { usePaginated } from '~/composables/usePaginated'
@@ -139,7 +140,7 @@ async function submit() {
 
 async function toggleActive(user: UserListItem) {
   const verb = user.isActive ? 'Deactivate' : 'Reactivate'
-  if (!confirm(`${verb} ${user.email}?`)) return
+  if (!confirm(`${verb} ${accountContact(user)}?`)) return
   try {
     await usersApi.updateUser(user.id, { isActive: !user.isActive })
     await refresh()
@@ -165,7 +166,7 @@ async function unlock(user: UserListItem) {
 async function softDelete(user: UserListItem) {
   if (
     !confirm(
-      `Permanently deactivate ${user.email}? They will not be able to log in. This is reversible from the user record.`,
+      `Permanently deactivate ${accountContact(user)}? They will not be able to log in. This is reversible from the user record.`,
     )
   )
     return
@@ -344,7 +345,7 @@ onMounted(async () => {
       </template>
       <tr v-for="user in items" :key="user.id">
         <td class="font-medium text-text-primary">{{ user.name }}</td>
-        <td class="text-text-secondary">{{ user.email }}</td>
+        <td class="text-text-secondary">{{ accountContact(user) }}</td>
         <td class="text-text-secondary">{{ formatRoles(user.roles) }}</td>
         <td>
           <VcsStatusBadge :status="user.isActive ? 'active' : 'inactive'" />
@@ -506,7 +507,7 @@ onMounted(async () => {
     <!-- Manage roles modal -->
     <VcsModal
       :open="rolesModalOpen"
-      :title="rolesTarget ? `Roles — ${rolesTarget.email}` : 'Roles'"
+      :title="rolesTarget ? `Roles — ${accountContact(rolesTarget)}` : 'Roles'"
       @close="rolesModalOpen = false"
     >
       <div class="space-y-3">
@@ -554,7 +555,7 @@ onMounted(async () => {
     <VcsModal
       :open="resetModalOpen"
       :title="
-        resetTarget ? `Reset password — ${resetTarget.email}` : 'Reset password'
+        resetTarget ? `Reset password — ${accountContact(resetTarget)}` : 'Reset password'
       "
       @close="resetModalOpen = false"
     >

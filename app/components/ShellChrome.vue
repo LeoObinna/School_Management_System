@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountContact } from '~/utils/contact'
 /**
  * Role-aware authenticated chrome (staff + student/parent/teacher portals).
  *
@@ -176,7 +177,7 @@ async function onLogout() {
           </button>
           <NuxtLink
             to="/account"
-            :title="auth.user?.email ? `Signed in as ${auth.user.email}` : undefined"
+            :title="auth.user ? `Signed in as ${accountContact(auth.user)}` : undefined"
             class="hidden whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-brand-primary sm:inline-block sm:px-3"
           >
             Account

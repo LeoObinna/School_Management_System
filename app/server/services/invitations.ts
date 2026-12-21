@@ -7,10 +7,13 @@
  * Accepting the invitation creates the account already activated — the
  * user chose their own password, so no forced change is needed.
  */
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 import {
+  parents,
   roles,
+  staffProfiles,
   students,
+  teachers,
   userInvitationRoles,
   userInvitations,
   userRoles,
@@ -23,6 +26,19 @@ import {
   hashInvitationToken,
   invitationExpiryIso,
 } from '../utils/auth/invitations'
+import {
+  canLinkProfile,
+  missingRoleIds,
+  profileLinks,
+  rolesRequireMfa,
+  type ProfileLink,
+  type ProfileTargets,
+} from '../utils/auth/account-linking'
+import {
+  normalizePhone,
+  placeholderEmailForPhone,
+  visibleEmail,
+} from '../../shared/utils/phone'
 import { smsConflict, smsNotFound } from '../utils/http-errors'
 import {
   runBatch,
@@ -43,16 +59,115 @@ export const MFA_REQUIRED_ROLE_SLUGS = [
   'security',
 ] as const
 
-export interface InvitationCreateInput {
-  email: string
+export interface InvitationCreateInput extends ProfileTargets {
+  /** Optional when a phone number is given (phone-only accounts). */
+  email?: string | null
   phone?: string | null
   roleIds: string[]
   campusId?: string | null
 }
 
+export interface InvitationCreateOptions {
+  /**
+   * The caller may also manage users. Only then does an address that
+   * already has an account gain the roles directly, instead of the
+   * request failing.
+   */
+  canGrantExistingAccount?: boolean
+}
+
+export type InvitationCreateResult =
+  | {
+      kind: 'invited'
+      invitation: InvitationListItem
+      token: string
+      expiresAt: string
+    }
+  | {
+      kind: 'granted'
+      userId: string
+      email: string
+      addedRoles: { id: string; name: string; slug: string }[]
+      linked: ProfileLink[]
+    }
+
+const PROFILE_LABEL: Record<ProfileLink['kind'], string> = {
+  student: 'pupil',
+  parent: 'parent',
+  teacher: 'teacher',
+  staff: 'staff',
+}
+
+/** Current owner of each named record; throws if a record is missing. */
+async function loadProfileOwners(
+  client: SmsDb,
+  links: ProfileLink[],
+): Promise<Map<string, string | null>> {
+  const owners = new Map<string, string | null>()
+  for (const link of links) {
+    const table =
+      link.kind === 'student'
+        ? students
+        : link.kind === 'parent'
+          ? parents
+          : link.kind === 'teacher'
+            ? teachers
+            : staffProfiles
+    const [row] = await client
+      .select({ userId: table.userId })
+      .from(table)
+      .where(and(eq(table.id, link.id), isNull(table.deletedAt)))
+      .limit(1)
+    if (!row) {
+      throw smsNotFound(`The ${PROFILE_LABEL[link.kind]} record was not found.`)
+    }
+    owners.set(`${link.kind}:${link.id}`, row.userId)
+  }
+  return owners
+}
+
+/**
+ * Statements that set each record's user_id. The `user_id IS NULL`
+ * guard means a record already linked to another login is never taken.
+ */
+export function profileLinkStatements(
+  client: SmsDb,
+  links: ProfileLink[],
+  userId: string,
+  now: string,
+): D1BatchItem[] {
+  return links.map((link) => {
+    switch (link.kind) {
+      case 'student':
+        return client
+          .update(students)
+          .set({ userId, updatedAt: now })
+          .where(and(eq(students.id, link.id), isNull(students.userId)))
+      case 'parent':
+        return client
+          .update(parents)
+          .set({ userId, updatedAt: now })
+          .where(and(eq(parents.id, link.id), isNull(parents.userId)))
+      case 'teacher':
+        return client
+          .update(teachers)
+          .set({ userId, updatedAt: now })
+          .where(and(eq(teachers.id, link.id), isNull(teachers.userId)))
+      case 'staff':
+        return client
+          .update(staffProfiles)
+          .set({ userId, updatedAt: now })
+          .where(
+            and(eq(staffProfiles.id, link.id), isNull(staffProfiles.userId)),
+          )
+    }
+  }) as D1BatchItem[]
+}
+
 export interface InvitationListItem {
   id: string
-  email: string
+  /** Null for a phone-only invitation. */
+  email: string | null
   phone: string | null
   roles: { id: string; name: string; slug: string }[]
   campusId: string | null
@@ -71,22 +186,25 @@ function normalizeEmail(email: string): string {
 export async function createInvitation(
   input: InvitationCreateInput,
   createdById: string | null,
-): Promise<{ invitation: InvitationListItem; token: string; expiresAt: string }> {
+  options: InvitationCreateOptions = {},
+): Promise<InvitationCreateResult> {
   const client = await db()
-  const email = normalizeEmail(input.email)
+  const phone = normalizePhone(input.phone)
+  if (input.phone && !phone) {
+    throw smsConflict('Enter a valid phone number, for example 0803 123 4567.')
+  }
+  const email = input.email
+    ? normalizeEmail(input.email)
+    : phone
+      ? placeholderEmailForPhone(phone)
+      : null
+  if (!email) {
+    throw smsConflict('Enter an email address or a phone number.')
+  }
   const roleIds = [...new Set(input.roleIds)]
 
   if (roleIds.length === 0) {
     throw smsConflict('Select at least one role for the invitation.')
-  }
-
-  const existingUser = await client
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.email, email), isNull(users.deletedAt)))
-    .limit(1)
-  if (existingUser.length > 0) {
-    throw smsConflict('An account already exists for this email address.')
   }
 
   const roleRows = await client
@@ -95,6 +213,47 @@ export async function createInvitation(
     .where(inArray(roles.id, roleIds))
   if (roleRows.length !== roleIds.length) {
     throw smsNotFound('One or more selected roles no longer exist.')
+  }
+
+  const links = profileLinks(input)
+  const owners = await loadProfileOwners(client, links)
+
+  const [existingUser] = await client
+    .select({ id: users.id, mfaRequired: users.mfaRequired })
+    .from(users)
+    .where(
+      and(
+        phone
+          ? or(eq(users.email, email), eq(users.phone, phone))
+          : eq(users.email, email),
+        isNull(users.deletedAt),
+      ),
+    )
+    .limit(1)
+
+  if (existingUser) {
+    if (!options.canGrantExistingAccount) {
+      throw smsConflict(
+        'An account already exists for this email address or phone number. Someone who can manage users can add the role to that account.',
+      )
+    }
+    return grantToExistingAccount(client, {
+      userId: existingUser.id,
+      email,
+      alreadyMfaRequired: existingUser.mfaRequired,
+      roleRows,
+      links,
+      owners,
+      campusId: input.campusId ?? null,
+    })
+  }
+
+  for (const link of links) {
+    if (owners.get(`${link.kind}:${link.id}`)) {
+      throw smsConflict(
+        `That ${PROFILE_LABEL[link.kind]} record is already linked to another account.`,
+      )
+    }
   }
 
   const now = new Date().toISOString()
@@ -110,7 +269,9 @@ export async function createInvitation(
       .set({ revokedAt: now, updatedAt: now })
       .where(
         and(
-          eq(userInvitations.email, email),
+          phone
+            ? or(eq(userInvitations.email, email), eq(userInvitations.phone, phone))
+            : eq(userInvitations.email, email),
           isNull(userInvitations.acceptedAt),
           isNull(userInvitations.revokedAt),
         ),
@@ -118,8 +279,12 @@ export async function createInvitation(
     client.insert(userInvitations).values({
       id: invitationId,
       email,
-      phone: input.phone ?? null,
+      phone,
       campusId: input.campusId ?? null,
+      targetStudentId: input.targetStudentId ?? null,
+      targetParentId: input.targetParentId ?? null,
+      targetTeacherId: input.targetTeacherId ?? null,
+      targetStaffProfileId: input.targetStaffProfileId ?? null,
       tokenHash,
       expiresAt,
       createdById,
@@ -135,12 +300,13 @@ export async function createInvitation(
   await runBatch(client, statements)
 
   return {
+    kind: 'invited',
     token,
     expiresAt,
     invitation: {
       id: invitationId,
-      email,
-      phone: input.phone ?? null,
+      email: visibleEmail(email),
+      phone,
       roles: roleRows,
       campusId: input.campusId ?? null,
       expiresAt,
@@ -149,6 +315,84 @@ export async function createInvitation(
       createdAt: now,
       pending: true,
     },
+  }
+}
+
+/**
+ * Adds the missing roles to an account that already exists and links
+ * the named records to it. Used for staff who are also parents, and any
+ * person who gains a second role.
+ */
+async function grantToExistingAccount(
+  client: SmsDb,
+  input: {
+    userId: string
+    email: string
+    alreadyMfaRequired: boolean
+    roleRows: { id: string; name: string; slug: string }[]
+    links: ProfileLink[]
+    owners: Map<string, string | null>
+    campusId: string | null
+  },
+): Promise<InvitationCreateResult> {
+  for (const link of input.links) {
+    if (!canLinkProfile(input.owners.get(`${link.kind}:${link.id}`), input.userId)) {
+      throw smsConflict(
+        `That ${PROFILE_LABEL[link.kind]} record is already linked to another account.`,
+      )
+    }
+  }
+
+  const current = await client
+    .select({ roleId: userRoles.roleId })
+    .from(userRoles)
+    .where(eq(userRoles.userId, input.userId))
+  const toAdd = missingRoleIds(
+    current.map((row) => row.roleId),
+    input.roleRows.map((role) => role.id),
+  )
+  const addedRoles = input.roleRows.filter((role) => toAdd.includes(role.id))
+  const now = new Date().toISOString()
+  const newLinks = input.links.filter(
+    (link) => !input.owners.get(`${link.kind}:${link.id}`),
+  )
+
+  const statements: D1BatchItem[] = [
+    ...toAdd.map((roleId) =>
+      client.insert(userRoles).values({
+        userId: input.userId,
+        roleId,
+        campusId: input.campusId,
+        createdAt: now,
+      }),
+    ),
+    ...profileLinkStatements(client, newLinks, input.userId, now),
+  ]
+  // Adding a privileged role turns MFA on; it is never turned off here.
+  if (
+    !input.alreadyMfaRequired &&
+    rolesRequireMfa(
+      addedRoles.map((role) => role.slug),
+      MFA_REQUIRED_ROLE_SLUGS,
+    )
+  ) {
+    statements.push(
+      client
+        .update(users)
+        .set({ mfaRequired: true, updatedAt: now })
+        .where(eq(users.id, input.userId)),
+    )
+  }
+  if (statements.length > 0) {
+    await runBatch(client, statements)
+  }
+
+  return {
+    kind: 'granted',
+    userId: input.userId,
+    email: input.email,
+    addedRoles,
+    linked: newLinks,
   }
 }
 
@@ -191,7 +435,7 @@ export async function listInvitations(): Promise<InvitationListItem[]> {
   const now = Date.now()
   return rows.map((row) => ({
     id: row.id,
-    email: row.email,
+    email: visibleEmail(row.email),
     phone: row.phone,
     roles: rolesByInvitation.get(row.id) ?? [],
     campusId: row.campusId,
@@ -255,6 +499,60 @@ export async function acceptInvitation(
     throw smsNotFound('This invitation is invalid or has expired.')
   }
 
+  const userId = crypto.randomUUID()
+  const statements = await accountFromInvitationStatements(client, invitation, {
+    userId,
+    name: input.name,
+    passwordHash: await hashPassword(input.password),
+    mustChangePassword: false,
+    now,
+  })
+  await runBatch(client, statements)
+
+  return { userId, email: invitation.email }
+}
+
+type InvitationRow = typeof userInvitations.$inferSelect
+
+/** A pending, unexpired invitation for this phone number, if any. */
+export async function findPendingInvitationByPhone(
+  client: SmsDb,
+  phone: string,
+  nowMs: number = Date.now(),
+): Promise<InvitationRow | null> {
+  const rows = await client
+    .select()
+    .from(userInvitations)
+    .where(
+      and(
+        eq(userInvitations.phone, phone),
+        isNull(userInvitations.acceptedAt),
+        isNull(userInvitations.revokedAt),
+      ),
+    )
+    .orderBy(desc(userInvitations.createdAt))
+    .limit(1)
+  const row = rows[0]
+  return row && new Date(row.expiresAt).getTime() > nowMs ? row : null
+}
+
+/**
+ * The batch that turns an invitation into an account: the user row, its
+ * roles, the accepted mark, and the links to the named records. Shared
+ * by the invitation link and the phone-code sign-in.
+ */
+export async function accountFromInvitationStatements(
+  client: SmsDb,
+  invitation: InvitationRow,
+  options: {
+    userId: string
+    name: string
+    passwordHash: string
+    mustChangePassword: boolean
+    now: string
+  },
+): Promise<D1BatchItem[]> {
+  const { userId, now } = options
   const roleLinks = await client
     .select({ roleId: userInvitationRoles.roleId })
     .from(userInvitationRoles)
@@ -268,32 +566,37 @@ export async function acceptInvitation(
     .select({ slug: roles.slug })
     .from(roles)
     .where(inArray(roles.id, roleIds))
-  const requiresMfa = roleRows.some((role) =>
-    (MFA_REQUIRED_ROLE_SLUGS as readonly string[]).includes(role.slug),
+  const requiresMfa = rolesRequireMfa(
+    roleRows.map((role) => role.slug),
+    MFA_REQUIRED_ROLE_SLUGS,
   )
 
   const existingUser = await client
     .select({ id: users.id })
     .from(users)
-    .where(and(eq(users.email, invitation.email), isNull(users.deletedAt)))
+    .where(
+      and(
+        invitation.phone
+          ? or(eq(users.email, invitation.email), eq(users.phone, invitation.phone))
+          : eq(users.email, invitation.email),
+        isNull(users.deletedAt),
+      ),
+    )
     .limit(1)
   if (existingUser.length > 0) {
-    throw smsConflict('An account already exists for this email address.')
+    throw smsConflict('An account already exists for this email address or phone number.')
   }
 
-  const userId = crypto.randomUUID()
-  const passwordHash = await hashPassword(input.password)
-
-  const statements: D1BatchItem[] = [
+  return [
     client.insert(users).values({
       id: userId,
-      name: input.name.trim(),
+      name: options.name.trim(),
       email: invitation.email,
       phone: invitation.phone,
-      password: passwordHash,
+      password: options.passwordHash,
       isActive: true,
-      emailVerifiedAt: now,
-      mustChangePassword: false,
+      emailVerifiedAt: visibleEmail(invitation.email) ? now : null,
+      mustChangePassword: options.mustChangePassword,
       passwordChangedAt: now,
       mfaRequired: requiresMfa,
       mfaEnabled: false,
@@ -312,28 +615,11 @@ export async function acceptInvitation(
       .update(userInvitations)
       .set({ acceptedAt: now, updatedAt: now })
       .where(eq(userInvitations.id, invitation.id)),
+    // Link the new account to the pupil, parent, teacher or staff record
+    // the invitation names, so each portal resolves the right person.
+    // The user_id IS NULL guard never takes an already linked record.
+    ...profileLinkStatements(client, profileLinks(invitation), userId, now),
   ]
-
-  // A student invitation links the new account to its student record so
-  // the student portal resolves the right person. Never steal an already
-  // linked account.
-  if (invitation.targetStudentId) {
-    statements.push(
-      client
-        .update(students)
-        .set({ userId, updatedAt: now })
-        .where(
-          and(
-            eq(students.id, invitation.targetStudentId),
-            isNull(students.userId),
-          ),
-        ),
-    )
-  }
-
-  await runBatch(client, statements)
-
-  return { userId, email: invitation.email }
 }
 
 export const INVITATION_TTL = { days: INVITATION_TTL_DAYS } as const

@@ -5,6 +5,9 @@
  * HTTP-only session cookie and returns the user with roles/permissions
  * and a CSRF token. The same generic error is returned for unknown email
  * and wrong password to avoid account enumeration.
+ *
+ * The `email` field accepts an email address or a phone number (any
+ * common Nigerian format), since most parents sign in by phone.
  */
 import {
   defineEventHandler,
@@ -16,6 +19,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm'
 import { users } from '~/database/schema'
 import { loginSchema } from '~/shared/schemas'
+import { normalizePhone } from '~/shared/utils/phone'
 import { verifyPassword } from '~/server/utils/auth/password'
 import { issueSession } from '~/server/utils/auth/session-service'
 import {
@@ -35,8 +39,10 @@ import { parseBody } from '~/server/utils/validation'
 export default defineEventHandler(async (event) => {
   const data = parseBody(loginSchema, await readBody(event))
 
+  const phone = data.email.includes('@') ? null : normalizePhone(data.email)
+  const identifier = phone ?? data.email
   const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
-  const throttleKey = `${ip}:${data.email}`
+  const throttleKey = `${ip}:${identifier}`
   const limit = await checkRateLimit(event, 'login', throttleKey)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)
@@ -51,7 +57,12 @@ export default defineEventHandler(async (event) => {
   const [user] = await db
     .select()
     .from(users)
-    .where(and(eq(users.email, data.email), isNull(users.deletedAt)))
+    .where(
+      and(
+        phone ? eq(users.phone, phone) : eq(users.email, data.email),
+        isNull(users.deletedAt),
+      ),
+    )
     .limit(1)
 
   const valid = user ? await verifyPassword(data.password, user.password) : false
@@ -115,12 +126,12 @@ export default defineEventHandler(async (event) => {
       action: 'auth.login.failed',
       resource: 'auth',
       description: 'Failed login attempt.',
-      metadata: { email: data.email },
+      metadata: { identifier },
     })
     throw createError({
       statusCode: 401,
       statusMessage: 'Unauthorized',
-      message: 'Invalid email or password.',
+      message: 'Invalid sign-in details. Check your email or phone number and password.',
     })
   }
 

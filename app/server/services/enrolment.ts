@@ -10,7 +10,7 @@
  * matching the Phase 1 identity rules. Student logins wait for Phase 4
  * because the student profile has no verified email yet.
  */
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import {
   academicSessions,
   admissionApplications,
@@ -28,6 +28,7 @@ import {
   terms,
   userInvitationRoles,
   userInvitations,
+  userRoles,
   users,
 } from '../../database/schema'
 import { classes } from '../../database/schema'
@@ -55,6 +56,7 @@ import {
 } from '../utils/enrolment-policy'
 import { allocateAdmissionNumber, resolveCampusId } from './student-identifiers'
 import { buildGuardianSync } from './admission-guardians'
+import { normalizePhone, placeholderEmailForPhone } from '../../shared/utils/phone'
 import type { ApplicationEnroll, OnboardingUpdate, IdCardUpdate } from '../../shared/schemas'
 import type {
   AdmissionEnrollResult,
@@ -265,10 +267,14 @@ interface InvitationRequest {
   email: string
   role: 'parent' | 'student'
   targetStudentId?: string
+  targetParentId?: string
+  /** Canonical phone; for a guardian with no email it is the sign-in key. */
+  phone?: string | null
 }
 
 interface PendingInvitation {
   email: string
+  phone: string | null
   role: 'parent' | 'student'
   token: string
   expiresAt: string
@@ -287,7 +293,12 @@ async function buildInvitations(
 ): Promise<{ statements: D1BatchItem[]; invitations: PendingInvitation[] }> {
   const byEmail = new Map<
     string,
-    { roles: Set<'parent' | 'student'>; targetStudentId: string | null }
+    {
+      roles: Set<'parent' | 'student'>
+      targetStudentId: string | null
+      targetParentId: string | null
+      phone: string | null
+    }
   >()
   for (const request of requests) {
     const email = request.email.trim().toLowerCase()
@@ -295,10 +306,16 @@ async function buildInvitations(
     const entry = byEmail.get(email) ?? {
       roles: new Set<'parent' | 'student'>(),
       targetStudentId: null,
+      targetParentId: null,
+      phone: null,
     }
+    if (request.phone && !entry.phone) entry.phone = request.phone
     entry.roles.add(request.role)
     if (request.role === 'student' && request.targetStudentId) {
       entry.targetStudentId = request.targetStudentId
+    }
+    if (request.role === 'parent' && request.targetParentId) {
+      entry.targetParentId = request.targetParentId
     }
     byEmail.set(email, entry)
   }
@@ -312,16 +329,85 @@ async function buildInvitations(
   if (roleBySlug.size === 0) return { statements: [], invitations: [] }
 
   const emails = [...byEmail.keys()]
+  const phones = [...byEmail.values()]
+    .map((entry) => entry.phone)
+    .filter((phone): phone is string => Boolean(phone))
   const taken = await client
-    .select({ email: users.email })
+    .select({ id: users.id, email: users.email, phone: users.phone })
     .from(users)
-    .where(inArray(users.email, emails))
-  const takenEmails = new Set(taken.map((row) => row.email.toLowerCase()))
+    .where(
+      and(
+        phones.length > 0
+          ? or(inArray(users.email, emails), inArray(users.phone, phones))
+          : inArray(users.email, emails),
+        isNull(users.deletedAt),
+      ),
+    )
+  const takenByEmail = new Map(
+    taken.map((row) => [row.email.toLowerCase(), row.id]),
+  )
+  const takenByPhone = new Map(
+    taken
+      .filter((row): row is typeof row & { phone: string } => Boolean(row.phone))
+      .map((row) => [row.phone, row.id]),
+  )
+
+  // A guardian whose email already has a login (for example a staff
+  // member who is also a parent) keeps that one login: it gains the
+  // parent role and its parent record is linked. Previously such
+  // guardians were skipped and never reached the parent portal.
+  const parentRoleId = roleBySlug.get('parent')
+  const existingParentHolders = new Set<string>()
+  if (parentRoleId && taken.length > 0) {
+    const holders = await client
+      .select({ userId: userRoles.userId })
+      .from(userRoles)
+      .where(
+        and(
+          eq(userRoles.roleId, parentRoleId),
+          inArray(
+            userRoles.userId,
+            taken.map((row) => row.id),
+          ),
+        ),
+      )
+    for (const holder of holders) existingParentHolders.add(holder.userId)
+  }
 
   const statements: D1BatchItem[] = []
   const invitations: PendingInvitation[] = []
   for (const [email, entry] of byEmail) {
-    if (takenEmails.has(email)) continue
+    const existingUserId =
+      takenByEmail.get(email) ?? (entry.phone ? takenByPhone.get(entry.phone) : undefined)
+    if (existingUserId) {
+      if (entry.roles.has('parent') && parentRoleId) {
+        if (!existingParentHolders.has(existingUserId)) {
+          statements.push(
+            client.insert(userRoles).values({
+              userId: existingUserId,
+              roleId: parentRoleId,
+              campusId,
+              createdAt: now,
+            }),
+          )
+          existingParentHolders.add(existingUserId)
+        }
+        if (entry.targetParentId) {
+          statements.push(
+            client
+              .update(parents)
+              .set({ userId: existingUserId, updatedAt: now })
+              .where(
+                and(
+                  eq(parents.id, entry.targetParentId),
+                  isNull(parents.userId),
+                ),
+              ),
+          )
+        }
+      }
+      continue
+    }
     const roleIds = [...entry.roles]
       .map((role) => roleBySlug.get(role))
       .filter((roleId): roleId is string => Boolean(roleId))
@@ -349,11 +435,15 @@ async function buildInvitations(
       client.insert(userInvitations).values({
         id: invitationId,
         email,
+        phone: entry.phone,
         campusId,
         tokenHash,
         expiresAt,
         targetStudentId: entry.roles.has('student')
           ? entry.targetStudentId
+          : null,
+        targetParentId: entry.roles.has('parent')
+          ? entry.targetParentId
           : null,
         createdById: actor.userId,
         createdAt: now,
@@ -371,6 +461,7 @@ async function buildInvitations(
     }
     invitations.push({
       email,
+      phone: entry.phone,
       role: entry.roles.has('parent') ? 'parent' : 'student',
       token,
       expiresAt,
@@ -498,12 +589,12 @@ export async function enrolApplication(
       const guardians = await buildGuardianSync(client, app, studentId, campusId)
       statements.push(...guardians.statements)
 
-      const guardianEmails =
+      const guardianRows =
         input.provisionGuardianAccounts === false || guardians.links.length === 0
           ? []
           : (
               await client
-                .select({ email: parents.email })
+                .select({ id: parents.id, email: parents.email, phone: parents.phone })
                 .from(parents)
                 .where(
                   inArray(
@@ -512,10 +603,17 @@ export async function enrolApplication(
                   ),
                 )
             )
-              .map((row) => row.email)
-              .filter((email): email is string => Boolean(email))
-      const invitationRequests: InvitationRequest[] = guardianEmails.map(
-        (email) => ({ email, role: 'parent' }),
+      // Guardians are invited by email, or by phone when they have no
+      // email (most parents). A phone-only invitation is accepted with a
+      // code sent by SMS.
+      const invitationRequests: InvitationRequest[] = guardianRows.flatMap(
+        (row): InvitationRequest[] => {
+          const phone = normalizePhone(row.phone)
+          const email = row.email || (phone ? placeholderEmailForPhone(phone) : null)
+          return email
+            ? [{ email, role: 'parent', targetParentId: row.id, phone }]
+            : []
+        },
       )
       const studentEmail = input.studentEmail?.trim().toLowerCase()
       if (input.provisionStudentAccount !== false && studentEmail) {

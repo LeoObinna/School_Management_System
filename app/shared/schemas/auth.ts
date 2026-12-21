@@ -9,7 +9,8 @@ import { z } from 'zod'
 import { emailSchema, nameSchema } from './common'
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  /** An email address or a phone number (field name kept for clients). */
+  email: z.string().trim().toLowerCase().min(3, 'Enter your email or phone number').max(255),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   remember: z.boolean().optional(),
 })
@@ -74,10 +75,19 @@ export const mfaDisableSchema = z.object({
 export type MfaDisableInput = z.infer<typeof mfaDisableSchema>
 
 export const invitationCreateSchema = z.object({
-  email: emailSchema,
+  /** Optional when a phone number is given: most parents have no email. */
+  email: emailSchema.optional().nullable().or(z.literal('').transform(() => null)),
   phone: z.string().trim().max(50).optional().nullable(),
   roleIds: z.array(z.string().uuid()).min(1, 'Select at least one role'),
   campusId: z.string().min(1).optional().nullable(),
+  /** Record to link the login to on acceptance (at most one is usual). */
+  targetStudentId: z.string().min(1).optional().nullable(),
+  targetParentId: z.string().min(1).optional().nullable(),
+  targetTeacherId: z.string().min(1).optional().nullable(),
+  targetStaffProfileId: z.string().min(1).optional().nullable(),
+}).refine((d) => Boolean(d.email) || Boolean(d.phone?.trim()), {
+  message: 'Enter an email address or a phone number',
+  path: ['email'],
 })
 export type InvitationCreateInputSchema = z.infer<typeof invitationCreateSchema>
 
@@ -95,3 +105,29 @@ export const invitationAcceptSchema = z
 export type InvitationAcceptInputSchema = z.infer<
   typeof invitationAcceptSchema
 >
+
+export const phoneCodeRequestSchema = z.object({
+  phone: z.string().trim().min(7, 'Enter your phone number').max(50),
+})
+export type PhoneCodeRequestInput = z.infer<typeof phoneCodeRequestSchema>
+
+export const phoneCodeVerifySchema = z.object({
+  phone: z.string().trim().min(7).max(50),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+  /** Name to use when this sign-in creates the account from an invitation. */
+  name: z.string().trim().max(150).optional(),
+})
+export type PhoneCodeVerifyInput = z.infer<typeof phoneCodeVerifySchema>
+
+export const phoneSetPasswordSchema = z
+  .object({
+    token: z.string().min(1),
+    password: z.string().min(8, 'Password must be at least 8 characters'),
+    passwordConfirmation: z.string().min(8),
+    remember: z.boolean().optional(),
+  })
+  .refine((d) => d.password === d.passwordConfirmation, {
+    message: 'Passwords do not match',
+    path: ['passwordConfirmation'],
+  })
+export type PhoneSetPasswordInput = z.infer<typeof phoneSetPasswordSchema>

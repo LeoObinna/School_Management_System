@@ -17,6 +17,7 @@ import {
   index,
   primaryKey,
 } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
 import { genderEnum } from './enums'
 import { campuses } from './campus'
 
@@ -73,6 +74,10 @@ export const users = sqliteTable(
   },
   (t) => ({
     emailIdx: uniqueIndex('users_email_idx').on(t.email),
+    // Partial unique index (migration 0029): one live account per phone.
+    phoneIdx: uniqueIndex('users_phone_live_idx')
+      .on(t.phone)
+      .where(sql`${t.phone} IS NOT NULL AND ${t.deletedAt} IS NULL`),
   }),
 )
 
@@ -192,6 +197,10 @@ export const userInvitations = sqliteTable(
      * import between core and people.
      */
     targetStudentId: text('target_student_id'),
+    /** Parent / teacher / staff record to link on acceptance (plain ids, as above). */
+    targetParentId: text('target_parent_id'),
+    targetTeacherId: text('target_teacher_id'),
+    targetStaffProfileId: text('target_staff_profile_id'),
     /** SHA-256 hex of the single-use invitation token; the raw token is never stored. */
     tokenHash: text('token_hash').notNull(),
     expiresAt: text('expires_at').notNull(),
@@ -210,6 +219,32 @@ export const userInvitations = sqliteTable(
   (t) => ({
     tokenIdx: uniqueIndex('user_invitations_token_idx').on(t.tokenHash),
     emailIdx: index('user_invitations_email_idx').on(t.email),
+    phoneIdx: index('user_invitations_phone_idx').on(t.phone),
+  }),
+)
+
+/**
+ * One-time sign-in codes sent by SMS (phone login). Only an HMAC of the
+ * six-digit code is stored; a code expires after 10 minutes, is used
+ * once, and is void after five wrong attempts.
+ */
+export const phoneLoginCodes = sqliteTable(
+  'phone_login_codes',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    phone: text('phone').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').default(0).notNull(),
+    expiresAt: text('expires_at').notNull(),
+    consumedAt: text('consumed_at'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    phoneIdx: index('phone_login_codes_phone_idx').on(t.phone, t.createdAt),
   }),
 )
 
