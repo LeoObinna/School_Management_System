@@ -44,6 +44,7 @@ import {
   studentParents,
   students,
   terms,
+  feeHeads,
 } from '../../database/schema'
 import type {
   FeeItemInput,
@@ -103,6 +104,7 @@ import {
 import type { AuthContext } from '../utils/auth/context'
 import type { H3Event } from 'h3'
 import { journalStatements } from './ledger'
+import { discountableBase } from '../../shared/utils/billing-policy'
 import { createApprovalRequest } from './approvals'
 import {
   discountRequiresApproval,
@@ -609,8 +611,9 @@ export async function createFeeStructure(
   }
   // D1 batch: fee structure (app-generated id) + child fee items.
   const structureId = crypto.randomUUID()
-  // 6 bound columns per item row; D1 caps at 100 binds/statement.
-  const itemInserts = chunkRows(input.items, 6).map((chunk) => {
+  // 9 bound values per item row (id and created_at included); D1 caps
+  // at 100 binds/statement.
+  const itemInserts = chunkRows(input.items, 9).map((chunk) => {
     const insert = client.insert(feeItems)
     return insert.values(
       chunk.map((i: FeeItemInput) => ({
@@ -620,6 +623,7 @@ export async function createFeeStructure(
         amount: i.amount,
         isOptional: i.isOptional ?? false,
         dueDate: i.dueDate ?? null,
+        feeHeadId: i.feeHeadId ?? null,
       })),
     )
   })
@@ -691,7 +695,7 @@ export async function updateFeeStructure(
       client.delete(feeItems).where(eq(feeItems.feeStructureId, id)),
     )
     // 6 bound columns per item row; D1 caps at 100 binds/statement.
-    for (const chunk of chunkRows(input.items, 6)) {
+    for (const chunk of chunkRows(input.items, 9)) {
       const insert = client.insert(feeItems)
       statements.push(
         insert.values(
@@ -702,6 +706,7 @@ export async function updateFeeStructure(
             amount: i.amount,
             isOptional: i.isOptional ?? false,
             dueDate: i.dueDate ?? null,
+            feeHeadId: i.feeHeadId ?? null,
           })),
         ),
       )
@@ -784,6 +789,7 @@ export async function addFeeItem(
       amount: input.amount,
       isOptional: input.isOptional ?? false,
       dueDate: input.dueDate ?? null,
+      feeHeadId: input.feeHeadId ?? null,
     }),
     client
       .update(feeStructures)
@@ -820,6 +826,7 @@ export async function updateFeeItem(
         amount: input.amount,
         isOptional: input.isOptional ?? false,
         dueDate: input.dueDate ?? null,
+        feeHeadId: input.feeHeadId ?? null,
       })
       .where(eq(feeItems.id, itemId)),
     client
@@ -1042,7 +1049,7 @@ async function itemsFromStructure(
   input: InvoiceCreate,
   studentId: string,
 ): Promise<
-  { feeItemId: string; description: string; quantity: number; unitAmount: number }[]
+  { feeItemId: string; feeHeadId?: string; description: string; quantity: number; unitAmount: number }[]
 > {
   const [structure] = await client
     .select()
@@ -1090,6 +1097,7 @@ async function itemsFromStructure(
   }
   return selected.map((r) => ({
     feeItemId: r.id,
+    feeHeadId: r.feeHeadId ?? undefined,
     description: r.name,
     quantity: 1,
     unitAmount: r.amount,
@@ -1098,6 +1106,7 @@ async function itemsFromStructure(
 
 interface PreparedLine {
   feeItemId: string | null
+  feeHeadId: string | null
   description: string
   quantity: number
   unitAmount: number
@@ -1107,6 +1116,7 @@ interface PreparedLine {
 function prepareLines(
   raw: {
     feeItemId?: string
+    feeHeadId?: string | null
     description: string
     quantity?: number
     unitAmount: number
@@ -1116,6 +1126,7 @@ function prepareLines(
     const quantity = i.quantity ?? 1
     return {
       feeItemId: i.feeItemId ?? null,
+      feeHeadId: i.feeHeadId ?? null,
       description: i.description,
       quantity,
       unitAmount: i.unitAmount,
@@ -1178,8 +1189,21 @@ export async function createInvoice(
     : [[], 0]
   const { getSchoolSettings } = await import('./school-settings')
   const settings = event ? await getSchoolSettings(event) : null
+  // Sibling discounts and scholarships are worked out on discountable
+  // heads only (tuition); invoices without heads keep the whole subtotal.
+  const headIds = [...new Set(lines.map((l) => l.feeHeadId).filter((h): h is string => !!h))]
+  const discountableIds = new Set(
+    headIds.length
+      ? (
+          await client
+            .select({ id: feeHeads.id })
+            .from(feeHeads)
+            .where(and(inArray(feeHeads.id, headIds), eq(feeHeads.discountable, true)))
+        ).map((h) => h.id)
+      : [],
+  )
   const auto = computeDiscountBreakdown({
-    subtotalKobo: autoCap,
+    subtotalKobo: Math.min(autoCap, discountableBase(lines, discountableIds)),
     grants,
     siblingDiscountPercent: settings?.siblingDiscountPercent ?? 0,
     hasSibling: siblingCount > 0,
@@ -1189,13 +1213,15 @@ export async function createInvoice(
   const totals = invoiceTotals(lines, combinedDiscount, input.tax ?? 0)
 
   const invoiceId = crypto.randomUUID()
-  // 6 bound columns per invoice line; D1 caps at 100 binds/statement.
-  const lineInserts = chunkRows(lines, 6).map((chunk) => {
+  // 9 bound values per invoice line (id and created_at included); D1
+  // caps at 100 binds/statement.
+  const lineInserts = chunkRows(lines, 9).map((chunk) => {
     const insert = client.insert(invoiceItems)
     return insert.values(
       chunk.map((l) => ({
         invoiceId,
         feeItemId: l.feeItemId,
+        feeHeadId: l.feeHeadId,
         description: l.description,
         quantity: l.quantity,
         unitAmount: l.unitAmount,
@@ -1269,6 +1295,7 @@ export async function updateInvoice(
     lines = prepareLines(
       rows.map((r) => ({
         feeItemId: r.feeItemId ?? undefined,
+        feeHeadId: r.feeHeadId,
         description: r.description,
         quantity: r.quantity,
         unitAmount: r.unitAmount,
@@ -1302,8 +1329,9 @@ export async function updateInvoice(
     statements.push(
       client.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id)),
     )
-    // 6 bound columns per invoice line; D1 caps at 100 binds/statement.
-    for (const chunk of chunkRows(input.items!, 6)) {
+    // 9 bound values per invoice line (id and created_at included); D1
+  // caps at 100 binds/statement.
+    for (const chunk of chunkRows(input.items!, 9)) {
       const insert = client.insert(invoiceItems)
       statements.push(
         insert.values(
@@ -1312,6 +1340,7 @@ export async function updateInvoice(
             return {
               invoiceId: id,
               feeItemId: i.feeItemId ?? null,
+              feeHeadId: i.feeHeadId ?? null,
               description: i.description,
               quantity,
               unitAmount: i.unitAmount,
@@ -2528,10 +2557,34 @@ async function countSiblingsInSession(
   studentId: string,
   sessionId: string,
 ): Promise<number> {
+  // Siblings: other pupils who share a guardian or a family with this
+  // pupil and are actively enrolled in the session. (Earlier this
+  // compared pupil ids with parent ids, so it never found anyone.)
   const parentIds = client
     .select({ parentId: studentParents.parentId })
     .from(studentParents)
     .where(eq(studentParents.studentId, studentId))
+  const viaGuardian = client
+    .select({ studentId: studentParents.studentId })
+    .from(studentParents)
+    .where(inArray(studentParents.parentId, parentIds))
+  const [me] = await client
+    .select({ familyId: students.familyId })
+    .from(students)
+    .where(eq(students.id, studentId))
+    .limit(1)
+  const related = me?.familyId
+    ? or(
+        inArray(studentEnrollments.studentId, viaGuardian),
+        inArray(
+          studentEnrollments.studentId,
+          client
+            .select({ id: students.id })
+            .from(students)
+            .where(and(eq(students.familyId, me.familyId), isNull(students.deletedAt))),
+        ),
+      )
+    : inArray(studentEnrollments.studentId, viaGuardian)
   const rows = await client
     .select({ studentId: studentEnrollments.studentId })
     .from(studentEnrollments)
@@ -2540,7 +2593,7 @@ async function countSiblingsInSession(
         eq(studentEnrollments.sessionId, sessionId),
         eq(studentEnrollments.status, 'active'),
         ne(studentEnrollments.studentId, studentId),
-        inArray(studentEnrollments.studentId, parentIds),
+        related,
       ),
     )
   return new Set(rows.map((r) => r.studentId)).size

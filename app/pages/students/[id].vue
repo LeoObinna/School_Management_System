@@ -156,6 +156,7 @@ async function submitExit() {
     <template v-else-if="profile">
       <StudentProfile :profile="profile" />
       <StudentRegistrationRecords :student="profile.student" @updated="loadProfile" />
+      <StudentFeeSelections v-if="auth.can('fees.selections.manage')" :student-id="profile.student.id" />
     </template>
   </div>
 </template>

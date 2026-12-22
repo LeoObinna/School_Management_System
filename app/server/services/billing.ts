@@ -11,11 +11,13 @@
  *   invoices, as one payment row per invoice.
  */
 import type { H3Event } from 'h3'
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import {
   academicSessions,
   classes,
   families,
+  feeHeadOptions,
+  feeHeads,
   feeItems,
   feeStructures,
   invoiceItems,
@@ -23,6 +25,7 @@ import {
   payments,
   studentEnrollments,
   studentInvoices,
+  studentFeeSelections,
   studentParents,
   students,
   terms,
@@ -31,6 +34,7 @@ import type {
   ChargeRun,
   FamilyPayment,
   FamilyStatementQuery,
+  StudentExtrasBill,
   TermBillingRun,
 } from '../../shared/schemas'
 import type {
@@ -48,8 +52,14 @@ import {
   BILLED_STATUSES,
   OPEN_STATUSES,
   allocateOldestFirst,
+  buildBillGrid,
+  isNewPupil,
   linesTotal,
-  termBillLines,
+  pupilTermBill,
+  type BillLine,
+  type BillingHead,
+  type PupilHeadHistory,
+  type PupilSelection,
 } from '../../shared/utils/billing-policy'
 import {
   isUniqueViolation,
@@ -58,7 +68,7 @@ import {
   smsForbidden,
   smsNotFound,
 } from '../utils/http-errors'
-import type { SmsDb } from '../utils/pagination'
+import { chunkRows, type SmsDb } from '../utils/pagination'
 import {
   createInvoice,
   issueInvoice,
@@ -104,6 +114,7 @@ interface Billable {
   admissionNumber: string
   classId: string
   className: string | null
+  entryType: string
 }
 
 /** Pupils with an active enrolment in the session, optionally by class. */
@@ -128,6 +139,7 @@ async function billablePupils(
       firstName: students.firstName,
       lastName: students.lastName,
       admissionNumber: students.admissionNumber,
+      entryType: students.entryType,
       classId: studentEnrollments.classId,
       className: classes.name,
     })
@@ -149,6 +161,7 @@ async function billablePupils(
       studentId: row.studentId,
       studentName: `${row.firstName} ${row.lastName}`,
       admissionNumber: row.admissionNumber,
+      entryType: row.entryType,
       classId: row.classId,
       className: row.className,
     })
@@ -217,10 +230,17 @@ export async function runTermBilling(
           name: feeItems.name,
           amount: feeItems.amount,
           isOptional: feeItems.isOptional,
+          feeHeadId: feeItems.feeHeadId,
         })
         .from(feeItems)
         .where(inArray(feeItems.feeStructureId, structures.map((s) => s.id)))
     : []
+  const heads = await loadHeads(client)
+  const pupilIds = pupils.map((p) => p.studentId)
+  const [selections, history] = await Promise.all([
+    loadSelections(client, pupilIds),
+    loadHeadHistory(client, pupilIds, input.sessionId, input.termId),
+  ])
 
   const billed = new Set(
     (
@@ -246,20 +266,34 @@ export async function runTermBilling(
     totalKobo: 0,
   }
   for (const pupil of pupils) {
-    const lines = termBillLines(structures, items, pupil.classId, input.termId)
-    const total = linesTotal(lines)
     if (billed.has(pupil.studentId)) {
-      result.skipped.push(rowFor(pupil, total, { reason: 'Already billed for this term.' }))
+      result.skipped.push(rowFor(pupil, 0, { reason: 'Already billed for this term.' }))
       continue
     }
-    if (lines.length === 0) {
+    const bill = pupilTermBill({
+      heads,
+      structures,
+      items,
+      classId: pupil.classId,
+      termId: input.termId,
+      newPupil: isNewPupil(pupil.entryType),
+      selections: selections.get(pupil.studentId) ?? [],
+      history: history.get(pupil.studentId) ?? NO_HISTORY,
+      mode: 'term',
+    })
+    const total = linesTotal(bill.lines)
+    const detail = {
+      lines: describeLines(bill.lines, heads),
+      ...(bill.warnings.length ? { warnings: bill.warnings } : {}),
+    }
+    if (bill.lines.length === 0) {
       result.skipped.push(
-        rowFor(pupil, 0, { reason: 'No approved fee structure for this class and term.' }),
+        rowFor(pupil, 0, { reason: 'No approved fee structure for this class and term.', ...detail }),
       )
       continue
     }
     if (input.dryRun) {
-      result.created.push(rowFor(pupil, total))
+      result.created.push(rowFor(pupil, total, detail))
       result.totalKobo += total
       continue
     }
@@ -272,7 +306,7 @@ export async function runTermBilling(
           issueDate: input.issueDate,
           dueDate: input.dueDate ?? null,
           notes: 'Term fees',
-          items: lines,
+          items: bill.lines.map(toInvoiceItem),
         },
         actor,
         event,
@@ -283,6 +317,7 @@ export async function runTermBilling(
         rowFor(pupil, invoice.total, {
           invoiceId: invoice.id,
           invoiceNumber: invoice.invoiceNumber,
+          ...detail,
         }),
       )
       result.totalKobo += invoice.total
@@ -290,10 +325,208 @@ export async function runTermBilling(
       if (isUniqueViolation(e)) {
         result.skipped.push(rowFor(pupil, total, { reason: 'Already billed for this term.' }))
       } else {
-        result.failed.push(rowFor(pupil, total, { reason: errorMessage(e) }))
+        result.failed.push(rowFor(pupil, total, { reason: errorMessage(e), ...detail }))
       }
     }
   }
+  return result
+}
+
+// ---------------------------------------------------------------------------
+// Unified bill helpers (Phase 3b)
+// ---------------------------------------------------------------------------
+
+const NO_HISTORY: PupilHeadHistory = { ever: new Set(), thisSession: new Set(), thisTerm: new Set() }
+
+async function loadHeads(client: SmsDb): Promise<BillingHead[]> {
+  return client
+    .select({
+      // Raw names: an interpolated column here renders unqualified and
+      // would bind to the subquery's own table.
+      hasOptions: sql<number>`EXISTS (SELECT 1 FROM fee_head_options o WHERE o.fee_head_id = fee_heads.id AND o.is_active = 1)`,
+      id: feeHeads.id,
+      name: feeHeads.name,
+      section: feeHeads.section,
+      sortOrder: feeHeads.sortOrder,
+      discountable: feeHeads.discountable,
+      pricing: feeHeads.pricing,
+      defaultQuantity: feeHeads.defaultQuantity,
+      isActive: feeHeads.isActive,
+    })
+    .from(feeHeads)
+    .then((rows) => rows.map((r) => ({ ...r, hasOptions: Boolean(r.hasOptions) })))
+}
+
+/** Each pupil's chosen sizes and services. */
+async function loadSelections(
+  client: SmsDb,
+  studentIds: readonly string[],
+): Promise<Map<string, PupilSelection[]>> {
+  const map = new Map<string, PupilSelection[]>()
+  for (const chunk of chunkRows(studentIds, 1, 90)) {
+    const rows = await client
+      .select({
+        studentId: studentFeeSelections.studentId,
+        feeHeadId: studentFeeSelections.feeHeadId,
+        quantity: studentFeeSelections.quantity,
+        optionLabel: feeHeadOptions.label,
+        unitAmount: feeHeadOptions.amount,
+        optionActive: feeHeadOptions.isActive,
+      })
+      .from(studentFeeSelections)
+      .innerJoin(feeHeadOptions, eq(studentFeeSelections.optionId, feeHeadOptions.id))
+      .where(inArray(studentFeeSelections.studentId, chunk))
+    for (const row of rows) {
+      const list = map.get(row.studentId) ?? []
+      list.push({
+        feeHeadId: row.feeHeadId,
+        optionLabel: row.optionLabel,
+        unitAmount: row.unitAmount,
+        quantity: row.quantity,
+        optionActive: row.optionActive,
+      })
+      map.set(row.studentId, list)
+    }
+  }
+  return map
+}
+
+/**
+ * Which heads each pupil has already been charged: ever, this session and
+ * this term. Drafts count, so a draft bill is never doubled; void bills
+ * do not.
+ */
+async function loadHeadHistory(
+  client: SmsDb,
+  studentIds: readonly string[],
+  sessionId: string,
+  termId: string | null,
+): Promise<Map<string, PupilHeadHistory>> {
+  const map = new Map<string, { ever: Set<string>; thisSession: Set<string>; thisTerm: Set<string> }>()
+  for (const chunk of chunkRows(studentIds, 1, 90)) {
+    const rows = await client
+      .select({
+        studentId: studentInvoices.studentId,
+        sessionId: studentInvoices.sessionId,
+        termId: studentInvoices.termId,
+        feeHeadId: invoiceItems.feeHeadId,
+      })
+      .from(invoiceItems)
+      .innerJoin(studentInvoices, eq(invoiceItems.invoiceId, studentInvoices.id))
+      .where(
+        and(
+          inArray(studentInvoices.studentId, chunk),
+          ne(studentInvoices.status, 'void'),
+          isNotNull(invoiceItems.feeHeadId),
+        ),
+      )
+    for (const row of rows) {
+      const entry = map.get(row.studentId) ?? { ever: new Set(), thisSession: new Set(), thisTerm: new Set() }
+      const head = row.feeHeadId!
+      entry.ever.add(head)
+      if (row.sessionId === sessionId) {
+        entry.thisSession.add(head)
+        if (termId && row.termId === termId) entry.thisTerm.add(head)
+      }
+      map.set(row.studentId, entry)
+    }
+  }
+  return map
+}
+
+function describeLines(lines: readonly BillLine[], heads: readonly BillingHead[]) {
+  const sectionOf = new Map(heads.map((h) => [h.id, h.section]))
+  return lines.map((l) => ({
+    description: l.quantity > 1 ? `${l.description} × ${l.quantity}` : l.description,
+    section: l.feeHeadId ? sectionOf.get(l.feeHeadId) ?? null : null,
+    amountKobo: l.unitAmount * l.quantity,
+  }))
+}
+
+function toInvoiceItem(line: BillLine) {
+  return {
+    feeItemId: line.feeItemId,
+    feeHeadId: line.feeHeadId,
+    description: line.description,
+    quantity: line.quantity,
+    unitAmount: line.unitAmount,
+  }
+}
+
+/**
+ * Bills a pupil's sizes and services that are due but not yet charged,
+ * e.g. a uniform size recorded after the term bill went out, or a bus
+ * place started mid-term. Raised as a separate charge without discounts.
+ */
+export async function billStudentExtras(
+  studentId: string,
+  input: StudentExtrasBill,
+  actor: FinanceActor,
+  event: H3Event | null,
+): Promise<BillingRunResult> {
+  assertBursar(actor)
+  const client = await db()
+  await assertSessionTerm(client, input.sessionId, input.termId)
+  const [pupil] = await billablePupils(client, input.sessionId, undefined, [studentId])
+  if (!pupil) {
+    throw smsFieldError('studentId', 'This pupil has no active enrolment in the session.')
+  }
+  const [heads, selections, history] = await Promise.all([
+    loadHeads(client),
+    loadSelections(client, [studentId]),
+    loadHeadHistory(client, [studentId], input.sessionId, input.termId),
+  ])
+  const bill = pupilTermBill({
+    heads,
+    structures: [],
+    items: [],
+    classId: pupil.classId,
+    termId: input.termId,
+    newPupil: isNewPupil(pupil.entryType),
+    selections: selections.get(studentId) ?? [],
+    history: history.get(studentId) ?? NO_HISTORY,
+    mode: 'extras',
+  })
+  const total = linesTotal(bill.lines)
+  const detail = {
+    lines: describeLines(bill.lines, heads),
+    ...(bill.warnings.length ? { warnings: bill.warnings } : {}),
+  }
+  const result: BillingRunResult = {
+    dryRun: Boolean(input.dryRun),
+    created: [],
+    skipped: [],
+    failed: [],
+    totalKobo: 0,
+  }
+  if (bill.lines.length === 0) {
+    result.skipped.push(rowFor(pupil, 0, { reason: 'Nothing is due: sizes and services are already billed.', ...detail }))
+    return result
+  }
+  if (input.dryRun) {
+    result.created.push(rowFor(pupil, total, detail))
+    result.totalKobo = total
+    return result
+  }
+  let invoice = await createInvoice(
+    {
+      studentId,
+      sessionId: input.sessionId,
+      termId: input.termId,
+      issueDate: input.issueDate,
+      dueDate: input.dueDate ?? null,
+      notes: 'Sizes and services',
+      items: bill.lines.map(toInvoiceItem),
+    },
+    actor,
+    event,
+    { kind: 'charge', applyAutoDiscounts: false },
+  )
+  if (input.issue) invoice = await issueInvoice(invoice.id, actor)
+  result.created.push(
+    rowFor(pupil, invoice.total, { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, ...detail }),
+  )
+  result.totalKobo = invoice.total
   return result
 }
 
@@ -374,7 +607,14 @@ export async function runCharges(
           issueDate: input.issueDate,
           dueDate: input.dueDate ?? null,
           notes: kind === 'opening_balance' ? 'Opening balance brought forward' : input.description,
-          items: [{ description: input.description, unitAmount: input.unitAmount, quantity }],
+          items: [
+            {
+              feeHeadId: input.feeHeadId ?? null,
+              description: input.description,
+              unitAmount: input.unitAmount,
+              quantity,
+            },
+          ],
         },
         actor,
         event,
@@ -413,7 +653,7 @@ async function familyOrThrow(client: SmsDb, familyId: string) {
 async function statementTerm(client: SmsDb, query: FamilyStatementQuery) {
   if (query.termId) {
     const [term] = await client
-      .select({ id: terms.id, name: terms.name, sessionId: terms.sessionId })
+      .select({ id: terms.id, name: terms.name, sessionId: terms.sessionId, startDate: terms.startDate })
       .from(terms)
       .where(eq(terms.id, query.termId))
       .limit(1)
@@ -424,7 +664,7 @@ async function statementTerm(client: SmsDb, query: FamilyStatementQuery) {
     ? and(eq(terms.isCurrent, true), eq(terms.sessionId, query.sessionId))
     : eq(terms.isCurrent, true)
   const [current] = await client
-    .select({ id: terms.id, name: terms.name, sessionId: terms.sessionId })
+    .select({ id: terms.id, name: terms.name, sessionId: terms.sessionId, startDate: terms.startDate })
     .from(terms)
     .where(where)
     .orderBy(desc(terms.createdAt))
@@ -478,6 +718,7 @@ export async function familyStatement(
           kind: studentInvoices.kind,
           termId: studentInvoices.termId,
           termName: terms.name,
+          termStart: terms.startDate,
           issueDate: studentInvoices.issueDate,
           dueDate: studentInvoices.dueDate,
           status: studentInvoices.status,
@@ -505,6 +746,7 @@ export async function familyStatement(
           quantity: invoiceItems.quantity,
           unitAmount: invoiceItems.unitAmount,
           lineTotal: invoiceItems.lineTotal,
+          feeHeadId: invoiceItems.feeHeadId,
         })
         .from(invoiceItems)
         .where(inArray(invoiceItems.invoiceId, invoiceIds))
@@ -524,6 +766,7 @@ export async function familyStatement(
       quantity: line.quantity,
       unitAmount: line.unitAmount,
       lineTotal: line.lineTotal,
+      feeHeadId: line.feeHeadId,
     })
     linesByInvoice.set(line.invoiceId, list)
   }
@@ -548,11 +791,16 @@ export async function familyStatement(
     // Without a current term, everything still open counts as brought
     // forward and there are no current charges.
     const current = term ? mine.filter((i) => i.termId === term.id).map(toLine) : []
+    // Bills for a later term belong on that term's bill, not here.
+    const isLater = (i: (typeof mine)[number]) =>
+      Boolean(term?.startDate && i.termId && i.termStart && i.termStart > term.startDate)
     const earlierOpen = mine
-      .filter((i) => (!term || i.termId !== term.id) && i.balance > 0)
+      .filter((i) => (!term || i.termId !== term.id) && !isLater(i) && i.balance > 0)
       .map(toLine)
     const broughtForwardKobo = earlierOpen.reduce((s, i) => s + i.balance, 0)
-    const currentChargesKobo = current.reduce((s, i) => s + i.total, 0)
+    // Before discounts, so the bill can show the discount on its own row.
+    const currentDiscountKobo = current.reduce((s, i) => s + i.discount, 0)
+    const currentChargesKobo = current.reduce((s, i) => s + i.total, 0) + currentDiscountKobo
     const currentPaidKobo = current.reduce((s, i) => s + i.amountPaid, 0)
     return {
       studentId: child.id,
@@ -561,8 +809,9 @@ export async function familyStatement(
       className: child.className,
       broughtForwardKobo,
       currentChargesKobo,
+      currentDiscountKobo,
       currentPaidKobo,
-      balanceKobo: broughtForwardKobo + currentChargesKobo - currentPaidKobo,
+      balanceKobo: broughtForwardKobo + currentChargesKobo - currentDiscountKobo - currentPaidKobo,
       current,
       earlierOpen,
     }
@@ -596,9 +845,17 @@ export async function familyStatement(
     termName: term?.name ?? null,
     generatedAt: new Date().toISOString(),
     children: statementChildren,
+    grid: buildBillGrid(
+      await loadHeads(client),
+      statementChildren.map((c) => ({
+        studentId: c.studentId,
+        lines: c.current.flatMap((i) => i.items),
+      })),
+    ),
     totals: {
       broughtForwardKobo: sum((c) => c.broughtForwardKobo),
       currentChargesKobo: sum((c) => c.currentChargesKobo),
+      currentDiscountKobo: sum((c) => c.currentDiscountKobo),
       currentPaidKobo: sum((c) => c.currentPaidKobo),
       balanceKobo: sum((c) => c.balanceKobo),
       pendingPaymentsKobo: Number(pending?.total ?? 0),

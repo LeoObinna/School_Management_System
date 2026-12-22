@@ -126,6 +126,7 @@ describe('role catalog', () => {
       'payroll.view',
       'reconciliation.view',
       'families.view',
+      'fees.selections.manage',
     ])
   })
 

@@ -93,6 +93,7 @@ export const PERMISSION_SLUGS = [
   'fees.manage_structure',
   'fees.approve',
   'fees.discounts.manage',
+  'fees.selections.manage',
   'invoices.view',
   'invoices.create',
   'invoices.update',
@@ -517,6 +518,7 @@ const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'reconciliation.view',
   // Families group siblings for the combined termly bill.
   'families.view',
+  'fees.selections.manage',
 ]
 
 // Security: audit visibility and identity/access administration only.

@@ -1,34 +1,102 @@
 <script setup lang="ts">
 /**
- * The combined family bill (Phase 3): one statement listing each child's
- * charges for the term, balances brought forward from earlier terms, what
- * has been paid and what the family owes. Print-friendly.
+ * The unified family bill (Phase 3b): one sheet laid out like the
+ * school's paper bill. Rows are the fee heads under Termly / Annual /
+ * One-off / Others, with a ₦ | K pair of columns per child and for the
+ * family. Below come discounts, balances brought forward, payments and
+ * the grand total. On a phone the same figures stack child by child.
  */
 import { formatMoney } from '~/shared/utils/money'
-import type { FamilyStatement, InvoiceKind } from '~/shared/types'
+import type { FamilyStatement } from '~/shared/types'
 
-defineProps<{ statement: FamilyStatement; schoolName?: string }>()
+const props = defineProps<{ statement: FamilyStatement; schoolName?: string }>()
 
-const kindLabel: Record<InvoiceKind, string> = {
-  term_fees: 'Term fees',
-  charge: 'Charge',
-  opening_balance: 'Opening balance',
-  manual: 'Invoice',
+const children = computed(() => props.statement.children)
+const many = computed(() => children.value.length > 3)
+const showFamily = computed(() => children.value.length > 1)
+const columnCount = computed(() => 1 + children.value.length * 2 + (showFamily.value ? 2 : 0))
+
+/** Splits kobo into the paper bill's ₦ and K columns. */
+function naira(kobo: number | undefined): string {
+  if (!kobo) return ''
+  const sign = kobo < 0 ? '−' : ''
+  return sign + Math.floor(Math.abs(kobo) / 100).toLocaleString('en-NG')
 }
+function k(kobo: number | undefined): string {
+  if (!kobo) return ''
+  return String(Math.abs(kobo) % 100).padStart(2, '0')
+}
+
+interface SummaryRow {
+  label: string
+  values: number[]
+  total: number
+  strong?: boolean
+}
+
+const summary = computed<SummaryRow[]>(() => {
+  const c = children.value
+  const t = props.statement.totals
+  const rows: SummaryRow[] = [
+    { label: 'Total for this term', values: c.map((x) => x.currentChargesKobo), total: t.currentChargesKobo },
+  ]
+  if (t.currentDiscountKobo > 0) {
+    rows.push({
+      label: 'Less discount (tuition)',
+      values: c.map((x) => -x.currentDiscountKobo),
+      total: -t.currentDiscountKobo,
+    })
+  }
+  if (t.broughtForwardKobo > 0) {
+    rows.push({
+      label: 'Balance brought forward',
+      values: c.map((x) => x.broughtForwardKobo),
+      total: t.broughtForwardKobo,
+    })
+  }
+  if (t.currentPaidKobo > 0) {
+    rows.push({
+      label: 'Less paid this term',
+      values: c.map((x) => -x.currentPaidKobo),
+      total: -t.currentPaidKobo,
+    })
+  }
+  rows.push({
+    label: 'Grand total due',
+    values: c.map((x) => x.balanceKobo),
+    total: t.balanceKobo,
+    strong: true,
+  })
+  return rows
+})
 
 function date(value: string | null): string {
   if (!value) return '—'
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value
   return new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
+const earlierInvoices = computed(() =>
+  children.value.flatMap((c) =>
+    c.earlierOpen.map((i) => ({
+      key: i.invoiceId,
+      child: c.studentName.split(' ')[0],
+      label: `${i.invoiceNumber}${i.termName ? `, ${i.termName}` : ''}`,
+      balance: i.balance,
+    })),
+  ),
+)
 </script>
 
 <template>
-  <article class="family-bill space-y-6 rounded-lg border border-border-default bg-surface p-6 print:border-0 print:p-0">
+  <article
+    class="family-bill space-y-5 rounded-lg border border-border-default bg-surface p-6 print:border-0 print:p-0"
+    :class="{ 'family-bill--landscape': many }"
+  >
     <header class="flex flex-wrap items-start justify-between gap-4 border-b border-border-default pb-4">
       <div>
         <p v-if="schoolName" class="text-caption uppercase tracking-wide text-text-muted">{{ schoolName }}</p>
-        <h2 class="text-h4 text-text-primary">Family bill · {{ statement.familyName }}</h2>
+        <h2 class="text-h4 text-text-primary">Termly payment · {{ statement.familyName }}</h2>
         <p class="text-body-sm text-text-secondary">
           {{ statement.familyNumber }}
           <span v-if="statement.termName"> · {{ statement.termName }}<span v-if="statement.sessionName">, {{ statement.sessionName }}</span></span>
@@ -41,73 +109,166 @@ function date(value: string | null): string {
       </div>
     </header>
 
-    <p v-if="statement.children.length === 0" class="text-body-sm text-text-muted">
+    <p v-if="children.length === 0" class="text-body-sm text-text-muted">
       No children are listed on this family yet.
     </p>
 
-    <section
-      v-for="child in statement.children"
-      :key="child.studentId"
-      class="break-inside-avoid space-y-2"
-    >
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 class="text-h6 text-text-primary">
-          {{ child.studentName }}
-          <span class="text-body-sm font-normal text-text-secondary">· {{ child.admissionNumber }}<span v-if="child.className"> · {{ child.className }}</span></span>
-        </h3>
-        <p class="text-body-sm font-semibold text-text-primary">Owes {{ formatMoney(child.balanceKobo) }}</p>
+    <template v-else>
+      <!-- One sheet: rows = bill items, columns = children (tablet, desktop, print) -->
+      <div class="hidden overflow-x-auto md:block print:block">
+        <table class="bill-grid w-full border-collapse text-body-sm">
+          <thead>
+            <tr class="align-bottom">
+              <th class="py-2 pr-3 text-left font-semibold text-text-primary" rowspan="2">Item</th>
+              <th
+                v-for="child in children"
+                :key="child.studentId"
+                class="px-2 pt-2 text-center font-semibold text-text-primary"
+                colspan="2"
+              >
+                {{ child.studentName }}
+                <span class="block text-caption font-normal text-text-muted">{{ child.className || child.admissionNumber }}</span>
+              </th>
+              <th v-if="showFamily" class="px-2 pt-2 text-center font-semibold text-text-primary" colspan="2">Family</th>
+            </tr>
+            <tr class="border-b-2 border-text-primary text-caption text-text-muted">
+              <template v-for="child in children" :key="`h-${child.studentId}`">
+                <th class="w-20 pl-2 text-right font-medium">₦</th>
+                <th class="w-8 pr-2 text-right font-medium">K</th>
+              </template>
+              <template v-if="showFamily">
+                <th class="w-20 pl-2 text-right font-medium">₦</th>
+                <th class="w-8 pr-2 text-right font-medium">K</th>
+              </template>
+            </tr>
+          </thead>
+          <tbody v-for="section in statement.grid" :key="section.section">
+            <tr>
+              <th
+                class="pb-1 pt-4 text-left text-caption font-semibold uppercase tracking-wide text-text-primary"
+                :colspan="columnCount"
+              >
+                {{ section.label }}
+              </th>
+            </tr>
+            <tr v-for="row in section.rows" :key="row.key" class="border-b border-border-default">
+              <td class="py-1.5 pr-3 text-text-primary">{{ row.label }}</td>
+              <template v-for="child in children" :key="`${row.key}-${child.studentId}`">
+                <td class="pl-2 text-right tabular-nums">{{ naira(row.amounts[child.studentId]) }}</td>
+                <td class="pr-2 text-right tabular-nums text-text-secondary">{{ k(row.amounts[child.studentId]) }}</td>
+              </template>
+              <template v-if="showFamily">
+                <td class="pl-2 text-right font-medium tabular-nums">{{ naira(row.totalKobo) }}</td>
+                <td class="pr-2 text-right tabular-nums text-text-secondary">{{ k(row.totalKobo) }}</td>
+              </template>
+            </tr>
+          </tbody>
+          <tbody v-if="statement.grid.length === 0">
+            <tr>
+              <td class="py-3 text-text-muted" :colspan="columnCount">Nothing billed for this term yet.</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr
+              v-for="(row, index) in summary"
+              :key="row.label"
+              :class="
+                row.strong || index === 0
+                  ? 'border-t-2 border-text-primary'
+                  : 'border-t border-border-default'
+              "
+            >
+              <th
+                class="py-1.5 pr-3 text-left"
+                :class="row.strong ? 'text-h6 font-semibold text-text-primary' : 'font-medium text-text-secondary'"
+              >
+                {{ row.label }}
+              </th>
+              <template v-for="(value, i) in row.values" :key="`${row.label}-${i}`">
+                <td class="pl-2 text-right tabular-nums" :class="{ 'font-semibold text-text-primary': row.strong }">
+                  {{ naira(value) || (row.strong ? '0' : '') }}
+                </td>
+                <td class="pr-2 text-right tabular-nums text-text-secondary">{{ k(value) || (row.strong ? '00' : '') }}</td>
+              </template>
+              <template v-if="showFamily">
+                <td class="pl-2 text-right font-semibold tabular-nums" :class="{ 'text-text-primary': row.strong }">
+                  {{ naira(row.total) || (row.strong ? '0' : '') }}
+                </td>
+                <td class="pr-2 text-right tabular-nums text-text-secondary">{{ k(row.total) || (row.strong ? '00' : '') }}</td>
+              </template>
+            </tr>
+          </tfoot>
+        </table>
       </div>
-      <table class="w-full text-body-sm">
-        <thead class="text-left text-caption uppercase text-text-muted">
-          <tr class="border-b border-border-default">
-            <th class="py-1.5 pr-2 font-medium">Item</th>
-            <th class="py-1.5 pr-2 text-right font-medium">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="child.broughtForwardKobo > 0" class="border-b border-border-default">
-            <td class="py-1.5 pr-2">
-              Balance brought forward
-              <span class="text-text-muted">
-                ({{ child.earlierOpen.map((i) => `${i.invoiceNumber}${i.termName ? `, ${i.termName}` : ''}`).join('; ') }})
-              </span>
-            </td>
-            <td class="py-1.5 text-right">{{ formatMoney(child.broughtForwardKobo) }}</td>
-          </tr>
-          <template v-for="invoice in child.current" :key="invoice.invoiceId">
-            <tr v-for="(item, index) in invoice.items" :key="`${invoice.invoiceId}-${index}`" class="border-b border-border-default">
-              <td class="py-1.5 pr-2">
-                {{ item.description }}<span v-if="item.quantity > 1"> × {{ item.quantity }}</span>
-                <span class="text-text-muted"> · {{ kindLabel[invoice.kind] }} {{ invoice.invoiceNumber }}</span>
-              </td>
-              <td class="py-1.5 text-right">{{ formatMoney(item.lineTotal) }}</td>
-            </tr>
-            <tr v-if="invoice.discount > 0" class="border-b border-border-default text-success">
-              <td class="py-1.5 pr-2">Discount on {{ invoice.invoiceNumber }}</td>
-              <td class="py-1.5 text-right">−{{ formatMoney(invoice.discount) }}</td>
-            </tr>
-          </template>
-          <tr v-if="child.currentPaidKobo > 0" class="border-b border-border-default">
-            <td class="py-1.5 pr-2">Paid this term</td>
-            <td class="py-1.5 text-right">−{{ formatMoney(child.currentPaidKobo) }}</td>
-          </tr>
-          <tr v-if="child.current.length === 0 && child.broughtForwardKobo === 0">
-            <td class="py-1.5 text-text-muted" colspan="2">Nothing billed for this term yet.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
 
-    <footer class="space-y-1 border-t-2 border-text-primary pt-4 text-body-sm">
-      <div class="flex justify-between"><span>Brought forward</span><span>{{ formatMoney(statement.totals.broughtForwardKobo) }}</span></div>
-      <div class="flex justify-between"><span>This term’s charges</span><span>{{ formatMoney(statement.totals.currentChargesKobo) }}</span></div>
-      <div class="flex justify-between"><span>Paid this term</span><span>−{{ formatMoney(statement.totals.currentPaidKobo) }}</span></div>
-      <div class="flex justify-between pt-1 text-h6 text-text-primary">
-        <span>Family total due</span><span>{{ formatMoney(statement.totals.balanceKobo) }}</span>
+      <!-- Phone: the same figures, child by child -->
+      <div class="space-y-5 md:hidden print:hidden">
+        <section v-for="child in children" :key="`m-${child.studentId}`" class="space-y-2">
+          <div class="flex items-baseline justify-between gap-2">
+            <h3 class="text-h6 text-text-primary">{{ child.studentName }}</h3>
+            <span class="text-caption text-text-muted">{{ child.className || child.admissionNumber }}</span>
+          </div>
+          <template v-for="section in statement.grid" :key="`m-${child.studentId}-${section.section}`">
+            <template v-if="section.rows.some((r) => r.amounts[child.studentId])">
+              <p class="pt-1 text-caption font-semibold uppercase tracking-wide text-text-muted">{{ section.label }}</p>
+              <div
+                v-for="row in section.rows.filter((r) => r.amounts[child.studentId])"
+                :key="`m-${child.studentId}-${row.key}`"
+                class="flex justify-between gap-3 border-b border-border-default py-1 text-body-sm"
+              >
+                <span>{{ row.label }}</span>
+                <span class="tabular-nums">{{ formatMoney(row.amounts[child.studentId]) }}</span>
+              </div>
+            </template>
+          </template>
+          <div class="space-y-0.5 pt-1 text-body-sm">
+            <div v-if="child.currentDiscountKobo" class="flex justify-between text-success">
+              <span>Discount (tuition)</span><span>−{{ formatMoney(child.currentDiscountKobo) }}</span>
+            </div>
+            <div v-if="child.broughtForwardKobo" class="flex justify-between">
+              <span>Brought forward</span><span>{{ formatMoney(child.broughtForwardKobo) }}</span>
+            </div>
+            <div v-if="child.currentPaidKobo" class="flex justify-between">
+              <span>Paid this term</span><span>−{{ formatMoney(child.currentPaidKobo) }}</span>
+            </div>
+            <div class="flex justify-between font-semibold text-text-primary">
+              <span>Owes</span><span>{{ formatMoney(child.balanceKobo) }}</span>
+            </div>
+          </div>
+        </section>
+        <div class="flex justify-between border-t-2 border-text-primary pt-3 text-h6 text-text-primary">
+          <span>Family total due</span><span>{{ formatMoney(statement.totals.balanceKobo) }}</span>
+        </div>
       </div>
-      <p v-if="statement.totals.pendingPaymentsKobo > 0" class="text-caption text-text-muted">
-        {{ formatMoney(statement.totals.pendingPaymentsKobo) }} in payments is waiting to be confirmed and is not yet deducted.
-      </p>
-    </footer>
+
+      <div class="space-y-1 text-caption text-text-muted">
+        <p v-if="earlierInvoices.length">
+          Brought forward from:
+          <span v-for="(e, i) in earlierInvoices" :key="e.key">{{ i ? '; ' : '' }}{{ e.child }} {{ e.label }} ({{ formatMoney(e.balance) }})</span>
+        </p>
+        <p v-if="statement.totals.pendingPaymentsKobo > 0">
+          {{ formatMoney(statement.totals.pendingPaymentsKobo) }} in payments is waiting to be confirmed and is not yet deducted.
+        </p>
+      </div>
+    </template>
   </article>
 </template>
+
+<style>
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  @page bill-landscape {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  .family-bill--landscape {
+    page: bill-landscape;
+  }
+  .family-bill .bill-grid {
+    font-size: 10pt;
+  }
+}
+</style>

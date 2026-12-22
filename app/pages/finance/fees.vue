@@ -2,6 +2,8 @@
 import { useAuthStore } from '~/stores/auth'
 import { academicsApi } from '~/services/academics'
 import { financeApi } from '~/services/finance'
+import { feeHeadsApi } from '~/services/billing'
+import { FEE_HEAD_SECTION_LABELS } from '~/shared/utils/billing-policy'
 import { formatApiError } from '~/utils/errors'
 import {
   formatMoney,
@@ -12,6 +14,7 @@ import type {
   AcademicSession,
   FeeItem,
   FeeStructureDetail,
+  FeeHead,
   SchoolClass,
   Term,
 } from '~/shared/types'
@@ -31,6 +34,27 @@ const structures = ref<FeeStructureDetail[]>([])
 const sessions = ref<AcademicSession[]>([])
 const classes = ref<SchoolClass[]>([])
 const sessionTerms = ref<Term[]>([])
+const view = ref<'structures' | 'heads'>('structures')
+
+// Bill rows (Phase 3b): each fee item is charged under one of them.
+const feeHeads = ref<FeeHead[]>([])
+async function loadHeads() {
+  feeHeads.value = (await feeHeadsApi.list()).data
+}
+const headOptions = computed(() => [
+  { value: '', label: 'No bill row (charged every term)' },
+  ...feeHeads.value
+    .filter((h) => h.pricing === 'structure')
+    .map((h) => ({ value: h.id, label: `${h.name} · ${FEE_HEAD_SECTION_LABELS[h.section]}` })),
+])
+function headName(id: string | null) {
+  if (!id) return null
+  return feeHeads.value.find((h) => h.id === id)?.name ?? null
+}
+function onHeadChosen(item: ItemDraft) {
+  const head = feeHeads.value.find((h) => h.id === item.feeHeadId)
+  if (head && !item.name.trim()) item.name = head.name
+}
 const sessionFilter = ref('')
 
 async function loadTerms() {
@@ -78,7 +102,7 @@ watch(sessionFilter, () => {
 onMounted(async () => {
   try {
     await loadBase()
-    await Promise.all([loadStructures(), loadTerms()])
+    await Promise.all([loadStructures(), loadTerms(), loadHeads()])
   } catch (e) {
     loadError.value = formatApiError(e)
   }
@@ -101,6 +125,7 @@ interface ItemDraft {
   isOptional: boolean
   dueDate: string
   description: string
+  feeHeadId: string
 }
 
 const form = reactive({
@@ -113,7 +138,7 @@ const form = reactive({
 })
 
 function blankItem(): ItemDraft {
-  return { name: '', amount: '', isOptional: false, dueDate: '', description: '' }
+  return { name: '', amount: '', isOptional: false, dueDate: '', description: '', feeHeadId: '' }
 }
 
 function openCreate() {
@@ -148,6 +173,7 @@ function openEdit(s: FeeStructureDetail) {
             isOptional: i.isOptional,
             dueDate: i.dueDate ?? '',
             description: i.description ?? '',
+            feeHeadId: i.feeHeadId ?? '',
           }))
         : [blankItem()],
   })
@@ -171,6 +197,7 @@ async function submitForm() {
       isOptional: i.isOptional,
       dueDate: i.dueDate || null,
       description: i.description.trim() || null,
+      feeHeadId: i.feeHeadId || null,
     }))
   if (items.length === 0) {
     formError.value = 'Add at least one fee item.'
@@ -215,6 +242,7 @@ const itemForm = reactive({
   isOptional: false,
   dueDate: '',
   description: '',
+  feeHeadId: '',
 })
 
 function openAddItem(s: FeeStructureDetail) {
@@ -226,6 +254,7 @@ function openAddItem(s: FeeStructureDetail) {
     isOptional: false,
     dueDate: '',
     description: '',
+    feeHeadId: '',
   })
   itemModalOpen.value = true
 }
@@ -239,6 +268,7 @@ function openEditItem(s: FeeStructureDetail, item: FeeItem) {
     isOptional: item.isOptional,
     dueDate: item.dueDate ?? '',
     description: item.description ?? '',
+    feeHeadId: item.feeHeadId ?? '',
   })
   itemModalOpen.value = true
 }
@@ -252,6 +282,7 @@ async function submitItem() {
       isOptional: itemForm.isOptional,
       dueDate: itemForm.dueDate || null,
       description: itemForm.description.trim() || null,
+      feeHeadId: itemForm.feeHeadId || null,
     }
     if (itemEditingId.value) {
       await financeApi.updateFeeItem(
@@ -327,6 +358,23 @@ async function rejectStructure(s: FeeStructureDetail) {
       </template>
     </VcsPageHeader>
 
+    <div class="inline-flex rounded-md border border-border-default p-1" role="group" aria-label="Fees view">
+      <button
+        v-for="tab in [{ value: 'structures', label: 'Fee structures' }, { value: 'heads', label: 'Bill rows' }] as const"
+        :key="tab.value"
+        type="button"
+        class="rounded px-3 py-1.5 text-body-sm"
+        :class="view === tab.value ? 'bg-brand-primary text-white' : 'text-text-secondary hover:text-text-primary'"
+        :aria-pressed="view === tab.value"
+        @click="view = tab.value"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <FeeHeadsManager v-if="view === 'heads'" :can-manage="canManage" @changed="loadHeads" />
+
+    <template v-else>
     <VcsCard flush>
       <div class="p-4">
         <div class="sm:max-w-xs">
@@ -426,6 +474,10 @@ async function rejectStructure(s: FeeStructureDetail) {
             <tr v-for="item in s.items" :key="item.id">
               <td>
                 <div class="font-medium text-text-primary">{{ item.name }}</div>
+                <div v-if="headName(item.feeHeadId) && headName(item.feeHeadId) !== item.name" class="text-caption text-text-muted">
+                  Bill row: {{ headName(item.feeHeadId) }}
+                </div>
+                <div v-else-if="!item.feeHeadId" class="text-caption text-warning">Not on a bill row</div>
                 <div v-if="item.description" class="text-caption text-text-muted">
                   {{ item.description }}
                 </div>
@@ -468,6 +520,8 @@ async function rejectStructure(s: FeeStructureDetail) {
         </div>
       </VcsCard>
     </div>
+
+    </template>
 
     <!-- Structure create/edit modal -->
     <VcsModal
@@ -527,6 +581,14 @@ async function rejectStructure(s: FeeStructureDetail) {
               :key="idx"
               class="grid grid-cols-1 gap-2 border-b border-border-default pb-3 last:border-b-0 last:pb-0 sm:grid-cols-12"
             >
+              <select
+                v-model="item.feeHeadId"
+                :aria-label="`Fee item ${idx + 1} bill row`"
+                class="w-full rounded-md border border-border-strong bg-surface px-2 py-1.5 text-body-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/25 sm:col-span-12"
+                @change="onHeadChosen(item)"
+              >
+                <option v-for="o in headOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
               <input
                 v-model="item.name"
                 :aria-label="`Fee item ${idx + 1} name`"
@@ -601,6 +663,12 @@ async function rejectStructure(s: FeeStructureDetail) {
       @close="itemModalOpen = false"
     >
       <div class="space-y-3">
+        <VcsSelect
+          v-model="itemForm.feeHeadId"
+          label="Bill row"
+          :options="headOptions"
+          @update:model-value="() => { const h = feeHeads.find((x) => x.id === itemForm.feeHeadId); if (h && !itemForm.name.trim()) itemForm.name = h.name }"
+        />
         <VcsInput v-model="itemForm.name" label="Name" />
         <VcsInput
           v-model="itemForm.amount"

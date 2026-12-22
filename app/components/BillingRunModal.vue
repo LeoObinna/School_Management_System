@@ -5,12 +5,14 @@
  * confirms the preview before anything is written.
  */
 import { academicsApi } from '~/services/academics'
-import { billingApi } from '~/services/billing'
+import { billingApi, feeHeadsApi } from '~/services/billing'
 import { formatApiError } from '~/utils/errors'
 import { formatMoney, parseNairaToKobo } from '~/shared/utils/money'
+import { FEE_HEAD_SECTION_LABELS } from '~/shared/utils/billing-policy'
 import type {
   AcademicSession,
   BillingRunResult,
+  FeeHead,
   SchoolClass,
   Term,
 } from '~/shared/types'
@@ -41,7 +43,22 @@ const form = reactive({
   amount: '',
   quantity: '1',
   kind: 'charge' as 'charge' | 'opening_balance',
+  feeHeadId: '',
 })
+const feeHeads = ref<FeeHead[]>([])
+const headOptions = computed(() => [
+  { value: '', label: 'No bill row (prints under Others)' },
+  ...feeHeads.value
+    .filter((h) => h.pricing === 'structure')
+    .map((h) => ({ value: h.id, label: `${h.name} · ${FEE_HEAD_SECTION_LABELS[h.section]}` })),
+])
+watch(
+  () => form.feeHeadId,
+  (id) => {
+    const head = feeHeads.value.find((h) => h.id === id)
+    if (head && !form.description.trim()) form.description = head.name
+  },
+)
 const terms = ref<Term[]>([])
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -83,7 +100,11 @@ watch(
       amount: '',
       quantity: '1',
       kind: 'charge',
+      feeHeadId: '',
     })
+    if (props.mode === 'charge' && feeHeads.value.length === 0) {
+      feeHeads.value = (await feeHeadsApi.list().catch(() => ({ data: [] as FeeHead[] }))).data
+    }
     await loadTerms().catch((e) => (error.value = formatApiError(e)))
   },
 )
@@ -128,6 +149,7 @@ async function run(dryRun: boolean) {
         ...payload(dryRun),
         termId: form.termId || null,
         kind: form.kind,
+        feeHeadId: form.kind === 'charge' ? form.feeHeadId || null : null,
         description: form.description.trim(),
         unitAmount: form.amount ? parseNairaToKobo(form.amount) : 0,
         quantity: Number(form.quantity) || 1,
@@ -148,6 +170,10 @@ async function run(dryRun: boolean) {
 }
 
 const shown = computed(() => result.value ?? preview.value)
+const sectionLabel = FEE_HEAD_SECTION_LABELS
+const warningCount = computed(() =>
+  (shown.value?.created ?? []).filter((r) => r.warnings?.length).length,
+)
 </script>
 
 <template>
@@ -193,6 +219,7 @@ const shown = computed(() => result.value ?? preview.value)
               { value: 'opening_balance', label: 'Opening balance brought forward' },
             ]"
           />
+          <VcsSelect v-if="form.kind === 'charge'" v-model="form.feeHeadId" label="Bill row" :options="headOptions" />
           <div class="grid gap-4 sm:grid-cols-[1fr_10rem_6rem]">
             <VcsInput
               v-model="form.description"
@@ -251,6 +278,7 @@ const shown = computed(() => result.value ?? preview.value)
           </template>
           <span v-if="shown.skipped.length"> {{ shown.skipped.length }} skipped.</span>
           <span v-if="shown.failed.length" class="text-danger"> {{ shown.failed.length }} failed.</span>
+          <span v-if="warningCount" class="text-warning"> {{ warningCount }} with items left off (see below).</span>
         </div>
         <div class="max-h-72 overflow-y-auto rounded-md border border-border-default">
           <table class="w-full text-body-sm">
@@ -263,8 +291,20 @@ const shown = computed(() => result.value ?? preview.value)
               </tr>
             </thead>
             <tbody class="divide-y divide-border-default">
-              <tr v-for="row in shown.created" :key="`c-${row.studentId}`">
-                <td class="px-3 py-2">{{ row.studentName }} <span class="text-text-muted">{{ row.admissionNumber }}</span></td>
+              <tr v-for="row in shown.created" :key="`c-${row.studentId}`" class="align-top">
+                <td class="px-3 py-2">
+                  {{ row.studentName }} <span class="text-text-muted">{{ row.admissionNumber }}</span>
+                  <details v-if="row.lines?.length" class="mt-1 text-caption text-text-secondary">
+                    <summary class="cursor-pointer text-brand-primary">{{ row.lines.length }} item(s)</summary>
+                    <ul class="mt-1 space-y-0.5">
+                      <li v-for="(line, i) in row.lines" :key="i" class="flex justify-between gap-3">
+                        <span>{{ line.description }}<span v-if="line.section" class="text-text-muted"> · {{ sectionLabel[line.section] }}</span></span>
+                        <span class="tabular-nums">{{ formatMoney(line.amountKobo) }}</span>
+                      </li>
+                    </ul>
+                  </details>
+                  <p v-for="w in row.warnings ?? []" :key="w" class="mt-1 text-caption text-warning">{{ w }}</p>
+                </td>
                 <td class="px-3 py-2">{{ row.className || '—' }}</td>
                 <td class="px-3 py-2 text-right">{{ formatMoney(row.totalKobo) }}</td>
                 <td class="px-3 py-2 text-text-secondary">{{ row.invoiceNumber ?? 'Will be billed' }}</td>

@@ -54,6 +54,8 @@ export const feeItemInputSchema = z.object({
   amount: positiveKoboSchema,
   isOptional: z.boolean().optional(),
   dueDate: dateStringSchema.nullable().optional(),
+  // The bill row this item is charged under (Phase 3b).
+  feeHeadId: uuidSchema.nullable().optional(),
 })
 export type FeeItemInput = z.infer<typeof feeItemInputSchema>
 
@@ -128,6 +130,7 @@ export type FeeStructureReject = z.infer<typeof feeStructureRejectSchema>
 // ---------------------------------------------------------------------------
 export const manualInvoiceItemSchema = z.object({
   feeItemId: uuidSchema.optional(),
+  feeHeadId: uuidSchema.nullable().optional(),
   description: z.string().trim().min(1).max(255),
   quantity: z.coerce.number().int().min(1).max(9999).optional(),
   unitAmount: positiveKoboSchema,
@@ -199,6 +202,8 @@ export const chargeRunSchema = billingRunBaseSchema
     termId: uuidSchema.nullable().optional(),
     studentIds: z.array(uuidSchema).max(500).optional(),
     kind: z.enum(['charge', 'opening_balance']).optional(),
+    // The bill row the charge prints under (e.g. Excursion, PTA Levy).
+    feeHeadId: uuidSchema.nullable().optional(),
     description: z.string().trim().min(1).max(255),
     unitAmount: positiveKoboSchema,
     quantity: z.coerce.number().int().min(1).max(999).optional(),
@@ -208,6 +213,62 @@ export const chargeRunSchema = billingRunBaseSchema
     path: ['classIds'],
   })
 export type ChargeRun = z.infer<typeof chargeRunSchema>
+
+// ---------------------------------------------------------------------------
+// Fee heads: the unified bill's rows (Phase 3b)
+// ---------------------------------------------------------------------------
+export const FEE_HEAD_SECTIONS = ['termly', 'annual', 'one_off', 'other'] as const
+export const FEE_HEAD_PRICING = ['structure', 'option'] as const
+
+const feeHeadBaseSchema = z.object({
+  name: z.string().trim().min(1).max(150),
+  section: z.enum(FEE_HEAD_SECTIONS),
+  discountable: z.boolean().optional(),
+  pricing: z.enum(FEE_HEAD_PRICING).optional(),
+  defaultQuantity: z.coerce.number().int().min(1).max(99).optional(),
+  sortOrder: z.coerce.number().int().min(0).max(100000).optional(),
+})
+export const feeHeadCreateSchema = feeHeadBaseSchema
+export type FeeHeadCreate = z.infer<typeof feeHeadCreateSchema>
+
+export const feeHeadUpdateSchema = feeHeadBaseSchema
+  .partial()
+  .extend({ isActive: z.boolean().optional() })
+  .refine((d) => Object.keys(d).length > 0, { message: 'At least one field must be provided.' })
+export type FeeHeadUpdate = z.infer<typeof feeHeadUpdateSchema>
+
+const feeHeadOptionBaseSchema = z.object({
+  label: z.string().trim().min(1).max(120),
+  amount: positiveKoboSchema,
+  sortOrder: z.coerce.number().int().min(0).max(100000).optional(),
+})
+export const feeHeadOptionCreateSchema = feeHeadOptionBaseSchema
+export type FeeHeadOptionCreate = z.infer<typeof feeHeadOptionCreateSchema>
+
+export const feeHeadOptionUpdateSchema = feeHeadOptionBaseSchema
+  .partial()
+  .extend({ isActive: z.boolean().optional() })
+  .refine((d) => Object.keys(d).length > 0, { message: 'At least one field must be provided.' })
+export type FeeHeadOptionUpdate = z.infer<typeof feeHeadOptionUpdateSchema>
+
+/** A pupil's size or service: one per head (saving again replaces it). */
+export const studentFeeSelectionSchema = z.object({
+  feeHeadId: uuidSchema,
+  optionId: uuidSchema,
+  quantity: z.coerce.number().int().min(1).max(99).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+})
+export type StudentFeeSelectionInput = z.infer<typeof studentFeeSelectionSchema>
+
+export const studentExtrasBillSchema = z.object({
+  sessionId: uuidSchema,
+  termId: uuidSchema,
+  issueDate: dateStringSchema,
+  dueDate: dateStringSchema.nullable().optional(),
+  issue: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+})
+export type StudentExtrasBill = z.infer<typeof studentExtrasBillSchema>
 
 export const familyStatementQuerySchema = z.object({
   sessionId: uuidSchema.optional(),

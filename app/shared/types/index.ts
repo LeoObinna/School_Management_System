@@ -1528,7 +1528,54 @@ export interface FeeItem {
   amount: number
   isOptional: boolean
   dueDate: string | null
+  /** The bill row this item is charged under (Phase 3b). */
+  feeHeadId: string | null
   createdAt: string
+}
+
+export type FeeHeadSection = 'termly' | 'annual' | 'one_off' | 'other'
+export type FeeHeadPricing = 'structure' | 'option'
+
+export interface FeeHeadOption {
+  id: string
+  feeHeadId: string
+  label: string
+  amount: number
+  sortOrder: number
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** A row of the school's unified bill. */
+export interface FeeHead {
+  id: string
+  name: string
+  section: FeeHeadSection
+  sortOrder: number
+  discountable: boolean
+  pricing: FeeHeadPricing
+  defaultQuantity: number
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+  options: FeeHeadOption[]
+}
+
+/** A pupil's chosen size or service. */
+export interface StudentFeeSelection {
+  id: string
+  studentId: string
+  feeHeadId: string
+  feeHeadName: string
+  section: FeeHeadSection
+  optionId: string
+  optionLabel: string
+  optionAmount: number
+  optionActive: boolean
+  quantity: number
+  notes: string | null
+  updatedAt: string
 }
 
 export type FeeStructureApprovalStatus =
@@ -1566,6 +1613,7 @@ export interface InvoiceItem {
   id: string
   invoiceId: string
   feeItemId: string | null
+  feeHeadId: string | null
   description: string
   quantity: number
   unitAmount: number
@@ -1606,6 +1654,10 @@ export interface BillingRunRow {
   invoiceId?: string
   invoiceNumber?: string
   reason?: string
+  /** Items left off and why (e.g. a uniform size not recorded). */
+  warnings?: string[]
+  /** The lines billed, or to be billed in a preview. */
+  lines?: Array<{ description: string; section: FeeHeadSection | null; amountKobo: number }>
 }
 
 export interface BillingRunResult {
@@ -1625,7 +1677,13 @@ export interface FamilyStatementLine {
   issueDate: string
   dueDate: string | null
   status: InvoiceStatus
-  items: Array<{ description: string; quantity: number; unitAmount: number; lineTotal: number }>
+  items: Array<{
+    description: string
+    quantity: number
+    unitAmount: number
+    lineTotal: number
+    feeHeadId: string | null
+  }>
   discount: number
   total: number
   amountPaid: number
@@ -1638,7 +1696,9 @@ export interface FamilyStatementChild {
   admissionNumber: string
   className: string | null
   broughtForwardKobo: number
+  /** This term's charges before discounts. */
   currentChargesKobo: number
+  currentDiscountKobo: number
   currentPaidKobo: number
   balanceKobo: number
   current: FamilyStatementLine[]
@@ -1657,9 +1717,16 @@ export interface FamilyStatement {
   termName: string | null
   generatedAt: string
   children: FamilyStatementChild[]
+  /** This term's charges on the bill's rows, one column per child. */
+  grid: Array<{
+    section: FeeHeadSection
+    label: string
+    rows: Array<{ key: string; label: string; amounts: Record<string, number>; totalKobo: number }>
+  }>
   totals: {
     broughtForwardKobo: number
     currentChargesKobo: number
+    currentDiscountKobo: number
     currentPaidKobo: number
     balanceKobo: number
     pendingPaymentsKobo: number

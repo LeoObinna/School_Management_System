@@ -89,6 +89,97 @@ export const feeStructures = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------
+// Fee heads (Phase 3b): the school-wide rows of the unified bill
+// ---------------------------------------------------------------------------
+export const FEE_HEAD_SECTIONS = ['termly', 'annual', 'one_off', 'other'] as const
+export const FEE_HEAD_PRICING = ['structure', 'option'] as const
+
+export const feeHeads = sqliteTable(
+  'fee_heads',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    name: text('name').notNull(),
+    // termly: every term · annual: first bill of the session · one_off:
+    // once ever, new pupils only · other: services a pupil signs up for.
+    section: text('section', { enum: FEE_HEAD_SECTIONS }).notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    // Sibling discounts and scholarships are worked out on these heads only.
+    discountable: integer('discountable', { mode: 'boolean' }).default(false).notNull(),
+    // structure: priced per class in fee structures · option: priced by
+    // the pupil's chosen option (size, route, hours).
+    pricing: text('pricing', { enum: FEE_HEAD_PRICING }).default('structure').notNull(),
+    defaultQuantity: integer('default_quantity').default(1).notNull(),
+    isActive: integer('is_active', { mode: 'boolean' }).default(true).notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    orderIdx: index('fee_heads_order_idx').on(t.section, t.sortOrder),
+  }),
+)
+
+export const feeHeadOptions = sqliteTable(
+  'fee_head_options',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    feeHeadId: text('fee_head_id')
+      .notNull()
+      .references(() => feeHeads.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    amount: integer('amount').notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    isActive: integer('is_active', { mode: 'boolean' }).default(true).notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    headIdx: index('fee_head_options_head_idx').on(t.feeHeadId, t.sortOrder),
+  }),
+)
+
+export const studentFeeSelections = sqliteTable(
+  'student_fee_selections',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id, { onDelete: 'cascade' }),
+    feeHeadId: text('fee_head_id')
+      .notNull()
+      .references(() => feeHeads.id, { onDelete: 'cascade' }),
+    optionId: text('option_id')
+      .notNull()
+      .references(() => feeHeadOptions.id, { onDelete: 'restrict' }),
+    quantity: integer('quantity').default(1).notNull(),
+    notes: text('notes'),
+    createdById: text('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    studentHeadIdx: uniqueIndex('student_fee_selections_idx').on(t.studentId, t.feeHeadId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
 // Fee items (line definitions within a structure)
 // ---------------------------------------------------------------------------
 export const feeItems = sqliteTable('fee_items', {
@@ -106,6 +197,7 @@ export const feeItems = sqliteTable('fee_items', {
     .default(false)
     .notNull(),
   dueDate: text('due_date'),
+  feeHeadId: text('fee_head_id').references(() => feeHeads.id, { onDelete: 'set null' }),
   createdAt: text('created_at')
     .$defaultFn(() => new Date().toISOString())
     .notNull(),
@@ -189,6 +281,8 @@ export const invoiceItems = sqliteTable('invoice_items', {
   feeItemId: text('fee_item_id').references(() => feeItems.id, {
     onDelete: 'set null',
   }),
+  // Stable across fee-structure edits (which replace fee items).
+  feeHeadId: text('fee_head_id').references(() => feeHeads.id, { onDelete: 'set null' }),
   description: text('description').notNull(),
   quantity: integer('quantity').default(1).notNull(),
   // All monetary fields in kobo.
