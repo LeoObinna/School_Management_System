@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sms-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "app",
+        "run",
+        "dev"
+      ],
+      "port": 3000,
+      "env": {
+        "NODE_OPTIONS": "--max-old-space-size=6144"
+      }
+    }
+  ]
+}
