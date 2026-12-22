@@ -103,13 +103,23 @@ describe('role catalog', () => {
     expect(ROLE_PERMISSIONS.head_of_security).not.toContain('users.create')
   })
 
-  it('limits accountants to financial reporting and transaction views', () => {
+  it('lets the bursar / accountant bill and record payments but not refund', () => {
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('payments.refund')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('payments.approve')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('fees.approve')
+    expect(ROLE_PERMISSIONS.accountant).not.toContain('fees.manage_structure')
     expect(ROLE_PERMISSIONS.accountant).toEqual([
       'dashboard.view',
+      'students.view',
       'fees.view',
       'invoices.view',
+      'invoices.create',
+      'invoices.update',
       'payments.view',
+      'payments.record',
+      'payments.verify',
       'receipts.view',
+      'receipts.generate',
       'finance.export',
       'expenses.view',
       'budgets.view',
@@ -137,13 +147,11 @@ describe('role catalog', () => {
     expect(ROLE_PERMISSIONS.accountant).not.toContain('fees.approve')
   })
 
-  it('keeps all payment mutations away from the read-only accountant', () => {
-    for (const slug of [
-      'payments.record',
-      'payments.verify',
-      'payments.refund',
-      'payments.approve',
-    ] as const) {
+  it('keeps refunds and refund approval away from the bursar / accountant', () => {
+    // The merged role records cash and transfers (school decision,
+    // Phase 3) but money going back out stays with the owner.
+    expect(ROLE_PERMISSIONS.accountant).toContain('payments.record')
+    for (const slug of ['payments.refund', 'payments.approve'] as const) {
       expect(ROLE_PERMISSIONS.accountant).not.toContain(slug)
     }
     expect(ROLE_PERMISSIONS.admin).toContain('payments.approve')

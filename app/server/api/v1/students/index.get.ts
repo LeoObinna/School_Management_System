@@ -4,7 +4,11 @@
  */
 import { defineEventHandler, getQuery } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
-import { resolvePeopleAccess, studentDirectoryFilter } from '~/server/utils/auth/people-access'
+import {
+  resolvePeopleAccess,
+  STUDENT_DIRECTORY_STAFF_PERMISSIONS,
+  studentDirectoryFilter,
+} from '~/server/utils/auth/people-access'
 import {
   projectStudentPage,
   studentScopeForRoles,
@@ -41,7 +45,7 @@ export default defineEventHandler(async (event) => {
   if (format === 'json') {
     // Row-level scope: parents see only linked children, teachers only
     // students in their classes, students only themselves (README §7).
-    const access = await resolvePeopleAccess(event, 'students.create')
+    const access = await resolvePeopleAccess(event, STUDENT_DIRECTORY_STAFF_PERMISSIONS)
     const page = await listStudents(query, studentDirectoryFilter(access))
     // Minimum-data principle: a permission is not a licence to read every
     // column. The accountant gets billing fields, the gate gets identity

@@ -13,6 +13,7 @@ import type {
   FeeItem,
   FeeStructureDetail,
   SchoolClass,
+  Term,
 } from '~/shared/types'
 import type { FeeItemInput } from '~/shared/schemas'
 
@@ -29,7 +30,19 @@ const saveNotice = ref<string | null>(null)
 const structures = ref<FeeStructureDetail[]>([])
 const sessions = ref<AcademicSession[]>([])
 const classes = ref<SchoolClass[]>([])
+const sessionTerms = ref<Term[]>([])
 const sessionFilter = ref('')
+
+async function loadTerms() {
+  sessionTerms.value = sessionFilter.value
+    ? (await academicsApi.listTerms({ sessionId: sessionFilter.value, perPage: 20 })).data
+    : []
+}
+
+function termName(id: string | null) {
+  if (!id) return 'Every term'
+  return sessionTerms.value.find((t) => t.id === id)?.name ?? 'One term'
+}
 
 async function loadBase() {
   const [sessPage, classPage] = await Promise.all([
@@ -58,11 +71,14 @@ async function loadStructures() {
   }
 }
 
-watch(sessionFilter, loadStructures)
+watch(sessionFilter, () => {
+  void loadStructures()
+  void loadTerms().catch(() => undefined)
+})
 onMounted(async () => {
   try {
     await loadBase()
-    await loadStructures()
+    await Promise.all([loadStructures(), loadTerms()])
   } catch (e) {
     loadError.value = formatApiError(e)
   }
@@ -90,6 +106,7 @@ interface ItemDraft {
 const form = reactive({
   name: '',
   classId: '' as string,
+  termId: '' as string,
   description: '',
   isActive: true,
   items: [] as ItemDraft[],
@@ -105,6 +122,7 @@ function openCreate() {
   Object.assign(form, {
     name: '',
     classId: '',
+    termId: '',
     description: '',
     isActive: true,
     items: [blankItem()],
@@ -119,6 +137,7 @@ function openEdit(s: FeeStructureDetail) {
   Object.assign(form, {
     name: s.name,
     classId: s.classId ?? '',
+    termId: s.termId ?? '',
     description: s.description ?? '',
     isActive: s.isActive,
     items:
@@ -162,6 +181,7 @@ async function submitForm() {
   const payload = {
     sessionId: sessionFilter.value,
     classId: form.classId || null,
+    termId: form.termId || null,
     name: form.name.trim(),
     description: form.description.trim() || null,
     isActive: form.isActive,
@@ -377,7 +397,7 @@ async function rejectStructure(s: FeeStructureDetail) {
         <div class="space-y-4">
           <div class="flex flex-wrap items-center gap-2">
             <p class="text-body-sm text-text-secondary">
-              {{ className(s.classId) }} · {{ s.sessionName }}
+              {{ className(s.classId) }} · {{ termName(s.termId) }} · {{ s.sessionName }}
             </p>
             <VcsStatusBadge :status="s.approvalStatus" />
             <VcsStatusBadge :status="s.isActive ? 'Active' : 'Inactive'" />
@@ -469,6 +489,14 @@ async function rejectStructure(s: FeeStructureDetail) {
             :options="[
               { value: '', label: 'All classes' },
               ...classes.map((c) => ({ value: c.id, label: c.name })),
+            ]"
+          />
+          <VcsSelect
+            v-model="form.termId"
+            label="Charged in"
+            :options="[
+              { value: '', label: 'Every term' },
+              ...sessionTerms.map((t) => ({ value: t.id, label: `${t.name} only` })),
             ]"
           />
           <label class="flex items-center gap-2 pt-6 text-body-sm text-text-primary">

@@ -405,7 +405,7 @@ async function receiptInsert(
   client: SmsDb,
   paymentId: string,
   issuedById: string | null,
-): Promise<D1BatchItem | null> {
+): Promise<{ statement: D1BatchItem } | null> {
   const [existing] = await client
     .select({ id: paymentReceipts.id })
     .from(paymentReceipts)
@@ -413,11 +413,14 @@ async function receiptInsert(
     .limit(1)
   if (existing) return null
   const receiptNumber = await allocateDocumentNumber(client, 'RCT')
-  // Cast off the thenable surface: in a batch this is a statement, not a
-  // promise to await.
-  return client
-    .insert(paymentReceipts)
-    .values({ receiptNumber, paymentId, issuedById }) as unknown as D1BatchItem
+  // Wrapped in an object on purpose: an async function resolves any
+  // thenable it returns, so returning the bare query builder would run the
+  // insert on its own, outside the verification batch.
+  return {
+    statement: client
+      .insert(paymentReceipts)
+      .values({ receiptNumber, paymentId, issuedById }) as unknown as D1BatchItem,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -595,7 +598,7 @@ export async function createFeeStructure(
   actor: FinanceActor,
 ): Promise<FeeStructureDetail> {
   const client = await db()
-  await validateSessionTerm(client, input.sessionId)
+  await validateSessionTerm(client, input.sessionId, input.termId ?? null)
   if (input.classId) {
     const [cls] = await client
       .select({ id: classes.id })
@@ -625,6 +628,7 @@ export async function createFeeStructure(
       id: structureId,
       sessionId: input.sessionId,
       classId: input.classId ?? null,
+      termId: input.termId ?? null,
       name: input.name,
       description: input.description ?? null,
       isActive: input.isActive ?? true,
@@ -648,7 +652,13 @@ export async function updateFeeStructure(
     .limit(1)
   if (!existing) throw smsNotFound('Fee structure not found.')
 
-  if (input.sessionId) await validateSessionTerm(client, input.sessionId)
+  if (input.sessionId || input.termId) {
+    await validateSessionTerm(
+      client,
+      input.sessionId ?? existing.sessionId,
+      input.termId ?? null,
+    )
+  }
   if (input.classId) {
     const [cls] = await client
       .select({ id: classes.id })
@@ -664,6 +674,7 @@ export async function updateFeeStructure(
   }
   if (input.sessionId !== undefined) values.sessionId = input.sessionId
   if (input.classId !== undefined) values.classId = input.classId
+  if (input.termId !== undefined) values.termId = input.termId
   if (input.name !== undefined) values.name = input.name
   if (input.description !== undefined) {
     values.description = input.description
@@ -1129,10 +1140,13 @@ function invoiceTotals(
   return { subtotal, total }
 }
 
+export type InvoiceKind = 'manual' | 'term_fees' | 'charge' | 'opening_balance'
+
 export async function createInvoice(
   input: InvoiceCreate,
   actor: FinanceActor,
   event?: H3Event | null,
+  options: { kind?: InvoiceKind; applyAutoDiscounts?: boolean } = {},
 ): Promise<InvoiceDetail> {
   assertStaff(actor)
   const client = await db()
@@ -1153,10 +1167,15 @@ export async function createInvoice(
     throw smsFieldError('discount', 'Discount cannot exceed the subtotal.')
   }
   const autoCap = subtotal - manualDiscount
-  const [grants, siblingCount] = await Promise.all([
-    getActiveDiscountGrants(client, input.studentId, input.sessionId),
-    countSiblingsInSession(client, input.studentId, input.sessionId),
-  ])
+  // One-off charges (uniform, books, levies) and opening balances are
+  // billed as stated: scholarships and sibling discounts apply to fees.
+  const applyAuto = options.applyAutoDiscounts !== false
+  const [grants, siblingCount] = applyAuto
+    ? await Promise.all([
+        getActiveDiscountGrants(client, input.studentId, input.sessionId),
+        countSiblingsInSession(client, input.studentId, input.sessionId),
+      ])
+    : [[], 0]
   const { getSchoolSettings } = await import('./school-settings')
   const settings = event ? await getSchoolSettings(event) : null
   const auto = computeDiscountBreakdown({
@@ -1211,6 +1230,7 @@ export async function createInvoice(
       amountPaid: 0,
       balance: totals.total,
       status: 'draft' as const,
+      kind: options.kind ?? 'manual',
       notes: input.notes ?? null,
       createdById: actor.userId,
     }
@@ -1611,13 +1631,10 @@ export async function recordPayment(
 
   const verified = Boolean(input.verifyImmediately)
   const paymentId = crypto.randomUUID()
-  // Receipt statement (with pre-allocated RCT number) is built BEFORE
-  // the batch so it joins the same atomic write when auto-verifying.
-  const receipt = verified
-    ? await receiptInsert(client, paymentId, actor.userId)
-    : null
-  const amountPaidKobo = invoice.amountPaid + amountKobo
-  const newBalanceKobo = invoice.total - amountPaidKobo
+  // The payment is always written pending first. Immediate verification
+  // then runs the same transition as a later verify (invoice balance,
+  // receipt and ledger journal in one batch); previously this path
+  // skipped the journal, so the ledger missed those payments.
   await runDocNumberBatch(client, 'PAY', (reference) => {
     const paymentInsert = client.insert(payments)
     const paymentStatement = paymentInsert.values({
@@ -1627,30 +1644,16 @@ export async function recordPayment(
       studentId: invoice.studentId,
       amount: input.amount,
       method: input.method,
-      status: verified ? 'verified' : 'pending',
+      status: 'pending',
       providerReference: input.providerReference ?? null,
       notes: input.notes ?? null,
       paidAt: input.paidAt ? new Date(input.paidAt).toISOString() : new Date().toISOString(),
-      verifiedAt: verified ? new Date().toISOString() : null,
-      verifiedById: verified ? actor.userId : null,
     })
-    const statements: D1BatchItem[] = [paymentStatement]
-    if (verified) {
-      statements.push(
-        client
-          .update(studentInvoices)
-          .set({
-            amountPaid: amountPaidKobo,
-            balance: newBalanceKobo,
-            status: invoicePaymentStatus(newBalanceKobo, amountPaidKobo),
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(studentInvoices.id, invoice.id)),
-      )
-      if (receipt) statements.push(receipt)
-    }
-    return statements
+    return [paymentStatement]
   })
+  if (verified) {
+    await applyPaymentVerification(paymentId, { verifiedById: actor.userId })
+  }
   return getPayment(paymentId, actor)
 }
 
@@ -1768,7 +1771,7 @@ async function applyPaymentVerification(
       .where(eq(studentInvoices.id, invoice.id)),
     ...journal,
   ]
-  if (receipt) statements.push(receipt)
+  if (receipt) statements.push(receipt.statement)
   await runBatch(client, statements)
   // Keep any instalment plan in sync with the newly paid amount.
   await reconcileInvoiceInstalments(client, invoice.id)

@@ -60,6 +60,8 @@ export type FeeItemInput = z.infer<typeof feeItemInputSchema>
 const feeStructureBaseSchema = z.object({
   sessionId: uuidSchema,
   classId: uuidSchema.nullable().optional(),
+  // Null: charged every term. Set: charged only in that term.
+  termId: uuidSchema.nullable().optional(),
   name: z.string().trim().min(1).max(150),
   description: z.string().trim().max(2000).nullable().optional(),
   isActive: z.boolean().optional(),
@@ -170,6 +172,58 @@ export const invoiceUpdateSchema = z
     message: 'At least one field must be provided.',
   })
 export type InvoiceUpdate = z.infer<typeof invoiceUpdateSchema>
+
+// ---------------------------------------------------------------------------
+// Termly billing (Phase 3)
+// ---------------------------------------------------------------------------
+export const INVOICE_KINDS = ['manual', 'term_fees', 'charge', 'opening_balance'] as const
+
+const billingRunBaseSchema = z.object({
+  sessionId: uuidSchema,
+  termId: uuidSchema,
+  // Empty or missing: every class with active enrolments.
+  classIds: z.array(uuidSchema).max(100).optional(),
+  issueDate: dateStringSchema,
+  dueDate: dateStringSchema.nullable().optional(),
+  // Issue straight away (posts the receivable) or leave as drafts.
+  issue: z.boolean().optional(),
+  // Preview only: report what would be billed, write nothing.
+  dryRun: z.boolean().optional(),
+})
+
+export const termBillingRunSchema = billingRunBaseSchema
+export type TermBillingRun = z.infer<typeof termBillingRunSchema>
+
+export const chargeRunSchema = billingRunBaseSchema
+  .extend({
+    termId: uuidSchema.nullable().optional(),
+    studentIds: z.array(uuidSchema).max(500).optional(),
+    kind: z.enum(['charge', 'opening_balance']).optional(),
+    description: z.string().trim().min(1).max(255),
+    unitAmount: positiveKoboSchema,
+    quantity: z.coerce.number().int().min(1).max(999).optional(),
+  })
+  .refine((d) => (d.studentIds?.length ?? 0) > 0 || (d.classIds?.length ?? 0) > 0, {
+    message: 'Choose at least one class or pupil.',
+    path: ['classIds'],
+  })
+export type ChargeRun = z.infer<typeof chargeRunSchema>
+
+export const familyStatementQuerySchema = z.object({
+  sessionId: uuidSchema.optional(),
+  termId: uuidSchema.optional(),
+})
+export type FamilyStatementQuery = z.infer<typeof familyStatementQuerySchema>
+
+export const familyPaymentSchema = z.object({
+  amount: positiveKoboSchema,
+  method: z.enum(PAYMENT_METHODS),
+  paidAt: z.string().datetime().nullable().optional(),
+  providerReference: z.string().trim().max(255).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  verifyImmediately: z.boolean().optional(),
+})
+export type FamilyPayment = z.infer<typeof familyPaymentSchema>
 
 export const invoiceListQuerySchema = paginationQuerySchema.extend({
   studentId: uuidSchema.optional(),

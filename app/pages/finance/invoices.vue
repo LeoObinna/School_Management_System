@@ -35,6 +35,9 @@ const canRefund = computed(() => auth.can('payments.refund'))
 const canApproveRefunds = computed(() => auth.can('payments.approve'))
 const canManageInstalments = computed(() => auth.can('invoices.instalments.manage'))
 
+// --- Bulk billing (Phase 3) -------------------------------------------------
+const billingMode = ref<'term' | 'charge' | null>(null)
+
 // --- Filters + lists -------------------------------------------------------
 const loading = ref(false)
 const loadError = ref<string | null>(null)
@@ -573,7 +576,23 @@ async function adjustInvoice(inv: InvoiceDetail) {
   <div class="space-y-6">
     <VcsPageHeader
       title="Invoices & payments"
-      description="Issue invoices, record and verify payments, issue refunds and receipts."
+      description="Bill terms and one-off charges, record and verify payments, issue refunds and receipts."
+    >
+      <template v-if="canCreate" #actions>
+        <VcsButton variant="secondary" @click="billingMode = 'charge'">Add a charge</VcsButton>
+        <VcsButton @click="billingMode = 'term'">Bill a term</VcsButton>
+      </template>
+    </VcsPageHeader>
+
+    <BillingRunModal
+      :open="billingMode !== null"
+      :mode="billingMode ?? 'term'"
+      :sessions="sessions"
+      :classes="classes"
+      :default-session-id="filters.sessionId"
+      :can-issue="canUpdate"
+      @close="billingMode = null"
+      @done="loadInvoices"
     />
 
     <!-- Summary cards -->

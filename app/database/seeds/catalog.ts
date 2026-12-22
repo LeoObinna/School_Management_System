@@ -279,9 +279,9 @@ export const ROLES: RoleSeed[] = [
   },
   {
     slug: 'accountant',
-    name: 'Accountant',
+    name: 'Bursar / Accountant',
     description:
-      'Read-only financial reporting and transaction access. Cannot create, modify, approve or refund records.',
+      'Raises term bills and one-off charges, records and verifies cash and bank-transfer payments, and issues receipts. Cannot refund payments or approve refunds.',
     isSystem: false,
   },
   {
@@ -496,12 +496,20 @@ const PARENT_PERMISSIONS: PermissionSlug[] = [
 // Owner: full system access (assigned ALL below).
 
 // Accountant: financial reporting and transaction visibility only.
+// Bursar / Accountant (merged): raises bills and records payments, but
+// refunds and refund approval stay with the owner (maker-checker).
 const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
+  'students.view',
   'fees.view',
   'invoices.view',
+  'invoices.create',
+  'invoices.update',
   'payments.view',
+  'payments.record',
+  'payments.verify',
   'receipts.view',
+  'receipts.generate',
   'finance.export',
   'expenses.view',
   'budgets.view',

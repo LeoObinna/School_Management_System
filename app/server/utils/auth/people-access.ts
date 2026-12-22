@@ -43,10 +43,21 @@ interface ParentRowLike {
   userId: string | null
 }
 
+/**
+ * Permissions that make a caller "staff" for the school-wide pupil
+ * directory (list and single record). The bursar bills every pupil, so
+ * invoices.create counts; the record is still narrowed to the billing
+ * projection by role.
+ */
+export const STUDENT_DIRECTORY_STAFF_PERMISSIONS = [
+  'students.create',
+  'invoices.create',
+] as const
+
 /** Resolves the caller's people-directory scope (one query set per request). */
 export async function resolvePeopleAccess(
   event: H3Event,
-  staffPermission: string,
+  staffPermission: string | readonly string[],
 ): Promise<PeopleAccess> {
   const actor = await resolveActorProfile(event, staffPermission)
   const { db } = await import('../db')

@@ -196,13 +196,15 @@ export async function resolveActorBusinessIds(
  */
 export async function resolveActorProfile(
   event: H3Event,
-  staffPermission: string,
+  staffPermission: string | readonly string[],
 ): Promise<ActorProfile> {
   const auth: AuthContext | null = getAuthContext(event)
   const ids = await resolveActorBusinessIds(event)
   const roles = auth?.roles ?? []
   const isAdmin = roles.includes('super_admin') || roles.includes('admin')
-  const hasStaffPermission = auth?.permissions.includes(staffPermission) ?? false
+  const wanted = typeof staffPermission === 'string' ? [staffPermission] : staffPermission
+  const hasStaffPermission =
+    wanted.some((permission) => auth?.permissions.includes(permission)) ?? false
   return {
     ...ids,
     isAdmin,

@@ -22,6 +22,7 @@ definePageMeta({ layout: 'staff', permissions: ['families.view'] })
 
 const auth = useAuthStore()
 const canManage = computed(() => auth.can('families.manage'))
+const canSeeBill = computed(() => auth.can('invoices.view'))
 const route = useRoute()
 
 const { items, total, loading, error, load } = usePaginated<FamilyListItem>(familiesApi.list)
@@ -445,6 +446,7 @@ onMounted(async () => {
       <template #footer>
         <VcsButton v-if="canManage && detail" variant="danger" @click="archive">Archive</VcsButton>
         <VcsButton v-if="canManage && detail" variant="secondary" @click="openEdit(detail)">Edit details</VcsButton>
+        <VcsButton v-if="canSeeBill && detail" variant="secondary" :to="`/family-bill/${detail.id}`">View bill</VcsButton>
         <VcsButton @click="detailOpen = false">Close</VcsButton>
       </template>
     </VcsModal>

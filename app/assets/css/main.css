@@ -294,3 +294,17 @@ body {
 :where(#main-content .grid) > * {
   min-width: 0;
 }
+
+/* Printing a family bill (Phase 3): only the bill goes on paper. */
+@media print {
+  body:has(.family-bill) header:not(.family-bill header),
+  body:has(.family-bill) nav,
+  body:has(.family-bill) footer:not(.family-bill footer),
+  body:has(.family-bill) [data-print-hide] {
+    display: none !important;
+  }
+  body:has(.family-bill) #main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

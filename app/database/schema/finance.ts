@@ -23,6 +23,7 @@ import {
   uniqueIndex,
   index,
 } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
 import { students } from './people'
 import { users } from './core'
 import { approvalRequests } from './approvals'
@@ -53,6 +54,10 @@ export const feeStructures = sqliteTable(
     classId: text('class_id').references(() => classes.id, {
       onDelete: 'set null',
     }),
+    // Null: charged every term. Set: charged only in that term (Phase 3).
+    termId: text('term_id').references(() => terms.id, {
+      onDelete: 'set null',
+    }),
     name: text('name').notNull(),
     description: text('description'),
     isActive: integer('is_active', { mode: 'boolean' })
@@ -79,6 +84,7 @@ export const feeStructures = sqliteTable(
   },
   (t) => ({
     sessionIdx: index('fee_structures_session_idx').on(t.sessionId),
+    termIdx: index('fee_structures_term_idx').on(t.sessionId, t.termId),
   }),
 )
 
@@ -134,6 +140,13 @@ export const studentInvoices = sqliteTable(
     amountPaid: integer('amount_paid').default(0).notNull(),
     balance: integer('balance').default(0).notNull(),
     status: invoiceStatusEnum('status').default('draft').notNull(),
+    // What the bill is for (Phase 3). One live term_fees invoice per
+    // pupil per term is enforced by a partial unique index.
+    kind: text('kind', {
+      enum: ['manual', 'term_fees', 'charge', 'opening_balance'],
+    })
+      .default('manual')
+      .notNull(),
     notes: text('notes'),
     createdById: text('created_by_id').references(() => users.id, {
       onDelete: 'set null',
@@ -151,6 +164,14 @@ export const studentInvoices = sqliteTable(
       t.studentId,
       t.sessionId,
       t.termId,
+    ),
+    termFeesIdx: uniqueIndex('student_invoices_term_fees_idx')
+      .on(t.studentId, t.sessionId, t.termId)
+      .where(sql`${t.kind} = 'term_fees' AND ${t.status} <> 'void'`),
+    openIdx: index('student_invoices_open_idx').on(
+      t.studentId,
+      t.status,
+      t.issueDate,
     ),
   }),
 )

@@ -1541,6 +1541,8 @@ export interface FeeStructure {
   id: string
   sessionId: string
   classId: string | null
+  /** Null: charged every term. */
+  termId: string | null
   name: string
   description: string | null
   isActive: boolean
@@ -1586,10 +1588,100 @@ export interface Invoice {
   amountPaid: number
   balance: number
   status: InvoiceStatus
+  kind: InvoiceKind
   notes: string | null
   createdById: string | null
   createdAt: string
   updatedAt: string
+}
+
+export type InvoiceKind = 'manual' | 'term_fees' | 'charge' | 'opening_balance'
+
+export interface BillingRunRow {
+  studentId: string
+  studentName: string
+  admissionNumber: string
+  className: string | null
+  totalKobo: number
+  invoiceId?: string
+  invoiceNumber?: string
+  reason?: string
+}
+
+export interface BillingRunResult {
+  dryRun: boolean
+  created: BillingRunRow[]
+  skipped: BillingRunRow[]
+  failed: BillingRunRow[]
+  totalKobo: number
+}
+
+export interface FamilyStatementLine {
+  invoiceId: string
+  invoiceNumber: string
+  kind: InvoiceKind
+  termId: string | null
+  termName: string | null
+  issueDate: string
+  dueDate: string | null
+  status: InvoiceStatus
+  items: Array<{ description: string; quantity: number; unitAmount: number; lineTotal: number }>
+  discount: number
+  total: number
+  amountPaid: number
+  balance: number
+}
+
+export interface FamilyStatementChild {
+  studentId: string
+  studentName: string
+  admissionNumber: string
+  className: string | null
+  broughtForwardKobo: number
+  currentChargesKobo: number
+  currentPaidKobo: number
+  balanceKobo: number
+  current: FamilyStatementLine[]
+  earlierOpen: FamilyStatementLine[]
+}
+
+export interface FamilyStatement {
+  familyId: string
+  familyNumber: string
+  familyName: string
+  address: string | null
+  billTo: string[]
+  sessionId: string | null
+  sessionName: string | null
+  termId: string | null
+  termName: string | null
+  generatedAt: string
+  children: FamilyStatementChild[]
+  totals: {
+    broughtForwardKobo: number
+    currentChargesKobo: number
+    currentPaidKobo: number
+    balanceKobo: number
+    pendingPaymentsKobo: number
+  }
+}
+
+export interface FamilyPaymentAllocation {
+  invoiceId: string
+  invoiceNumber: string
+  studentName: string
+  amountKobo: number
+  paymentId?: string
+  paymentReference?: string
+  status?: 'pending' | 'verified'
+  error?: string
+}
+
+export interface FamilyPaymentResult {
+  allocations: FamilyPaymentAllocation[]
+  recordedKobo: number
+  verified: boolean
+  complete: boolean
 }
 
 export interface InvoiceListItem extends Invoice {
