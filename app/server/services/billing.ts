@@ -61,6 +61,7 @@ import {
   type PupilHeadHistory,
   type PupilSelection,
 } from '../../shared/utils/billing-policy'
+import { isFamilyHousehold } from '../../shared/utils/family-policy'
 import {
   isUniqueViolation,
   smsConflict,
@@ -699,11 +700,15 @@ export async function familyStatement(
       lastName: students.lastName,
       admissionNumber: students.admissionNumber,
       className: classes.name,
+      status: students.status,
     })
     .from(students)
     .leftJoin(classes, eq(students.currentClassId, classes.id))
     .where(and(eq(students.familyId, familyId), isNull(students.deletedAt)))
     .orderBy(asc(students.firstName))
+  // Judged on the whole household, before narrowing to what a guardian
+  // may see: two or more registered pupils make it a family.
+  const isFamily = isFamilyHousehold(children.map((c) => c.status))
   if (onlyStudentIds) {
     children = children.filter((c) => onlyStudentIds.includes(c.id))
   }
@@ -837,6 +842,7 @@ export async function familyStatement(
     familyId: family.id,
     familyNumber: family.familyNumber,
     familyName: family.name,
+    isFamily,
     address: family.address,
     billTo,
     sessionId: session?.id ?? null,

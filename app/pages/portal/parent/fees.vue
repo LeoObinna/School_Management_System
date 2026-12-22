@@ -42,11 +42,11 @@ onMounted(async () => {
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-default bg-surface p-4">
         <div>
           <p class="text-body-sm text-text-secondary">
-            Family bill<span v-if="statement.termName"> · {{ statement.termName }}</span>
+            {{ statement.isFamily ? 'Family bill' : 'Termly bill' }}<span v-if="statement.termName"> · {{ statement.termName }}</span>
           </p>
           <p class="text-h5 text-text-primary">
             {{ statement.children.length }} {{ statement.children.length === 1 ? 'child' : 'children' }} ·
-            family total due {{ formatMoney(statement.totals.balanceKobo) }}
+            {{ statement.isFamily ? 'family total due' : 'total due' }} {{ formatMoney(statement.totals.balanceKobo) }}
           </p>
         </div>
         <div class="flex gap-2" data-print-hide>

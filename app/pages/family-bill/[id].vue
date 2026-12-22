@@ -98,23 +98,33 @@ async function submitPay() {
 function print() {
   window.print()
 }
+// A one-child household is not a family: keep the wording plain.
+const isFamily = computed(() => statement.value?.isFamily ?? true)
+const pageTitle = computed(() => {
+  const st = statement.value
+  if (!st) return 'Bill'
+  const only = st.children.length === 1 ? st.children[0] : undefined
+  return `${st.isFamily || !only ? st.familyName : only.studentName} · bill`
+})
 </script>
 
 <template>
   <div class="space-y-6">
     <div data-print-hide>
       <VcsPageHeader
-        :title="statement ? `${statement.familyName} · bill` : 'Family bill'"
-        description="Every child’s charges for the term, balances brought forward and what the family owes."
+        :title="pageTitle"
+        :description="isFamily
+          ? 'Every child’s charges for the term, balances brought forward and what the family owes.'
+          : 'The term’s charges, balances brought forward and what is owed.'"
       >
         <template #breadcrumb>
           <NuxtLink :to="`/families?open=${familyId}`" class="text-body-sm text-brand-primary hover:underline">
-            ← Back to family
+            {{ isFamily ? '← Back to family' : '← Back to families' }}
           </NuxtLink>
         </template>
         <template #actions>
           <VcsButton variant="secondary" @click="print">Print</VcsButton>
-          <VcsButton v-if="canRecord && statement" @click="openPay">Record family payment</VcsButton>
+          <VcsButton v-if="canRecord && statement" @click="openPay">{{ isFamily ? 'Record family payment' : 'Record payment' }}</VcsButton>
         </template>
       </VcsPageHeader>
       <div v-if="terms.length" class="mt-4 max-w-xs">
@@ -127,12 +137,12 @@ function print() {
     </div>
 
     <VcsCard v-if="loading && !statement">
-      <VcsLoadingState variant="text" :count="6" label="Loading family bill" />
+      <VcsLoadingState variant="text" :count="6" label="Loading bill" />
     </VcsCard>
     <p v-else-if="error" role="alert" class="rounded-md bg-danger/10 p-4 text-body-sm text-danger">{{ error }}</p>
     <FamilyBill v-else-if="statement" :statement="statement" :school-name="settings.name" />
 
-    <VcsModal :open="payOpen" title="Record family payment" @close="payOpen = false">
+    <VcsModal :open="payOpen" :title="isFamily ? 'Record family payment' : 'Record payment'" @close="payOpen = false">
       <div class="space-y-4">
         <p v-if="payError" role="alert" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ payError }}</p>
         <template v-if="payResult">
@@ -152,8 +162,8 @@ function print() {
         </template>
         <template v-else>
           <p class="text-body-sm text-text-secondary">
-            The payment is applied to the oldest unpaid bills first, across all the children.
-            <span v-if="statement"> The family owes {{ formatMoney(statement.totals.balanceKobo) }}.</span>
+            The payment is applied to the oldest unpaid bills first<span v-if="isFamily">, across all the children</span>.
+            <span v-if="statement"> {{ isFamily ? 'The family owes' : 'Owed:' }} {{ formatMoney(statement.totals.balanceKobo) }}.</span>
           </p>
           <div class="grid gap-4 sm:grid-cols-2">
             <VcsInput v-model="pay.amount" label="Amount (₦)" inputmode="decimal" required />

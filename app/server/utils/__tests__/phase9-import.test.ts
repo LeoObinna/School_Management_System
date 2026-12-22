@@ -178,8 +178,13 @@ describe('pupil import policy', () => {
     expect(a.familyGroup).not.toBe(c.familyGroup)
     expect(a.familyName).toBe('The Adeyemi family')
     expect(a.guardians[0]).toMatchObject({ phone: '+2348031234567', relationship: 'guardian', isPrimary: true })
+    // Only the Adeyemis have two children: Ada's household is kept but is
+    // not a family.
+    expect(a.isFamily).toBe(true)
+    expect(c.isFamily).toBe(false)
     expect(plan.summary).toMatchObject({
-      newFamilies: 2,
+      newFamilies: 1,
+      oneChildHouseholds: 1,
       newGuardians: 2,
       openingBalanceKobo: 4_200_000,
       withBalance: 1,
@@ -211,12 +216,35 @@ describe('pupil import policy', () => {
         record(2, { first_name: 'Kofi', last_name: 'Mensah', ...g1('08010000002', 'Emeka', 'Mensah') }),
         record(3, { first_name: 'Ama', last_name: 'Mensah', ...g1('08010000002', 'Emeka', 'Mensa') }),
       ],
-      { guardians: existing, today: TODAY },
+      { guardians: existing, householdPupilCounts: new Map([['fam-1', 2]]), today: TODAY },
     )
-    expect(plan.rows[0]!.normalized).toMatchObject({ existingFamilyId: 'fam-1' })
+    expect(plan.rows[0]!.normalized).toMatchObject({ existingFamilyId: 'fam-1', isFamily: true })
     expect(plan.rows[0]!.normalized!.guardians[0]!.existingParentId).toBe('p1')
     expect(plan.rows[1]!.errors[0]).toMatch(/already belongs to Emeka Mensah in the system, not Emeka Mensa/)
     expect(plan.summary).toMatchObject({ existingFamilies: 1, newFamilies: 0, existingGuardians: 1, newGuardians: 0 })
+  })
+
+  it('makes a one-child household a family when a sibling is imported', () => {
+    const existing: ExistingGuardian[] = [
+      { id: 'p1', firstName: 'Emeka', lastName: 'Mensah', phone: '+2348010000002', whatsappPhone: null, email: null, familyId: 'fam-1' },
+    ]
+    const row = record(2, { first_name: 'Ama', last_name: 'Mensah', ...g1('08010000002', 'Emeka', 'Mensah') })
+    const becomes = planPupilImport([row], {
+      guardians: existing,
+      householdPupilCounts: new Map([['fam-1', 1]]),
+      today: TODAY,
+    })
+    expect(becomes.rows[0]!.normalized!.isFamily).toBe(true)
+    expect(becomes.summary).toMatchObject({ newFamilies: 1, existingFamilies: 0, oneChildHouseholds: 0 })
+
+    // A graduated pupil does not count as registered at the school.
+    const graduated = planPupilImport([record(2, { ...row.values, status: 'graduated' })], {
+      guardians: existing,
+      householdPupilCounts: new Map([['fam-1', 1]]),
+      today: TODAY,
+    })
+    expect(graduated.rows[0]!.normalized!.isFamily).toBe(false)
+    expect(graduated.summary).toMatchObject({ newFamilies: 0, oneChildHouseholds: 1 })
   })
 
   it('refuses one phone for two different people, and guardians without a contact', () => {

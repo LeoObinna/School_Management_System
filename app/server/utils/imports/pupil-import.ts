@@ -14,6 +14,7 @@
  */
 import type { CsvRecord } from './csv'
 import { normalizePhone } from '../../../shared/utils/phone'
+import { FAMILY_MIN_PUPILS, isRegisteredPupil } from '../../../shared/utils/family-policy'
 
 export const GUARDIAN_FIELDS = [
   'title',
@@ -146,6 +147,12 @@ export interface PupilImportPayload {
   familyGroup: string | null
   familyName: string | null
   existingFamilyId: string | null
+  /**
+   * Two or more registered pupils in the household once imported (rows in
+   * this file plus pupils already in its existing household). A one-child
+   * household still gets a record but is not called a family.
+   */
+  isFamily: boolean
   openingBalanceKobo: number
 }
 
@@ -161,8 +168,12 @@ export interface PupilImportSummary {
   total: number
   valid: number
   errors: number
+  /** Households that are families after this import and were not before. */
   newFamilies: number
+  /** Families already in the system that gain pupils. */
   existingFamilies: number
+  /** Households with one registered pupil: kept, but not families. */
+  oneChildHouseholds: number
   newGuardians: number
   existingGuardians: number
   placed: number
@@ -179,6 +190,8 @@ export interface PupilImportContext {
   existingAdmissionNumbers?: ReadonlySet<string>
   classes?: readonly ImportClass[]
   guardians?: readonly ExistingGuardian[]
+  /** Registered pupils already in each existing household, by its id. */
+  householdPupilCounts?: ReadonlyMap<string, number>
   /** YYYY-MM-DD; defaults to the real date (tests pin it). */
   today?: string
 }
@@ -584,6 +597,7 @@ export function planPupilImport(
             familyGroup: null,
             familyName: null,
             existingFamilyId: null,
+            isFamily: false,
             openingBalanceKobo,
           }
         : null,
@@ -602,16 +616,36 @@ export function planPupilImport(
       if (!guardianKeysAll.has(g.key)) guardianKeysAll.set(g.key, Boolean(g.existingParentId))
     }
   }
-  const groups = new Map<string, string | null>()
-  for (const p of payloads) if (p.familyGroup) groups.set(p.familyGroup, p.existingFamilyId)
+  // A household is a family once it has two or more registered pupils:
+  // those in this file plus those already in its existing household.
+  const groups = new Map<string, { existingId: string | null; already: number; inFile: number }>()
+  for (const p of payloads) {
+    if (!p.familyGroup) continue
+    const g = groups.get(p.familyGroup) ?? {
+      existingId: p.existingFamilyId,
+      already: p.existingFamilyId ? (context.householdPupilCounts?.get(p.existingFamilyId) ?? 0) : 0,
+      inFile: 0,
+    }
+    if (isRegisteredPupil(p.status)) g.inFile += 1
+    groups.set(p.familyGroup, g)
+  }
+  for (const p of payloads) {
+    const g = p.familyGroup ? groups.get(p.familyGroup) : undefined
+    p.isFamily = g ? g.already + g.inFile >= FAMILY_MIN_PUPILS : false
+  }
+  const groupList = [...groups.values()]
+  const isFam = (g: { already: number; inFile: number }) => g.already + g.inFile >= FAMILY_MIN_PUPILS
   return {
     rows,
     summary: {
       total: rows.length,
       valid: valid.length,
       errors: rows.length - valid.length,
-      newFamilies: [...groups.values()].filter((id) => !id).length,
-      existingFamilies: new Set([...groups.values()].filter(Boolean)).size,
+      newFamilies: groupList.filter((g) => isFam(g) && g.already < FAMILY_MIN_PUPILS).length,
+      existingFamilies: new Set(
+        groupList.filter((g) => g.already >= FAMILY_MIN_PUPILS).map((g) => g.existingId),
+      ).size,
+      oneChildHouseholds: groupList.filter((g) => !isFam(g)).length,
       newGuardians: [...guardianKeysAll.values()].filter((e) => !e).length,
       existingGuardians: [...guardianKeysAll.values()].filter(Boolean).length,
       placed: payloads.filter((p) => p.classId).length,

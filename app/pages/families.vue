@@ -2,7 +2,9 @@
 /**
  * Families (Phase 2): one household record per family, grouping siblings
  * and their guardians for the combined termly bill and shared contact
- * preferences.
+ * preferences. Every household keeps a record, but only one with two or
+ * more registered pupils is a family; one-child households are listed
+ * only when staff ask for them (e.g. to add a newly enrolled sibling).
  */
 import { useAuthStore } from '~/stores/auth'
 import { familiesApi } from '~/services/families'
@@ -10,6 +12,7 @@ import { peopleApi } from '~/services/people'
 import { usePaginated } from '~/composables/usePaginated'
 import { formatApiError } from '~/utils/errors'
 import { formatPhone } from '~/shared/utils/phone'
+import { isFamilyHousehold } from '~/shared/utils/family-policy'
 import type {
   FamilyChannel,
   FamilyDetail,
@@ -27,10 +30,17 @@ const route = useRoute()
 
 const { items, total, loading, error, load } = usePaginated<FamilyListItem>(familiesApi.list)
 const search = ref('')
+const showOneChild = ref(false)
 
 async function refresh() {
-  await load({ perPage: 100, ...(search.value ? { search: search.value } : {}) })
+  await load({
+    perPage: 100,
+    households: showOneChild.value ? 'all' : 'families',
+    ...(search.value ? { search: search.value } : {}),
+  })
 }
+watch(showOneChild, refresh)
+
 
 const channelOptions = [
   { label: 'Not set', value: '' },
@@ -156,6 +166,9 @@ async function submitForm() {
 
 // --- Detail -----------------------------------------------------------------
 const detail = ref<FamilyDetail | null>(null)
+const detailIsFamily = computed(() =>
+  detail.value ? isFamilyHousehold(detail.value.students.map((st) => st.status)) : false,
+)
 const detailOpen = ref(false)
 const detailError = ref<string | null>(null)
 const detailNotice = ref<string | null>(null)
@@ -263,7 +276,9 @@ onMounted(async () => {
   <div class="space-y-6">
     <VcsPageHeader
       title="Families"
-      :description="`${total} famil${total === 1 ? 'y' : 'ies'}. A family groups siblings and their guardians for one combined bill.`"
+      :description="showOneChild
+        ? `${total} household${total === 1 ? '' : 's'}. A household becomes a family once two or more of its children are registered.`
+        : `${total} famil${total === 1 ? 'y' : 'ies'}. A family is a parent with two or more children at the school, billed together on one combined bill.`"
     >
       <template v-if="canManage" #actions>
         <VcsButton @click="openCreate">New family</VcsButton>
@@ -276,6 +291,10 @@ onMounted(async () => {
       </div>
       <VcsButton type="submit" variant="secondary" class="self-end">Search</VcsButton>
     </form>
+    <label class="flex items-center gap-2 text-body-sm text-text-primary">
+      <input v-model="showOneChild" type="checkbox" class="h-4 w-4 accent-brand-primary">
+      Show one-child households too
+    </label>
 
     <div
       v-if="error"
@@ -292,8 +311,10 @@ onMounted(async () => {
     </VcsCard>
     <VcsCard v-else-if="items.length === 0" flush>
       <VcsEmptyState
-        title="No families yet"
-        description="Create a family, then add its pupils. Their guardians are added with them."
+        :title="showOneChild ? 'No households yet' : 'No families yet'"
+        :description="showOneChild
+          ? 'Create a household, then add its pupils. Their guardians are added with them.'
+          : 'A household shows here once two or more of its children are registered. Tick “Show one-child households too” to add a sibling to one.'"
       />
     </VcsCard>
     <VcsTable v-else>
@@ -309,8 +330,13 @@ onMounted(async () => {
         </tr>
       </template>
       <tr v-for="family in items" :key="family.id">
-        <td class="text-text-secondary">{{ family.familyNumber }}</td>
-        <td class="font-medium text-text-primary">{{ family.name }}</td>
+        <td class="text-text-secondary">{{ family.isFamily ? family.familyNumber : '—' }}</td>
+        <td class="font-medium text-text-primary">
+          {{ family.name }}
+          <span v-if="!family.isFamily" class="ml-1 text-caption font-normal text-text-muted">
+            {{ family.studentCount === 0 ? 'No pupils yet' : 'Not a family yet' }}
+          </span>
+        </td>
         <td class="text-text-secondary">{{ family.studentCount }}</td>
         <td class="text-text-secondary">{{ family.parentCount }}</td>
         <td class="text-text-secondary">
@@ -325,13 +351,16 @@ onMounted(async () => {
     <!-- Detail -->
     <VcsModal
       :open="detailOpen && detail !== null"
-      :title="detail ? `${detail.name} · ${detail.familyNumber}` : 'Family'"
+      :title="detail ? (detailIsFamily ? `${detail.name} · ${detail.familyNumber}` : `${detail.name} · household`) : 'Family'"
       size="lg"
       @close="detailOpen = false"
     >
       <div v-if="detail" class="space-y-6">
         <p v-if="detailError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">{{ detailError }}</p>
         <p v-if="detailNotice" class="rounded-md bg-success/10 p-3 text-body-sm text-success">{{ detailNotice }}</p>
+        <p v-if="!detailIsFamily" class="rounded-md bg-surface-muted p-3 text-body-sm text-text-secondary">
+          Only one child here is registered at the school, so this is not a family yet. It becomes one, with its family number on the bill, when a sibling is added.
+        </p>
 
         <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <div>

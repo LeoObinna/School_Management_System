@@ -14,6 +14,13 @@ const props = defineProps<{ statement: FamilyStatement; schoolName?: string }>()
 const children = computed(() => props.statement.children)
 const many = computed(() => children.value.length > 3)
 const showFamily = computed(() => children.value.length > 1)
+// A one-child household is not a family: no family number or wording.
+const isFamily = computed(() => props.statement.isFamily)
+const billName = computed(() =>
+  isFamily.value || children.value.length !== 1
+    ? props.statement.familyName
+    : children.value[0]!.studentName,
+)
 const columnCount = computed(() => 1 + children.value.length * 2 + (showFamily.value ? 2 : 0))
 
 /** Splits kobo into the paper bill's ₦ and K columns. */
@@ -96,10 +103,10 @@ const earlierInvoices = computed(() =>
     <header class="flex flex-wrap items-start justify-between gap-4 border-b border-border-default pb-4">
       <div>
         <p v-if="schoolName" class="text-caption uppercase tracking-wide text-text-muted">{{ schoolName }}</p>
-        <h2 class="text-h4 text-text-primary">Termly payment · {{ statement.familyName }}</h2>
+        <h2 class="text-h4 text-text-primary">Termly payment · {{ billName }}</h2>
         <p class="text-body-sm text-text-secondary">
-          {{ statement.familyNumber }}
-          <span v-if="statement.termName"> · {{ statement.termName }}<span v-if="statement.sessionName">, {{ statement.sessionName }}</span></span>
+          <template v-if="isFamily">{{ statement.familyNumber }}<span v-if="statement.termName"> · </span></template>
+          <span v-if="statement.termName">{{ statement.termName }}<span v-if="statement.sessionName">, {{ statement.sessionName }}</span></span>
         </p>
       </div>
       <div class="text-right text-body-sm text-text-secondary">
@@ -110,7 +117,7 @@ const earlierInvoices = computed(() =>
     </header>
 
     <p v-if="children.length === 0" class="text-body-sm text-text-muted">
-      No children are listed on this family yet.
+      No pupils are on this bill yet.
     </p>
 
     <template v-else>
@@ -237,7 +244,7 @@ const earlierInvoices = computed(() =>
           </div>
         </section>
         <div class="flex justify-between border-t-2 border-text-primary pt-3 text-h6 text-text-primary">
-          <span>Family total due</span><span>{{ formatMoney(statement.totals.balanceKobo) }}</span>
+          <span>{{ isFamily ? 'Family total due' : 'Total due' }}</span><span>{{ formatMoney(statement.totals.balanceKobo) }}</span>
         </div>
       </div>
 

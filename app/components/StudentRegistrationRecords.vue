@@ -6,6 +6,7 @@
  * from their own endpoint and never come with the pupil record.
  */
 import { peopleApi } from '~/services/people'
+import { isFamilyHousehold } from '~/shared/utils/family-policy'
 import { familiesApi, peopleRecordsApi } from '~/services/families'
 import { useAuthStore } from '~/stores/auth'
 import { formatApiError } from '~/utils/errors'
@@ -101,7 +102,10 @@ async function loadFamilyName() {
   if (!props.student.familyId || !canViewFamilies.value) return
   try {
     const family = await familiesApi.get(props.student.familyId)
-    familyName.value = `${family.name} (${family.familyNumber})`
+    // A one-child household is not a family yet: no family number.
+    familyName.value = isFamilyHousehold(family.students.map((st) => st.status))
+      ? `${family.name} (${family.familyNumber})`
+      : `${family.name} (household, one child)`
   } catch {
     familyName.value = null
   }
@@ -110,7 +114,12 @@ async function loadFamilyName() {
 async function searchFamilies() {
   familyError.value = null
   try {
-    const page = await familiesApi.list({ search: familySearch.value || undefined, perPage: 10 })
+    // One-child households too: adding this pupil may make one a family.
+    const page = await familiesApi.list({
+      search: familySearch.value || undefined,
+      households: 'all',
+      perPage: 10,
+    })
     familyResults.value = page.data
   } catch (e) {
     familyError.value = formatApiError(e)
@@ -519,7 +528,10 @@ onMounted(() => {
         <ul v-else class="divide-y divide-border-default">
           <li v-for="family in familyResults" :key="family.id" class="flex items-center justify-between gap-3 py-2">
             <span class="text-body-sm text-text-primary">
-              {{ family.name }} <span class="text-text-secondary">· {{ family.familyNumber }} · {{ family.studentCount }} pupil(s)</span>
+              {{ family.name }}
+              <span class="text-text-secondary">
+                · {{ family.isFamily ? family.familyNumber : 'one child, becomes a family' }} · {{ family.studentCount }} pupil(s)
+              </span>
             </span>
             <VcsButton size="sm" :loading="familyBusy" @click="joinFamily(family.id)">Add</VcsButton>
           </li>

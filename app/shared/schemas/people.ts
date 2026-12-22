@@ -371,6 +371,9 @@ export type FamilyUpdate = z.infer<typeof familyUpdateSchema>
 
 export const familyListQuerySchema = paginationQuerySchema.extend({
   search: z.string().trim().max(255).optional(),
+  // 'families' (default): households with two or more registered pupils.
+  // 'all': one-child households too.
+  households: z.enum(['families', 'all']).optional(),
 })
 export type FamilyListQuery = z.infer<typeof familyListQuerySchema>
 

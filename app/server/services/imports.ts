@@ -70,6 +70,7 @@ import {
   type PupilImportRowPlan,
 } from '../utils/imports/pupil-import'
 import { nextFamilyNumber } from './families'
+import { REGISTERED_PUPIL_STATUSES } from '../../shared/utils/family-policy'
 import { allocateAdmissionNumber, resolveCampusId } from './student-identifiers'
 import {
   createInvoice,
@@ -223,7 +224,7 @@ async function loadExistingAdmissionNumbers(
  * normalising, and a school has a few hundred at most.
  */
 async function planAgainstDatabase(client: SmsDb, records: CsvRecord[]): Promise<PupilImportPlan> {
-  const [existingAdmissionNumbers, classRows, guardianRows] = await Promise.all([
+  const [existingAdmissionNumbers, classRows, guardianRows, householdRows] = await Promise.all([
     loadExistingAdmissionNumbers(
       client,
       records.map((r) => r.values.admission_number ?? r.values.admission_no ?? r.values.adm_no ?? r.values.reg_no ?? ''),
@@ -245,11 +246,27 @@ async function planAgainstDatabase(client: SmsDb, records: CsvRecord[]): Promise
       })
       .from(parents)
       .where(isNull(parents.deletedAt)),
+    // Registered pupils already in each household: decides whether a
+    // household the file adds to is (or becomes) a family.
+    client
+      .select({ familyId: students.familyId, total: sql<number>`COUNT(*)` })
+      .from(students)
+      .where(
+        and(
+          isNotNull(students.familyId),
+          isNull(students.deletedAt),
+          inArray(students.status, [...REGISTERED_PUPIL_STATUSES]),
+        ),
+      )
+      .groupBy(students.familyId),
   ])
   return planPupilImport(records, {
     existingAdmissionNumbers,
     classes: classRows,
     guardians: guardianRows as ExistingGuardian[],
+    householdPupilCounts: new Map(
+      householdRows.map((r) => [r.familyId as string, Number(r.total)]),
+    ),
   })
 }
 

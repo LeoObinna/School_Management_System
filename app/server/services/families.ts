@@ -48,6 +48,10 @@ import {
 } from '../utils/http-errors'
 import { runBatch, type D1BatchItem, type SmsDb } from '../utils/pagination'
 import { toJsonList, toJsonModel } from '../utils/serialize'
+import {
+  FAMILY_MIN_PUPILS,
+  REGISTERED_PUPIL_STATUSES,
+} from '../../shared/utils/family-policy'
 
 async function db(): Promise<SmsDb> {
   return (await import('../utils/db')).db
@@ -123,6 +127,25 @@ export async function listFamilies(
     )
     if (expr) where.push(expr)
   }
+  // The outer family id, written with its table: in a single-table select
+  // Drizzle drops the table from column names, so families.id inside
+  // these subqueries would read the pupil's or guardian's own id (this
+  // kept the pupil and guardian counts at 0).
+  const familyIdRef = sql.raw('"families"."id"')
+  // Registered pupils in the household: two or more make it a family.
+  const statusList = sql.join(
+    REGISTERED_PUPIL_STATUSES.map((st) => sql`${st}`),
+    sql`, `,
+  )
+  const registeredCount = sql<number>`(
+    SELECT COUNT(*) FROM ${students}
+    WHERE ${students.familyId} = ${familyIdRef}
+      AND ${students.deletedAt} IS NULL
+      AND ${students.status} IN (${statusList})
+  )`
+  if (query.households !== 'all') {
+    where.push(sql`${registeredCount} >= ${FAMILY_MIN_PUPILS}`)
+  }
   const page = query.page ?? 1
   const perPage = query.perPage ?? 20
   const condition = and(...where)
@@ -135,12 +158,13 @@ export async function listFamilies(
       family: families,
       studentCount: sql<number>`(
         SELECT COUNT(*) FROM ${students}
-        WHERE ${students.familyId} = ${families.id} AND ${students.deletedAt} IS NULL
+        WHERE ${students.familyId} = ${familyIdRef} AND ${students.deletedAt} IS NULL
       )`,
       parentCount: sql<number>`(
         SELECT COUNT(*) FROM ${parents}
-        WHERE ${parents.familyId} = ${families.id} AND ${parents.deletedAt} IS NULL
+        WHERE ${parents.familyId} = ${familyIdRef} AND ${parents.deletedAt} IS NULL
       )`,
+      registeredCount,
     })
     .from(families)
     .where(condition)
@@ -154,6 +178,7 @@ export async function listFamilies(
         ...row.family,
         studentCount: Number(row.studentCount),
         parentCount: Number(row.parentCount),
+        isFamily: Number(row.registeredCount) >= FAMILY_MIN_PUPILS,
       })),
     ),
     meta: {

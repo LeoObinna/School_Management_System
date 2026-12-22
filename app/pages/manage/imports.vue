@@ -134,7 +134,7 @@ function confirmText(job: ImportJobDetail): string {
   const s = job.summary
   const parts = [`Import ${job.validRows} pupil(s)`]
   if (s) {
-    if (s.newFamilies) parts.push(`create ${s.newFamilies} families`)
+    if (s.newFamilies) parts.push(`form ${s.newFamilies} new famil${s.newFamilies === 1 ? 'y' : 'ies'}`)
     if (s.newGuardians) parts.push(`add ${s.newGuardians} guardians`)
     if (s.placed && job.termName) parts.push(`place ${s.placed} in their classes for ${job.termName}, ${job.sessionName}`)
     if (s.withBalance) parts.push(`issue ${s.withBalance} opening balance bills totalling ${formatMoney(s.openingBalanceKobo)}`)
@@ -152,7 +152,7 @@ async function commitSelected() {
     selected.value = await importsApi.commit(selected.value.id)
     const c = selected.value.created
     notice.value = c
-      ? `Imported ${c.pupils} pupils, ${c.guardians} new guardians and ${c.families} new families, with ${c.openingBalances} opening balances.`
+      ? `Imported ${c.pupils} pupils and ${c.guardians} new guardians in ${c.families} new household records, with ${c.openingBalances} opening balances.`
       : `Imported ${selected.value.committedRows} pupils.`
     await loadJobs()
   } catch (error) {
@@ -167,7 +167,7 @@ async function rollbackSelected() {
   if (!selected.value) return
   if (
     !window.confirm(
-      'Undo this batch? The pupils, new guardians, new families, class places and opening balances it created will be removed. This is refused once any of its pupils has payments, attendance, scores or other bills.',
+      'Undo this batch? The pupils, new guardians, new household records, class places and opening balances it created will be removed. This is refused once any of its pupils has payments, attendance, scores or other bills.',
     )
   ) {
     return
@@ -194,6 +194,7 @@ interface RowView {
   className: string | null
   familyName: string | null
   existingFamilyId: string | null
+  isFamily?: boolean
   guardians: Array<{ firstName: string; lastName: string; relationship: string; existingParentId: string | null }>
   openingBalanceKobo: number
 }
@@ -349,7 +350,7 @@ onMounted(() => {
         <VcsStatCard
           label="Families"
           :value="summary.newFamilies + summary.existingFamilies"
-          :hint="`${summary.newFamilies} new · ${summary.existingFamilies} already here`"
+          :hint="`${summary.newFamilies} new · ${summary.existingFamilies} already here${summary.oneChildHouseholds ? ` · ${summary.oneChildHouseholds} one-child home${summary.oneChildHouseholds === 1 ? '' : 's'} (not families)` : ''}`"
         />
         <VcsStatCard
           label="Guardians"
@@ -395,10 +396,11 @@ onMounted(() => {
           </td>
           <td class="whitespace-nowrap align-top">{{ view(row)?.className ?? (view(row) ? 'Not placed' : row.raw.class || '—') }}</td>
           <td class="align-top">
-            <template v-if="view(row)?.familyName">
+            <template v-if="view(row)?.familyName && view(row)!.isFamily !== false">
               {{ view(row)!.familyName }}
               <span v-if="view(row)!.existingFamilyId" class="block text-caption text-text-muted">already here</span>
             </template>
+            <span v-else-if="view(row)?.familyName" class="text-text-muted">One child, not a family</span>
             <span v-else class="text-text-muted">—</span>
           </td>
           <td class="align-top text-body-sm">

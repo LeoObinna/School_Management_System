@@ -592,6 +592,8 @@ export interface Family {
 export interface FamilyListItem extends Family {
   studentCount: number
   parentCount: number
+  /** Two or more registered pupils; a one-child household is not a family. */
+  isFamily: boolean
 }
 
 export interface FamilyStudentMember {
@@ -1709,6 +1711,11 @@ export interface FamilyStatement {
   familyId: string
   familyNumber: string
   familyName: string
+  /**
+   * Two or more registered pupils. A one-child household's bill carries
+   * no family number or family wording.
+   */
+  isFamily: boolean
   address: string | null
   billTo: string[]
   sessionId: string | null
@@ -4147,8 +4154,11 @@ export interface ImportBatchSummary {
   total: number
   valid: number
   errors: number
+  /** Households that become families (two or more registered pupils). */
   newFamilies: number
   existingFamilies: number
+  /** One-child households: kept as records, not families. Absent on older batches. */
+  oneChildHouseholds?: number
   newGuardians: number
   existingGuardians: number
   placed: number
