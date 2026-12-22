@@ -115,7 +115,20 @@ describe('role catalog', () => {
       'budgets.view',
       'payroll.view',
       'reconciliation.view',
+      'families.view',
     ])
+  })
+
+  it('keeps pupil health and staff HR records with the roles that need them', () => {
+    for (const role of ['accountant', 'teacher', 'security', 'receptionist'] as const) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain('students.health.view')
+      expect(ROLE_PERMISSIONS[role]).not.toContain('staff.hr_records.view')
+    }
+    expect(ROLE_PERMISSIONS.nurse).toContain('students.health.manage')
+    expect(ROLE_PERMISSIONS.counsellor).toContain('students.health.view')
+    expect(ROLE_PERMISSIONS.counsellor).not.toContain('students.health.manage')
+    expect(ROLE_PERMISSIONS.hr_officer).toContain('staff.hr_records.manage')
+    expect(ROLE_PERMISSIONS.admin).toContain('families.manage')
   })
 
   it('keeps fee-structure approval owner-only (requirements §6.5)', () => {

@@ -24,6 +24,10 @@ export const PERMISSION_SLUGS = [
   'students.delete',
   'students.archive',
   'students.export',
+  'students.health.view',
+  'students.health.manage',
+  'families.view',
+  'families.manage',
   'parents.view',
   'parents.create',
   'parents.update',
@@ -38,6 +42,8 @@ export const PERMISSION_SLUGS = [
   'staff.delete',
   'staff.leave.request',
   'staff.leave.manage',
+  'staff.hr_records.view',
+  'staff.hr_records.manage',
   'academic_sessions.view',
   'academic_sessions.manage',
   'terms.view',
@@ -501,6 +507,8 @@ const ACCOUNTANT_PERMISSIONS: PermissionSlug[] = [
   'budgets.view',
   'payroll.view',
   'reconciliation.view',
+  // Families group siblings for the combined termly bill.
+  'families.view',
 ]
 
 // Security: audit visibility and identity/access administration only.
@@ -588,6 +596,8 @@ const HEAD_SECURITY_PERMISSIONS: PermissionSlug[] = [
 const NURSE_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
   'students.view',
+  'students.health.view',
+  'students.health.manage',
   'documents.view',
   'documents.manage',
   'notifications.view',
@@ -624,6 +634,7 @@ const RECEPTIONIST_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
   'students.view',
   'parents.view',
+  'families.view',
   'admissions.view',
   'admissions.create',
   'admissions.guardians.manage',
@@ -646,6 +657,8 @@ const HR_PERMISSIONS: PermissionSlug[] = [
   'staff.create',
   'staff.update',
   'staff.leave.manage',
+  'staff.hr_records.view',
+  'staff.hr_records.manage',
   'staff.contracts.view',
   'staff.contracts.manage',
   'staff.appraisals.view',
@@ -666,6 +679,7 @@ const HR_PERMISSIONS: PermissionSlug[] = [
 const COUNSELLOR_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
   'students.view',
+  'students.health.view',
   'attendance.view',
   'documents.view',
   'documents.manage',

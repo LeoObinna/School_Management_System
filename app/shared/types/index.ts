@@ -415,6 +415,19 @@ export interface Student {
   exitReason: StudentExitReason | null
   exitDate: string | null
   exitNotes: string | null
+  familyId: string | null
+  stateOfOrigin: string | null
+  lga: string | null
+  homeLanguages: string | null
+  nin: string | null
+  previousSchool: string | null
+  previousClass: string | null
+  reasonForLeaving: string | null
+  portalManagedByParent: boolean
+  consentPhoto: boolean
+  consentExcursion: boolean
+  consentEmergencyTreatment: boolean
+  consentsRecordedAt: string | null
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -434,6 +447,12 @@ export interface Parent {
   occupation: string | null
   address: string | null
   photoUrl: string | null
+  familyId: string | null
+  title: string | null
+  whatsappPhone: string | null
+  employer: string | null
+  employerAddress: string | null
+  staffProfileId: string | null
   isActive: boolean
   createdAt: string
   updatedAt: string
@@ -474,10 +493,132 @@ export interface StaffProfile {
   phone: string | null
   gender: string | null
   hiredAt: string | null
+  staffCategory: StaffCategory
+  teacherId: string | null
+  title: string | null
+  address: string | null
+  whatsappPhone: string | null
+  employmentType: EmploymentType | null
+  qualification: string | null
+  trcnNumber: string | null
+  previousEmployer: string | null
+  yearsExperience: number | null
   isActive: boolean
   createdAt: string
   updatedAt: string
   deletedAt: string | null
+}
+
+export type StaffCategory = 'teaching' | 'non_teaching'
+export type EmploymentType = 'full_time' | 'part_time' | 'contract'
+
+/** Staff identity, bank, tax, pension, next-of-kin and guarantor details. */
+export interface StaffHrRecord {
+  staffProfileId: string
+  dateOfBirth: string | null
+  maritalStatus: string | null
+  stateOfOrigin: string | null
+  lga: string | null
+  nin: string | null
+  bankName: string | null
+  bankAccountName: string | null
+  bankAccountNumber: string | null
+  tin: string | null
+  pensionPfa: string | null
+  pensionRsaPin: string | null
+  nextOfKinName: string | null
+  nextOfKinRelationship: string | null
+  nextOfKinPhone: string | null
+  nextOfKinAddress: string | null
+  guarantorName: string | null
+  guarantorPhone: string | null
+  guarantorAddress: string | null
+  bloodGroup: string | null
+  genotype: string | null
+  medicalNotes: string | null
+  updatedById: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface StudentHealthProfile {
+  studentId: string
+  genotype: string | null
+  allergies: string | null
+  medicalConditions: string | null
+  medication: string | null
+  specialNeeds: string | null
+  immunisationsUpToDate: boolean | null
+  doctorName: string | null
+  doctorPhone: string | null
+  notes: string | null
+  updatedById: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface StudentEmergencyContact {
+  id: string
+  studentId: string
+  name: string
+  relationship: string
+  phone: string
+  canCollect: boolean
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type FamilyChannel = 'whatsapp' | 'sms' | 'call' | 'email'
+
+export interface Family {
+  id: string
+  familyNumber: string
+  name: string
+  address: string | null
+  billingParentId: string | null
+  preferredChannel: FamilyChannel | null
+  preferredLanguage: string | null
+  custodyOrder: boolean
+  custodyNotes: string | null
+  messagingConsent: boolean
+  feePolicyAcceptedAt: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+  deletedAt: string | null
+}
+
+export interface FamilyListItem extends Family {
+  studentCount: number
+  parentCount: number
+}
+
+export interface FamilyStudentMember {
+  id: string
+  admissionNumber: string
+  firstName: string
+  lastName: string
+  status: StudentStatus
+  currentClassId: string | null
+  className: string | null
+}
+
+export interface FamilyParentMember {
+  id: string
+  firstName: string
+  lastName: string
+  title: string | null
+  phone: string | null
+  whatsappPhone: string | null
+  email: string | null
+  hasAccount: boolean
+  isStaff: boolean
+}
+
+export interface FamilyDetail extends Family {
+  students: FamilyStudentMember[]
+  parents: FamilyParentMember[]
 }
 
 export interface StudentParent {

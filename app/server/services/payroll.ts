@@ -19,7 +19,6 @@ import {
   staffGateLogs,
   staffProfiles,
   staffSalaries,
-  teachers,
 } from '../../database/schema'
 import {
   isUniqueViolation,
@@ -307,7 +306,7 @@ export async function listPayrollItems(
  * without attendance) and staff who scanned at the gate but are not on
  * the run (attendance without pay) so the accountant can investigate
  * before the run is approved. Gate scans recorded against a teacher
- * record are resolved through the shared user account.
+ * record are resolved through the teacher's staff register row.
  */
 export async function payrollGateReconciliation(
   runId: string,
@@ -337,32 +336,19 @@ export async function payrollGateReconciliation(
       ),
     )
 
-  // Teacher gate scans only carry a teacher id; map it to the staff
-  // profile through the user account both records share.
+  // Teacher gate scans only carry a teacher id; every teacher has a
+  // staff register row linked through staff_profiles.teacher_id.
   const teacherIds = [
     ...new Set(logs.map((log) => log.teacherId).filter(Boolean) as string[]),
   ]
-  const teacherUserIds = new Map<string, string | null>()
+  const profileByTeacher = new Map<string, string>()
   if (teacherIds.length > 0) {
     const rows = await client
-      .select({ id: teachers.id, userId: teachers.userId })
-      .from(teachers)
-      .where(inArray(teachers.id, teacherIds))
-    for (const row of rows) teacherUserIds.set(row.id, row.userId)
-  }
-  const userIds = [
-    ...new Set(
-      [...teacherUserIds.values()].filter(Boolean) as string[],
-    ),
-  ]
-  const profileByUser = new Map<string, string>()
-  if (userIds.length > 0) {
-    const rows = await client
-      .select({ id: staffProfiles.id, userId: staffProfiles.userId })
+      .select({ id: staffProfiles.id, teacherId: staffProfiles.teacherId })
       .from(staffProfiles)
-      .where(inArray(staffProfiles.userId, userIds))
+      .where(inArray(staffProfiles.teacherId, teacherIds))
     for (const row of rows) {
-      if (row.userId) profileByUser.set(row.userId, row.id)
+      if (row.teacherId) profileByTeacher.set(row.teacherId, row.id)
     }
   }
 
@@ -379,8 +365,7 @@ export async function payrollGateReconciliation(
       continue
     }
     if (log.teacherId) {
-      const userId = teacherUserIds.get(log.teacherId)
-      const profileId = userId ? profileByUser.get(userId) : undefined
+      const profileId = profileByTeacher.get(log.teacherId)
       if (profileId) addDay(profileId, day)
     }
   }

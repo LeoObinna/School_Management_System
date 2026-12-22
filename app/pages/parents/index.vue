@@ -64,7 +64,34 @@ const form = reactive({
   occupation: '',
   address: '',
   userId: '',
+  title: '',
+  whatsappPhone: '',
+  employer: '',
+  employerAddress: '',
+  staffProfileId: '',
 })
+
+// "Also a staff member of this school?" links the guardian to the staff
+// register (Form B). Only shown to users who can see the staff list.
+const canLinkStaff = computed(() => auth.can('staff.view'))
+const staffOptions = ref<Array<{ label: string; value: string }>>([
+  { label: 'Not a staff member', value: '' },
+])
+async function loadStaffOptions() {
+  if (!canLinkStaff.value || staffOptions.value.length > 1) return
+  try {
+    const page = await peopleApi.listStaff({ perPage: 100, isActive: true })
+    staffOptions.value = [
+      { label: 'Not a staff member', value: '' },
+      ...page.data.map((s) => ({
+        label: `${s.firstName} ${s.lastName} · ${s.staffNumber}`,
+        value: s.id,
+      })),
+    ]
+  } catch {
+    // The field stays at "Not a staff member" if the list cannot load.
+  }
+}
 
 async function refresh() {
   await load({ perPage: 100, ...(includeInactive.value ? {} : { isActive: true }) })
@@ -73,8 +100,9 @@ async function refresh() {
 function openCreate() {
   editing.value = null
   formError.value = null
-  Object.assign(form, { firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', occupation: '', address: '', userId: '' })
+  Object.assign(form, { firstName: '', lastName: '', otherNames: '', email: '', phone: '', gender: '', occupation: '', address: '', userId: '', title: '', whatsappPhone: '', employer: '', employerAddress: '', staffProfileId: '' })
   void loadAccountOptions()
+  void loadStaffOptions()
   modalOpen.value = true
 }
 
@@ -91,8 +119,14 @@ function openEdit(parent: Parent) {
     occupation: parent.occupation ?? '',
     address: parent.address ?? '',
     userId: parent.userId ?? '',
+    title: parent.title ?? '',
+    whatsappPhone: parent.whatsappPhone ?? '',
+    employer: parent.employer ?? '',
+    employerAddress: parent.employerAddress ?? '',
+    staffProfileId: parent.staffProfileId ?? '',
   })
   void loadAccountOptions()
+  void loadStaffOptions()
   modalOpen.value = true
 }
 
@@ -109,6 +143,11 @@ async function submit() {
       ...(form.gender ? { gender: form.gender as 'male' | 'female' | 'other' } : {}),
       ...(form.occupation ? { occupation: form.occupation } : {}),
       ...(form.address ? { address: form.address } : {}),
+      title: form.title,
+      whatsappPhone: form.whatsappPhone,
+      employer: form.employer,
+      employerAddress: form.employerAddress,
+      ...(canLinkStaff.value ? { staffProfileId: form.staffProfileId || null } : {}),
       // An empty picker clears the link on edit; it is omitted on create.
       ...(form.userId
         ? { userId: form.userId }
@@ -230,17 +269,29 @@ onMounted(refresh)
         <p v-if="formError" class="rounded-md bg-danger/10 p-3 text-body-sm text-danger">
           {{ formError }}
         </p>
-        <div class="grid gap-4 sm:grid-cols-3">
+        <div class="grid gap-4 sm:grid-cols-4">
+          <VcsInput v-model="form.title" label="Title" placeholder="Mr / Mrs / Dr" :maxlength="30" />
           <VcsInput v-model="form.firstName" label="First name" required :maxlength="150" />
           <VcsInput v-model="form.lastName" label="Last name" required :maxlength="150" />
           <VcsInput v-model="form.otherNames" label="Other names" :maxlength="150" />
         </div>
         <div class="grid gap-4 sm:grid-cols-3">
           <VcsInput v-model="form.email" label="Email" type="email" :maxlength="255" />
-          <VcsInput v-model="form.phone" label="Phone" :maxlength="50" />
+          <VcsInput v-model="form.phone" label="Phone (main login)" type="tel" :maxlength="50" />
           <VcsSelect v-model="form.gender" label="Gender" :options="genderOptions" />
         </div>
-        <VcsInput v-model="form.occupation" label="Occupation" :maxlength="150" />
+        <div class="grid gap-4 sm:grid-cols-3">
+          <VcsInput v-model="form.whatsappPhone" label="WhatsApp, if different" type="tel" :maxlength="50" />
+          <VcsInput v-model="form.occupation" label="Occupation" :maxlength="150" />
+          <VcsInput v-model="form.employer" label="Employer" :maxlength="150" />
+        </div>
+        <VcsInput v-model="form.employerAddress" label="Office address" :maxlength="500" />
+        <VcsSelect
+          v-if="canLinkStaff"
+          v-model="form.staffProfileId"
+          label="Also a staff member of this school?"
+          :options="staffOptions"
+        />
         <VcsSelect
           v-if="canLinkAccount"
           v-model="form.userId"

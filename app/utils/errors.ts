@@ -11,10 +11,12 @@ export function formatApiError(
     data?: {
       message?: string
       errors?: Record<string, string[]>
+      // h3 nests createError({ data }) under the response body's `data`.
+      data?: { errors?: Record<string, string[]> }
     }
     message?: string
   }
-  const errors = e?.data?.errors
+  const errors = e?.data?.errors ?? e?.data?.data?.errors
   if (errors) {
     const first = Object.values(errors)[0]
     if (first && first.length > 0) {

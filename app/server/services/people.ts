@@ -70,7 +70,18 @@ import {
   smsFieldError,
   smsNotFound,
 } from '../utils/http-errors'
-import { smsPaginate, type SmsDb } from '../utils/pagination'
+import {
+  runBatch,
+  smsPaginate,
+  type D1BatchItem,
+  type SmsDb,
+} from '../utils/pagination'
+import {
+  canDeactivateFromRegister,
+  registerRowForTeacher,
+  sharedFieldUpdate,
+} from '../utils/staff-register'
+import { STUDENT_CONSENT_FIELDS } from '../../shared/schemas'
 import { toJsonList, toJsonModel } from '../utils/serialize'
 
 async function db(): Promise<SmsDb> {
@@ -87,6 +98,20 @@ function likePattern(search: string): string {
 // ---------------------------------------------------------------------------
 
 const activeStudent = isNull(students.deletedAt)
+
+/** Stamps `consentsRecordedAt` whenever a consent answer is recorded. */
+function withConsentStamp<T extends object>(values: T): T & { consentsRecordedAt?: string } {
+  const touched = STUDENT_CONSENT_FIELDS.some(
+    (field) => (values as Record<string, unknown>)[field] !== undefined,
+  )
+  return touched ? { ...values, consentsRecordedAt: new Date().toISOString() } : values
+}
+
+function familyFieldError(e: unknown): never | void {
+  if (isForeignKeyViolation(e)) {
+    throw smsFieldError('familyId', 'Family not found.')
+  }
+}
 
 export async function listStudents(
   query: StudentListQuery,
@@ -207,7 +232,7 @@ export async function createStudent(
   input: StudentCreate,
 ): Promise<Student> {
   const client = await db()
-  const values = { ...input }
+  const values = withConsentStamp({ ...input })
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
@@ -221,6 +246,7 @@ export async function createStudent(
     if (isUniqueViolation(e)) {
       throw smsConflict('A student with this admission number already exists.')
     }
+    familyFieldError(e)
     throw e
   }
 }
@@ -231,7 +257,7 @@ export async function updateStudent(
 ): Promise<Student> {
   const client = await db()
   await getStudentOrThrow(id)
-  const values = { ...input, updatedAt: new Date().toISOString() }
+  const values = withConsentStamp({ ...input, updatedAt: new Date().toISOString() })
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
@@ -249,6 +275,7 @@ export async function updateStudent(
     if (isUniqueViolation(e)) {
       throw smsConflict('A student with this admission number already exists.')
     }
+    familyFieldError(e)
     throw e
   }
 }
@@ -358,6 +385,15 @@ export async function restoreStudent(id: string): Promise<Student> {
 
 const activeParent = isNull(parents.deletedAt)
 
+function parentReferenceError(e: unknown): void {
+  if (isUniqueViolation(e)) {
+    throw smsConflict('A guardian with this email already exists.')
+  }
+  if (isForeignKeyViolation(e)) {
+    throw smsConflict('The family or staff record was not found.')
+  }
+}
+
 export async function listParents(query: ParentListQuery) {
   const client = await db()
   const where: SQL[] = [activeParent]
@@ -404,8 +440,13 @@ export async function createParent(input: ParentCreate): Promise<Parent> {
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
-  const [row] = await client.insert(parents).values(values).returning()
-  return toJsonModel<Parent>(row)
+  try {
+    const [row] = await client.insert(parents).values(values).returning()
+    return toJsonModel<Parent>(row)
+  } catch (e) {
+    parentReferenceError(e)
+    throw e
+  }
 }
 
 export async function updateParent(
@@ -418,11 +459,17 @@ export async function updateParent(
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
-  const [row] = await client
-    .update(parents)
-    .set(values)
-    .where(and(eq(parents.id, id), activeParent))
-    .returning()
+  let row: typeof parents.$inferSelect | undefined
+  try {
+    ;[row] = await client
+      .update(parents)
+      .set(values)
+      .where(and(eq(parents.id, id), activeParent))
+      .returning()
+  } catch (e) {
+    parentReferenceError(e)
+    throw e
+  }
   if (!row) {
     throw smsNotFound('Parent not found.')
   }
@@ -488,18 +535,33 @@ export async function getTeacherOrThrow(id: string): Promise<Teacher> {
   return toJsonModel<Teacher>(row)
 }
 
+/**
+ * Creates the teacher and their staff register row in one batch, so every
+ * teacher can be put on payroll, leave and contracts straight away.
+ */
 export async function createTeacher(input: TeacherCreate): Promise<Teacher> {
   const client = await db()
   const values = { ...input }
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
+  const id = crypto.randomUUID()
+  const statements: D1BatchItem[] = [
+    client
+      .insert(teachers)
+      .values({ ...values, id })
+      .returning(),
+    client
+      .insert(staffProfiles)
+      .values(registerRowForTeacher(id, values) as typeof staffProfiles.$inferInsert),
+  ]
   try {
-    const [row] = await client.insert(teachers).values(values).returning()
-    return toJsonModel<Teacher>(row)
+    const results = await runBatch(client, statements)
+    const rows = results[0] as Array<typeof teachers.$inferSelect>
+    return toJsonModel<Teacher>(rows[0]!)
   } catch (e) {
     if (isUniqueViolation(e)) {
-      throw smsConflict('A teacher with this staff number already exists.')
+      throw smsConflict('This staff number is already used by another staff member.')
     }
     throw e
   }
@@ -510,24 +572,45 @@ export async function updateTeacher(
   input: TeacherUpdate,
 ): Promise<Teacher> {
   const client = await db()
-  await getTeacherOrThrow(id)
-  const values = { ...input, updatedAt: new Date().toISOString() }
+  const existing = await getTeacherOrThrow(id)
+  const now = new Date().toISOString()
+  const values = { ...input, updatedAt: now }
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
-  try {
-    const [row] = await client
+  const [register] = await client
+    .select({ id: staffProfiles.id })
+    .from(staffProfiles)
+    .where(eq(staffProfiles.teacherId, id))
+    .limit(1)
+  const shared = sharedFieldUpdate(values)
+  const statements: D1BatchItem[] = [
+    client
       .update(teachers)
       .set(values)
       .where(and(eq(teachers.id, id), activeTeacher))
-      .returning()
+      .returning(),
+    register
+      ? client
+          .update(staffProfiles)
+          .set({ ...shared, updatedAt: now } as Partial<typeof staffProfiles.$inferInsert>)
+          .where(eq(staffProfiles.id, register.id))
+      : client
+          .insert(staffProfiles)
+          .values(
+            registerRowForTeacher(id, { ...existing, ...shared }) as typeof staffProfiles.$inferInsert,
+          ),
+  ]
+  try {
+    const results = await runBatch(client, statements)
+    const [row] = results[0] as Array<typeof teachers.$inferSelect>
     if (!row) {
       throw smsNotFound('Teacher not found.')
     }
     return toJsonModel<Teacher>(row)
   } catch (e) {
     if (isUniqueViolation(e)) {
-      throw smsConflict('A teacher with this staff number already exists.')
+      throw smsConflict('This staff number is already used by another staff member.')
     }
     throw e
   }
@@ -536,11 +619,19 @@ export async function updateTeacher(
 export async function deactivateTeacher(id: string): Promise<Teacher> {
   const client = await db()
   await getTeacherOrThrow(id)
-  const [row] = await client
-    .update(teachers)
-    .set({ isActive: false, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
-    .where(and(eq(teachers.id, id), activeTeacher))
-    .returning()
+  const now = new Date().toISOString()
+  const results = await runBatch(client, [
+    client
+      .update(teachers)
+      .set({ isActive: false, deletedAt: now, updatedAt: now })
+      .where(and(eq(teachers.id, id), activeTeacher))
+      .returning(),
+    client
+      .update(staffProfiles)
+      .set({ isActive: false, deletedAt: now, updatedAt: now })
+      .where(and(eq(staffProfiles.teacherId, id), isNull(staffProfiles.deletedAt))),
+  ])
+  const [row] = results[0] as Array<typeof teachers.$inferSelect>
   if (!row) {
     throw smsNotFound('Teacher not found.')
   }
@@ -548,7 +639,7 @@ export async function deactivateTeacher(id: string): Promise<Teacher> {
 }
 
 // ---------------------------------------------------------------------------
-// Staff profiles (non-teaching)
+// Staff register (every staff member; teaching rows link to a teacher)
 // ---------------------------------------------------------------------------
 
 const activeStaff = isNull(staffProfiles.deletedAt)
@@ -559,12 +650,16 @@ export async function listStaff(query: StaffListQuery) {
   if (query.isActive !== undefined) {
     where.push(eq(staffProfiles.isActive, query.isActive))
   }
+  if (query.staffCategory) {
+    where.push(eq(staffProfiles.staffCategory, query.staffCategory))
+  }
   if (query.search) {
     const pattern = likePattern(query.search)
     const searchExpr = or(
       like(staffProfiles.firstName, pattern),
       like(staffProfiles.lastName, pattern),
       like(staffProfiles.staffNumber, pattern),
+      like(staffProfiles.phone, pattern),
     )
     if (searchExpr) {
       where.push(searchExpr)
@@ -592,14 +687,25 @@ export async function getStaffOrThrow(id: string): Promise<StaffProfile> {
   return toJsonModel<StaffProfile>(row)
 }
 
+/**
+ * Creates a non-teaching register row. Teaching staff are created from the
+ * Teachers page, which makes their register row at the same time.
+ */
 export async function createStaff(input: StaffCreate): Promise<StaffProfile> {
   const client = await db()
-  const values = { ...input }
+  const values = { ...input, staffCategory: 'non_teaching' as const }
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
-  const [row] = await client.insert(staffProfiles).values(values).returning()
-  return toJsonModel<StaffProfile>(row)
+  try {
+    const [row] = await client.insert(staffProfiles).values(values).returning()
+    return toJsonModel<StaffProfile>(row)
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      throw smsConflict('This staff number is already used by another staff member.')
+    }
+    throw e
+  }
 }
 
 export async function updateStaff(
@@ -607,25 +713,53 @@ export async function updateStaff(
   input: StaffUpdate,
 ): Promise<StaffProfile> {
   const client = await db()
-  await getStaffOrThrow(id)
-  const values = { ...input, updatedAt: new Date().toISOString() }
+  const existing = await getStaffOrThrow(id)
+  const now = new Date().toISOString()
+  const values = { ...input, updatedAt: now }
   if (values.otherNames === '') {
     values.otherNames = undefined
   }
-  const [row] = await client
-    .update(staffProfiles)
-    .set(values)
-    .where(and(eq(staffProfiles.id, id), activeStaff))
-    .returning()
-  if (!row) {
-    throw smsNotFound('Staff member not found.')
+  if (values.isActive === false && !canDeactivateFromRegister(existing)) {
+    throw smsFieldError('isActive', 'Deactivate a teacher from the Teachers page.')
   }
-  return toJsonModel<StaffProfile>(row)
+  // A teaching row keeps its teacher record in step.
+  const shared = existing.teacherId ? sharedFieldUpdate(values) : {}
+  const statements: D1BatchItem[] = [
+    client
+      .update(staffProfiles)
+      .set(values)
+      .where(and(eq(staffProfiles.id, id), activeStaff))
+      .returning(),
+    ...(existing.teacherId && Object.keys(shared).length > 0
+      ? [
+          client
+            .update(teachers)
+            .set({ ...shared, updatedAt: now } as Partial<typeof teachers.$inferInsert>)
+            .where(eq(teachers.id, existing.teacherId)),
+        ]
+      : []),
+  ]
+  try {
+    const results = await runBatch(client, statements)
+    const [row] = results[0] as Array<typeof staffProfiles.$inferSelect>
+    if (!row) {
+      throw smsNotFound('Staff member not found.')
+    }
+    return toJsonModel<StaffProfile>(row)
+  } catch (e) {
+    if (isUniqueViolation(e)) {
+      throw smsConflict('This staff number is already used by another staff member.')
+    }
+    throw e
+  }
 }
 
 export async function deactivateStaff(id: string): Promise<StaffProfile> {
   const client = await db()
-  await getStaffOrThrow(id)
+  const existing = await getStaffOrThrow(id)
+  if (!canDeactivateFromRegister(existing)) {
+    throw smsConflict('This is a teacher. Deactivate them from the Teachers page.')
+  }
   const [row] = await client
     .update(staffProfiles)
     .set({ isActive: false, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })

@@ -35,6 +35,26 @@ const IDENTITY_FIELDS = [
 
 const PLACEMENT_FIELDS = ['entryType', 'createdAt', 'updatedAt'] as const
 
+/**
+ * Registration-form background and consents (Phase 2). Health details are
+ * not columns here: they live in student_health_profiles behind
+ * students.health.* and are never part of a directory projection.
+ */
+const REGISTRATION_FIELDS = [
+  'stateOfOrigin',
+  'lga',
+  'homeLanguages',
+  'nin',
+  'previousSchool',
+  'previousClass',
+  'reasonForLeaving',
+  'portalManagedByParent',
+  'consentPhoto',
+  'consentExcursion',
+  'consentEmergencyTreatment',
+  'consentsRecordedAt',
+] as const
+
 const SENSITIVE_PERSONAL_FIELDS = [
   'bloodGroup',
   'nationality',
@@ -48,9 +68,24 @@ const SENSITIVE_PERSONAL_FIELDS = [
 ] as const
 
 const SCOPE_FIELDS: Record<StudentScope, readonly string[]> = {
-  full: [...IDENTITY_FIELDS, ...PLACEMENT_FIELDS, ...SENSITIVE_PERSONAL_FIELDS],
-  academic: [...IDENTITY_FIELDS, ...PLACEMENT_FIELDS, 'exitReason', 'exitDate'],
-  billing: [...IDENTITY_FIELDS, ...PLACEMENT_FIELDS],
+  full: [
+    ...IDENTITY_FIELDS,
+    ...PLACEMENT_FIELDS,
+    ...SENSITIVE_PERSONAL_FIELDS,
+    ...REGISTRATION_FIELDS,
+    'familyId',
+  ],
+  // Teachers need to know whether photos and excursions are allowed.
+  academic: [
+    ...IDENTITY_FIELDS,
+    ...PLACEMENT_FIELDS,
+    'exitReason',
+    'exitDate',
+    'consentPhoto',
+    'consentExcursion',
+  ],
+  // The bursar bills by family.
+  billing: [...IDENTITY_FIELDS, ...PLACEMENT_FIELDS, 'familyId'],
   gate: [
     'id',
     'admissionNumber',

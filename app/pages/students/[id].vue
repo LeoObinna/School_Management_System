@@ -153,6 +153,9 @@ async function submitExit() {
       </div>
     </VcsCard>
 
-    <StudentProfile v-else-if="profile" :profile="profile" />
+    <template v-else-if="profile">
+      <StudentProfile :profile="profile" />
+      <StudentRegistrationRecords :student="profile.student" @updated="loadProfile" />
+    </template>
   </div>
 </template>

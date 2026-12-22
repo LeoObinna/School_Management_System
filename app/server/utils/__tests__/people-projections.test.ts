@@ -105,3 +105,43 @@ describe('projectStudentPage', () => {
     expect(result.meta).toEqual(page.meta)
   })
 })
+
+describe('Phase 2 registration fields', () => {
+  const registered = {
+    ...student,
+    familyId: 'f1',
+    nin: '12345678901',
+    stateOfOrigin: 'Lagos',
+    consentPhoto: true,
+    consentExcursion: false,
+  }
+
+  it('keeps NIN and origin away from teachers but shows photo and excursion consent', () => {
+    const projected = projectStudent(registered, 'academic')
+    expect(projected).not.toHaveProperty('nin')
+    expect(projected).not.toHaveProperty('stateOfOrigin')
+    expect(projected).not.toHaveProperty('familyId')
+    expect(projected.consentPhoto).toBe(true)
+    expect(projected.consentExcursion).toBe(false)
+  })
+
+  it('gives the bursar the family link for combined bills, nothing else new', () => {
+    const projected = projectStudent(registered, 'billing')
+    expect(projected.familyId).toBe('f1')
+    expect(projected).not.toHaveProperty('nin')
+    expect(projected).not.toHaveProperty('consentPhoto')
+  })
+
+  it('gives the gate none of the new fields', () => {
+    const projected = projectStudent(registered, 'gate')
+    for (const key of ['familyId', 'nin', 'stateOfOrigin', 'consentPhoto']) {
+      expect(projected).not.toHaveProperty(key)
+    }
+  })
+
+  it('returns all registration fields in full scope', () => {
+    const projected = projectStudent(registered, 'full')
+    expect(projected.nin).toBe('12345678901')
+    expect(projected.familyId).toBe('f1')
+  })
+})

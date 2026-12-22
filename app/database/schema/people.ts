@@ -1,7 +1,9 @@
 /**
  * People tables.
  *
- * students, parents, teachers, staff_profiles, student_parents.
+ * families, students, parents, teachers, staff_profiles, student_parents,
+ * plus the one-to-one sensitive tables student_health_profiles and
+ * staff_hr_records (kept apart so directory queries never return them).
  *
  * Each person profile may optionally link to a `users` row for login.
  * Historical identity records are never deleted merely because a
@@ -14,7 +16,9 @@ import {
   uniqueIndex,
   index,
   primaryKey,
+  type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
 import { users } from './core'
 import { classes, sections } from './academics'
 import { campuses, departments } from './campus'
@@ -27,6 +31,53 @@ import {
   staffLeaveTypeEnum,
   staffLeaveStatusEnum,
 } from './enums'
+
+// ---------------------------------------------------------------------------
+// Families (households)
+//
+// Groups siblings and their guardians so the school can send one combined
+// bill per family. A pupil or guardian belongs to at most one family.
+// ---------------------------------------------------------------------------
+export const families = sqliteTable(
+  'families',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    familyNumber: text('family_number').notNull(),
+    name: text('name').notNull(),
+    address: text('address'),
+    // Guardian who receives the fee bill; null means every guardian.
+    billingParentId: text('billing_parent_id').references(
+      (): AnySQLiteColumn => parents.id,
+      { onDelete: 'set null' },
+    ),
+    preferredChannel: text('preferred_channel', {
+      enum: ['whatsapp', 'sms', 'call', 'email'],
+    }),
+    preferredLanguage: text('preferred_language'),
+    custodyOrder: integer('custody_order', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    custodyNotes: text('custody_notes'),
+    messagingConsent: integer('messaging_consent', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    feePolicyAcceptedAt: text('fee_policy_accepted_at'),
+    notes: text('notes'),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    deletedAt: text('deleted_at'),
+  },
+  (t) => ({
+    numberIdx: uniqueIndex('families_number_idx').on(t.familyNumber),
+    nameIdx: index('families_name_idx').on(t.name),
+  }),
+)
 
 // ---------------------------------------------------------------------------
 // Students
@@ -70,6 +121,35 @@ export const students = sqliteTable(
     exitReason: studentExitReasonEnum('exit_reason'),
     exitDate: text('exit_date'),
     exitNotes: text('exit_notes'),
+    // Registration form fields (Phase 2).
+    familyId: text('family_id').references(() => families.id, {
+      onDelete: 'set null',
+    }),
+    stateOfOrigin: text('state_of_origin'),
+    lga: text('lga'),
+    homeLanguages: text('home_languages'),
+    nin: text('nin'),
+    previousSchool: text('previous_school'),
+    previousClass: text('previous_class'),
+    reasonForLeaving: text('reason_for_leaving'),
+    // Crèche to Primary 3: the guardian manages the pupil's portal.
+    portalManagedByParent: integer('portal_managed_by_parent', {
+      mode: 'boolean',
+    })
+      .default(false)
+      .notNull(),
+    consentPhoto: integer('consent_photo', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    consentExcursion: integer('consent_excursion', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    consentEmergencyTreatment: integer('consent_emergency_treatment', {
+      mode: 'boolean',
+    })
+      .default(false)
+      .notNull(),
+    consentsRecordedAt: text('consents_recorded_at'),
     createdAt: text('created_at')
       .$defaultFn(() => new Date().toISOString())
       .notNull(),
@@ -84,6 +164,70 @@ export const students = sqliteTable(
     ),
     userIdx: index('students_user_idx').on(t.userId),
     statusIdx: index('students_status_idx').on(t.status),
+    familyIdx: index('students_family_idx').on(t.familyId),
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Student health profile (one per pupil; students.health.* permissions)
+// ---------------------------------------------------------------------------
+export const studentHealthProfiles = sqliteTable('student_health_profiles', {
+  studentId: text('student_id')
+    .primaryKey()
+    .references(() => students.id, { onDelete: 'cascade' }),
+  genotype: text('genotype'),
+  allergies: text('allergies'),
+  medicalConditions: text('medical_conditions'),
+  medication: text('medication'),
+  specialNeeds: text('special_needs'),
+  immunisationsUpToDate: integer('immunisations_up_to_date', {
+    mode: 'boolean',
+  }),
+  doctorName: text('doctor_name'),
+  doctorPhone: text('doctor_phone'),
+  notes: text('notes'),
+  updatedById: text('updated_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: text('created_at')
+    .$defaultFn(() => new Date().toISOString())
+    .notNull(),
+  updatedAt: text('updated_at')
+    .$defaultFn(() => new Date().toISOString())
+    .notNull(),
+})
+
+// ---------------------------------------------------------------------------
+// Emergency contacts who are not the pupil's registered guardians
+// ---------------------------------------------------------------------------
+export const studentEmergencyContacts = sqliteTable(
+  'student_emergency_contacts',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => students.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    relationship: text('relationship').notNull(),
+    phone: text('phone').notNull(),
+    canCollect: integer('can_collect', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    createdAt: text('created_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+    updatedAt: text('updated_at')
+      .$defaultFn(() => new Date().toISOString())
+      .notNull(),
+  },
+  (t) => ({
+    studentIdx: index('student_emergency_contacts_student_idx').on(
+      t.studentId,
+      t.sortOrder,
+    ),
   }),
 )
 
@@ -111,6 +255,20 @@ export const parents = sqliteTable(
     occupation: text('occupation'),
     address: text('address'),
     photoUrl: text('photo_url'),
+    // Registration form fields (Phase 2).
+    familyId: text('family_id').references(
+      (): AnySQLiteColumn => families.id,
+      { onDelete: 'set null' },
+    ),
+    title: text('title'),
+    whatsappPhone: text('whatsapp_phone'),
+    employer: text('employer'),
+    employerAddress: text('employer_address'),
+    // Set when the guardian also works at the school.
+    staffProfileId: text('staff_profile_id').references(
+      (): AnySQLiteColumn => staffProfiles.id,
+      { onDelete: 'set null' },
+    ),
     isActive: integer('is_active', { mode: 'boolean' })
       .default(true)
       .notNull(),
@@ -125,6 +283,7 @@ export const parents = sqliteTable(
   (t) => ({
     userIdx: index('parents_user_idx').on(t.userId),
     emailIdx: uniqueIndex('parents_email_idx').on(t.email),
+    familyIdx: index('parents_family_idx').on(t.familyId),
   }),
 )
 
@@ -173,7 +332,11 @@ export const teachers = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------
-// Staff profiles (non-teaching staff)
+// Staff profiles: the employee register for every staff member.
+//
+// Teaching staff also have a `teachers` row (class and subject work); the
+// register row links to it through `teacherId`. Payroll, salaries and
+// payslips point here, so every staff member is payable.
 // ---------------------------------------------------------------------------
 export const staffProfiles = sqliteTable(
   'staff_profiles',
@@ -200,6 +363,24 @@ export const staffProfiles = sqliteTable(
     phone: text('phone'),
     gender: genderEnum('gender'),
     hiredAt: text('hired_at'),
+    staffCategory: text('staff_category', {
+      enum: ['teaching', 'non_teaching'],
+    })
+      .default('non_teaching')
+      .notNull(),
+    teacherId: text('teacher_id').references(() => teachers.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title'),
+    address: text('address'),
+    whatsappPhone: text('whatsapp_phone'),
+    employmentType: text('employment_type', {
+      enum: ['full_time', 'part_time', 'contract'],
+    }),
+    qualification: text('qualification'),
+    trcnNumber: text('trcn_number'),
+    previousEmployer: text('previous_employer'),
+    yearsExperience: integer('years_experience'),
     isActive: integer('is_active', { mode: 'boolean' })
       .default(true)
       .notNull(),
@@ -213,8 +394,54 @@ export const staffProfiles = sqliteTable(
   },
   (t) => ({
     staffIdx: uniqueIndex('staff_profiles_staff_no_idx').on(t.staffNumber),
+    categoryIdx: index('staff_profiles_category_idx').on(t.staffCategory),
+    teacherIdx: uniqueIndex('staff_profiles_teacher_idx')
+      .on(t.teacherId)
+      .where(sql`${t.teacherId} IS NOT NULL`),
   }),
 )
+
+// ---------------------------------------------------------------------------
+// Staff HR record (one per register row; staff.hr_records.* permissions)
+//
+// Identity, bank, tax, pension, next of kin and guarantor details. Kept
+// out of staff_profiles so staff directory queries never return them.
+// ---------------------------------------------------------------------------
+export const staffHrRecords = sqliteTable('staff_hr_records', {
+  staffProfileId: text('staff_profile_id')
+    .primaryKey()
+    .references(() => staffProfiles.id, { onDelete: 'cascade' }),
+  dateOfBirth: text('date_of_birth'),
+  maritalStatus: text('marital_status'),
+  stateOfOrigin: text('state_of_origin'),
+  lga: text('lga'),
+  nin: text('nin'),
+  bankName: text('bank_name'),
+  bankAccountName: text('bank_account_name'),
+  bankAccountNumber: text('bank_account_number'),
+  tin: text('tin'),
+  pensionPfa: text('pension_pfa'),
+  pensionRsaPin: text('pension_rsa_pin'),
+  nextOfKinName: text('next_of_kin_name'),
+  nextOfKinRelationship: text('next_of_kin_relationship'),
+  nextOfKinPhone: text('next_of_kin_phone'),
+  nextOfKinAddress: text('next_of_kin_address'),
+  guarantorName: text('guarantor_name'),
+  guarantorPhone: text('guarantor_phone'),
+  guarantorAddress: text('guarantor_address'),
+  bloodGroup: text('blood_group'),
+  genotype: text('genotype'),
+  medicalNotes: text('medical_notes'),
+  updatedById: text('updated_by_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: text('created_at')
+    .$defaultFn(() => new Date().toISOString())
+    .notNull(),
+  updatedAt: text('updated_at')
+    .$defaultFn(() => new Date().toISOString())
+    .notNull(),
+})
 
 // ---------------------------------------------------------------------------
 // Student <-> Parent (guardian relationship)

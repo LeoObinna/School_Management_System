@@ -28,6 +28,7 @@ export const STAFF_NAV_GROUPS: Array<{ label: string; items: StaffNavItem[] }> =
     items: [
       { to: '/students', label: 'Students', permission: 'students.view' },
       { to: '/parents', label: 'Parents & guardians', permission: 'parents.view' },
+      { to: '/families', label: 'Families', permission: 'families.view' },
       { to: '/teachers', label: 'Teachers', permission: 'teachers.view' },
       { to: '/staff', label: 'Staff', permission: 'staff.view' },
       { to: '/staff/contracts', label: 'HR contracts', permission: 'staff.contracts.view' },

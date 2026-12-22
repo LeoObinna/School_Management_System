@@ -148,7 +148,7 @@ onMounted(refresh)
 
 <template>
   <div class="space-y-6">
-    <VcsPageHeader title="Teachers" :description="`${total} teaching staff record(s).`">
+    <VcsPageHeader title="Teachers" :description="`${total} teaching staff record(s). Each teacher is also on the Staff register for payroll, leave and contracts.`">
       <template v-if="canCreate" #actions>
         <VcsButton @click="openCreate">New teacher</VcsButton>
       </template>
