@@ -23,6 +23,8 @@ import {
   expenseJournal,
   invoiceAdjustmentJournal,
   invoiceIssueJournal,
+  invoiceReversalJournal,
+  openingBalanceJournal,
   paymentJournal,
   payrollJournal,
   payrollPeriod,
@@ -333,5 +335,27 @@ describe('discount approval threshold', () => {
 
   it('never requires approval when neither value is set', () => {
     expect(discountRequiresApproval({ thresholdKobo })).toBe(false)
+  })
+})
+
+describe('opening balances and reversals (Phase 4)', () => {
+  it('books an opening balance against retained surplus, not fee income', () => {
+    const lines = openingBalanceJournal(4_200_000)
+    expect(lines).toEqual([
+      expect.objectContaining({ accountId: LEDGER.receivable, debitKobo: 4_200_000, creditKobo: 0 }),
+      expect.objectContaining({ accountId: LEDGER.surplus, debitKobo: 0, creditKobo: 4_200_000 }),
+    ])
+    expect(lines.some((l) => l.accountId === LEDGER.feeIncome)).toBe(false)
+  })
+
+  it('reverses an issued invoice against the account the issue credited', () => {
+    const net = (lines: { accountId: string; debitKobo: number; creditKobo: number }[], id: string) =>
+      accountBalance('asset', lines.filter((l) => l.accountId === id))
+    const fees = [...invoiceIssueJournal(500_000), ...invoiceReversalJournal(500_000, LEDGER.feeIncome)]
+    expect(net(fees, LEDGER.receivable)).toBe(0)
+    expect(net(fees, LEDGER.feeIncome)).toBe(0)
+    const opening = [...openingBalanceJournal(300_000), ...invoiceReversalJournal(300_000, LEDGER.surplus)]
+    expect(net(opening, LEDGER.receivable)).toBe(0)
+    expect(net(opening, LEDGER.surplus)).toBe(0)
   })
 })

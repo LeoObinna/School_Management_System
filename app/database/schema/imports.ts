@@ -16,6 +16,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { users } from './core'
+import { academicSessions, terms } from './academics'
 import {
   importJobStatusEnum,
   importRowStatusEnum,
@@ -42,6 +43,12 @@ export const importJobs = sqliteTable(
       onDelete: 'set null',
     }),
     note: text('note'),
+    // Phase 4: where imported pupils are placed, and what the commit made.
+    sessionId: text('session_id').references(() => academicSessions.id, {
+      onDelete: 'set null',
+    }),
+    termId: text('term_id').references(() => terms.id, { onDelete: 'set null' }),
+    resultJson: text('result_json'),
     committedAt: text('committed_at'),
     rolledBackAt: text('rolled_back_at'),
     createdAt: text('created_at')

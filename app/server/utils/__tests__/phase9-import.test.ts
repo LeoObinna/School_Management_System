@@ -15,11 +15,16 @@ import {
 import {
   STUDENT_IMPORT_GENDER_VALUES,
   STUDENT_IMPORT_STATUS_VALUES,
-  findCommitConflicts,
-  partitionRollback,
-  planStudentImport,
-  validateStudentImportColumns,
-} from '../imports/student-import'
+  checkPupilImportColumns,
+  classKey,
+  familyDisplayName,
+  newlyInvalidRows,
+  parseImportDate,
+  parseNaira,
+  planPupilImport,
+  type ExistingGuardian,
+  type PupilImportPayload,
+} from '../imports/pupil-import'
 import { genderEnum, studentStatusEnum } from '../../../database/schema/enums'
 
 function record(rowNumber: number, values: Record<string, string>) {
@@ -30,6 +35,17 @@ const BASE = {
   admission_number: 'ADM-1',
   first_name: 'Ada',
   last_name: 'Okafor',
+}
+
+const CLASSES = [
+  { id: 'c-p1', name: 'Primary 1', slug: 'primary-1' },
+  { id: 'c-n2', name: 'Nursery 2', slug: 'nursery-2' },
+  { id: 'c-jss1', name: 'JSS 1', slug: 'jss-1' },
+]
+const TODAY = '2026-12-21'
+
+function g1(phone: string, first = 'Tunde', last = 'Adeyemi') {
+  return { guardian1_first_name: first, guardian1_last_name: last, guardian1_phone: phone }
 }
 
 describe('CSV reader', () => {
@@ -77,124 +93,197 @@ describe('CSV reader', () => {
   })
 })
 
-describe('student import policy', () => {
-  it('accepts the canonical header set only', () => {
-    expect(
-      validateStudentImportColumns(['admission_number', 'first_name', 'last_name']),
-    ).toEqual([])
-    expect(
-      validateStudentImportColumns(['admission_number', 'first_name']),
-    ).toContain('Missing required column "last_name".')
-    expect(
-      validateStudentImportColumns([
-        'admission_number',
-        'first_name',
-        'last_name',
-        'email',
-      ]),
-    ).toContain(
-      'Unknown column "email". Allowed columns: admission_number, first_name, last_name, other_names, gender, date_of_birth, status.',
-    )
+describe('pupil import policy', () => {
+  it('needs only names; ignores columns outside the template', () => {
+    expect(checkPupilImportColumns(['first_name', 'surname', 'S/N'.toLowerCase()])).toEqual({
+      errors: [],
+      ignored: ['s/n'],
+    })
+    expect(checkPupilImportColumns(['first_name']).errors).toEqual([
+      'Missing required column "last_name".',
+    ])
   })
 
-  it('defaults optional values when they are blank', () => {
-    const plan = planStudentImport([record(2, { ...BASE })])
-    expect(plan.summary).toEqual({ total: 1, valid: 1, errors: 0 })
-    expect(plan.rows[0]!.normalized).toEqual({
+  it('places a pupil with defaults and no family when no guardian is given', () => {
+    const plan = planPupilImport([record(2, { ...BASE, class: 'Pry 1' })], {
+      classes: CLASSES,
+      today: TODAY,
+    })
+    expect(plan.summary).toMatchObject({ total: 1, valid: 1, errors: 0, placed: 1, newFamilies: 0 })
+    expect(plan.rows[0]!.normalized).toMatchObject({
       admissionNumber: 'ADM-1',
-      firstName: 'Ada',
-      lastName: 'Okafor',
-      otherNames: null,
-      gender: null,
-      dateOfBirth: null,
-      status: 'applicant',
+      classId: 'c-p1',
+      status: 'active',
+      guardians: [],
+      familyGroup: null,
+      openingBalanceKobo: 0,
     })
   })
 
-  it('reports missing required fields', () => {
-    const plan = planStudentImport([
-      record(2, { admission_number: '', first_name: '', last_name: '' }),
-    ])
-    expect(plan.rows[0]!.status).toBe('error')
-    expect(plan.rows[0]!.errors).toEqual([
-      'admission_number is required.',
-      'first_name is required.',
-      'last_name is required.',
-    ])
-    expect(plan.rows[0]!.normalized).toBeNull()
+  it('leaves admission number blank for the system and defaults unplaced pupils to admitted', () => {
+    const plan = planPupilImport([record(2, { first_name: 'Ada', last_name: 'Okafor' })], { today: TODAY })
+    expect(plan.rows[0]!.normalized).toMatchObject({ admissionNumber: null, status: 'admitted', classId: null })
   })
 
-  it('validates gender, date and status values', () => {
-    const plan = planStudentImport([
-      record(2, {
-        ...BASE,
-        gender: 'M',
-        date_of_birth: '2026-02-30',
-        status: 'pending',
-      }),
-      record(3, {
-        ...BASE,
-        admission_number: 'ADM-2',
-        date_of_birth: '2999-01-01',
-      }),
-    ])
+  it('reports bad values in plain words', () => {
+    const plan = planPupilImport(
+      [
+        record(2, {
+          first_name: '',
+          last_name: 'Okafor',
+          gender: 'X',
+          date_of_birth: '30/02/2018',
+          class: 'Primary 9',
+          status: 'pending',
+          opening_balance: 'abc',
+        }),
+        record(3, { ...BASE, admission_number: 'A2', date_of_birth: '2999-01-01', opening_balance: '-500' }),
+      ],
+      { classes: CLASSES, today: TODAY },
+    )
     expect(plan.rows[0]!.errors).toEqual([
-      'gender must be one of male, female, other.',
-      'date_of_birth must be a real date in YYYY-MM-DD format.',
+      'first_name is required.',
+      'gender must be male or female (M/F also work).',
+      'date_of_birth "30/02/2018" is not a real date. Use YYYY-MM-DD or DD/MM/YYYY.',
+      'class "Primary 9" was not found. Classes: Primary 1, Nursery 2, JSS 1.',
       'status must be one of applicant, admitted, enrolled, active, graduated, transferred, withdrawn, archived.',
+      'opening_balance "abc" is not an amount. Write it like 42000 or 42,000.50.',
     ])
     expect(plan.rows[1]!.errors).toEqual([
       'date_of_birth cannot be in the future.',
+      'opening_balance cannot be negative. Record money paid in advance as a payment after the import.',
     ])
   })
 
-  it('flags duplicates within the file and existing records', () => {
-    const plan = planStudentImport(
-      [
-        record(2, { ...BASE }),
-        record(3, { ...BASE }),
-        record(4, { ...BASE, admission_number: 'ADM-9' }),
-      ],
-      { existingAdmissionNumbers: new Set(['ADM-9']) },
+  it('flags duplicate admission numbers in the file and in the system', () => {
+    const plan = planPupilImport(
+      [record(2, { ...BASE }), record(3, { ...BASE }), record(4, { ...BASE, admission_number: 'ADM-9' })],
+      { existingAdmissionNumbers: new Set(['ADM-9']), today: TODAY },
     )
-    expect(plan.rows[0]!.status).toBe('valid')
-    expect(plan.rows[1]!.errors).toEqual([
-      'Duplicate admission_number in this file (first seen on line 2).',
-    ])
+    expect(plan.rows[1]!.errors).toEqual(['Duplicate admission_number in this file (first seen on line 2).'])
     expect(plan.rows[2]!.errors).toEqual(['Admission number already exists.'])
-    expect(plan.summary).toEqual({ total: 3, valid: 1, errors: 2 })
   })
 
-  it('detects admission numbers taken after validation', () => {
-    const payload = {
-      admissionNumber: 'ADM-1',
-      firstName: 'Ada',
-      lastName: 'Okafor',
-      otherNames: null,
-      gender: null,
-      dateOfBirth: null,
-      status: 'applicant' as const,
-    }
-    expect(
-      findCommitConflicts(
-        [{ rowNumber: 2, normalized: payload }],
-        new Set(['ADM-1']),
-      ),
-    ).toEqual([{ rowNumber: 2, admissionNumber: 'ADM-1' }])
+  it('groups brothers and sisters who share a guardian phone into one family', () => {
+    const plan = planPupilImport(
+      [
+        record(2, { first_name: 'Chidera', last_name: 'Adeyemi', ...g1('0803 123 4567'), opening_balance: '₦42,000' }),
+        record(3, { first_name: 'Tobi', last_name: 'Adeyemi', ...g1('+2348031234567') }),
+        record(4, { first_name: 'Ada', last_name: 'Okafor', ...g1('08051112222', 'Ngozi', 'Okafor') }),
+      ],
+      { today: TODAY },
+    )
+    const [a, b, c] = plan.rows.map((r) => r.normalized!) as [PupilImportPayload, PupilImportPayload, PupilImportPayload]
+    expect(a.familyGroup).toBe(b.familyGroup)
+    expect(a.familyGroup).not.toBe(c.familyGroup)
+    expect(a.familyName).toBe('The Adeyemi family')
+    expect(a.guardians[0]).toMatchObject({ phone: '+2348031234567', relationship: 'guardian', isPrimary: true })
+    expect(plan.summary).toMatchObject({
+      newFamilies: 2,
+      newGuardians: 2,
+      openingBalanceKobo: 4_200_000,
+      withBalance: 1,
+    })
   })
 
-  it('partitions rollback around enrolled students', () => {
-    expect(
-      partitionRollback(['a', 'b', 'c'], new Set(['b'])),
-    ).toEqual({ deletable: ['a', 'c'], blocked: ['b'] })
+  it('groups by family label and merges a guardian known by email on one row and phone on another', () => {
+    const plan = planPupilImport(
+      [
+        record(2, { first_name: 'A', last_name: 'Bello', family: 'Bello', guardian1_first_name: 'Fatima', guardian1_last_name: 'Bello', guardian1_email: 'F@x.ng' }),
+        record(3, { first_name: 'B', last_name: 'Bello', guardian1_first_name: 'Fatima', guardian1_last_name: 'Bello', guardian1_phone: '08030000001', guardian1_email: 'f@x.ng' }),
+        record(4, { first_name: 'C', last_name: 'Musa', family: 'bello' }),
+      ],
+      { today: TODAY },
+    )
+    const ps = plan.rows.map((r) => r.normalized!)
+    expect(new Set(ps.map((p) => p.familyGroup)).size).toBe(1)
+    expect(ps[0]!.guardians[0]!.key).toBe(ps[1]!.guardians[0]!.key)
+    expect(ps[0]!.familyName).toBe('The Bello family')
+    expect(plan.summary.newGuardians).toBe(1)
+  })
+
+  it('links a guardian already in the system and brings their family', () => {
+    const existing: ExistingGuardian[] = [
+      { id: 'p1', firstName: 'Emeka', lastName: 'Mensah', phone: '+2348010000002', whatsappPhone: null, email: null, familyId: 'fam-1' },
+    ]
+    const plan = planPupilImport(
+      [
+        record(2, { first_name: 'Kofi', last_name: 'Mensah', ...g1('08010000002', 'Emeka', 'Mensah') }),
+        record(3, { first_name: 'Ama', last_name: 'Mensah', ...g1('08010000002', 'Emeka', 'Mensa') }),
+      ],
+      { guardians: existing, today: TODAY },
+    )
+    expect(plan.rows[0]!.normalized).toMatchObject({ existingFamilyId: 'fam-1' })
+    expect(plan.rows[0]!.normalized!.guardians[0]!.existingParentId).toBe('p1')
+    expect(plan.rows[1]!.errors[0]).toMatch(/already belongs to Emeka Mensah in the system, not Emeka Mensa/)
+    expect(plan.summary).toMatchObject({ existingFamilies: 1, newFamilies: 0, existingGuardians: 1, newGuardians: 0 })
+  })
+
+  it('refuses one phone for two different people, and guardians without a contact', () => {
+    const plan = planPupilImport(
+      [
+        record(2, { first_name: 'A', last_name: 'B', ...g1('08031234567') }),
+        record(3, { first_name: 'C', last_name: 'D', ...g1('08031234567', 'Sade', 'Ola') }),
+        record(4, { first_name: 'E', last_name: 'F', guardian1_first_name: 'Joy', guardian1_last_name: 'F' }),
+      ],
+      { today: TODAY },
+    )
+    expect(plan.rows[1]!.errors).toEqual(['Phone +2348031234567 is given for a different guardian on line 2.'])
+    expect(plan.rows[2]!.errors).toEqual([
+      'Guardian 1 needs a phone number or an email, so brothers and sisters can be matched to them.',
+    ])
+  })
+
+  it('rejects a group that reaches two existing families', () => {
+    const existing: ExistingGuardian[] = [
+      { id: 'p1', firstName: 'A', lastName: 'One', phone: '+2348010000001', whatsappPhone: null, email: null, familyId: 'fam-1' },
+      { id: 'p2', firstName: 'B', lastName: 'Two', phone: '+2348010000002', whatsappPhone: null, email: null, familyId: 'fam-2' },
+    ]
+    const plan = planPupilImport(
+      [
+        record(2, {
+          first_name: 'X',
+          last_name: 'Y',
+          ...g1('08010000001', 'A', 'One'),
+          guardian2_first_name: 'B',
+          guardian2_last_name: 'Two',
+          guardian2_phone: '08010000002',
+        }),
+      ],
+      { guardians: existing, today: TODAY },
+    )
+    expect(plan.rows[0]!.status).toBe('error')
+    expect(plan.rows[0]!.errors[0]).toMatch(/two different families/)
+  })
+
+  it('finds rows that broke between staging and commit', () => {
+    const fresh = planPupilImport([record(2, { ...BASE }), record(3, { ...BASE, admission_number: 'X' })], {
+      existingAdmissionNumbers: new Set(['ADM-1']),
+      today: TODAY,
+    })
+    expect(newlyInvalidRows(new Set([2, 3]), fresh).map((r) => r.rowNumber)).toEqual([2])
+  })
+
+  it('parses Nigerian amounts, dates and class names', () => {
+    expect(parseNaira('₦42,000.5')).toBe(4_200_050)
+    expect(parseNaira('N 1,500')).toBe(150_000)
+    expect(parseNaira('')).toBe(0)
+    expect(parseNaira('nil')).toBe(0)
+    expect(parseNaira('(200)')).toBe('negative')
+    expect(parseNaira('1.234')).toBeNull()
+    expect(parseImportDate('4/9/2019')).toBe('2019-09-04')
+    expect(parseImportDate('2019-09-04')).toBe('2019-09-04')
+    expect(parseImportDate('2019-02-29')).toBeNull()
+    expect(classKey('P1')).toBe(classKey('Primary 1'))
+    expect(classKey('JS 1')).toBe(classKey('jss-1'))
+    expect(classKey('SS2')).toBe(classKey('SSS 2'))
+    expect(classKey('Crèche')).toBe('creche')
+    expect(familyDisplayName('Mensah')).toBe('The Mensah family')
+    expect(familyDisplayName('The Okafors')).toBe('The Okafors')
   })
 
   it('keeps policy enums identical to the schema enums', () => {
-    expect([...STUDENT_IMPORT_STATUS_VALUES]).toEqual([
-      ...studentStatusEnum.enumValues,
-    ])
-    expect([...STUDENT_IMPORT_GENDER_VALUES]).toEqual([
-      ...genderEnum.enumValues,
-    ])
+    expect([...STUDENT_IMPORT_STATUS_VALUES]).toEqual([...studentStatusEnum.enumValues])
+    expect([...STUDENT_IMPORT_GENDER_VALUES]).toEqual([...genderEnum.enumValues])
   })
 })

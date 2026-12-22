@@ -34,6 +34,10 @@ export const importJobCreateSchema = z.object({
   filename: z.string().trim().min(1).max(255),
   csv: z.string().min(1).max(IMPORT_CSV_MAX_CHARS),
   note: z.string().trim().max(500).nullable().optional(),
+  // Where pupils with a class are placed; the current session and term
+  // when left out.
+  sessionId: uuidSchema.optional(),
+  termId: uuidSchema.optional(),
 })
 export type ImportJobCreate = z.infer<typeof importJobCreateSchema>
 

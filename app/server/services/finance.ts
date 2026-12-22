@@ -45,6 +45,8 @@ import {
   students,
   terms,
   feeHeads,
+  ledgerEntries,
+  ledgerTransactions,
 } from '../../database/schema'
 import type {
   FeeItemInput,
@@ -108,8 +110,11 @@ import { discountableBase } from '../../shared/utils/billing-policy'
 import { createApprovalRequest } from './approvals'
 import {
   discountRequiresApproval,
+  LEDGER,
   invoiceAdjustmentJournal,
   invoiceIssueJournal,
+  invoiceReversalJournal,
+  openingBalanceJournal,
   paymentJournal,
   refundJournal,
 } from '../../shared/utils/ledger-policy'
@@ -1367,6 +1372,7 @@ export async function issueInvoice(
       status: studentInvoices.status,
       total: studentInvoices.total,
       invoiceNumber: studentInvoices.invoiceNumber,
+      kind: studentInvoices.kind,
     })
     .from(studentInvoices)
     .where(eq(studentInvoices.id, id))
@@ -1385,10 +1391,10 @@ export async function issueInvoice(
     memo: `Invoice ${existing.invoiceNumber} issued`,
     postedById: actor.userId,
     postedAt: now,
-    lines: invoiceIssueJournal(
-      existing.total,
-      `Invoice ${existing.invoiceNumber}`,
-    ),
+    // Opening balances are old debt, not this term's income.
+    lines: (existing.kind === 'opening_balance'
+      ? openingBalanceJournal
+      : invoiceIssueJournal)(existing.total, `Invoice ${existing.invoiceNumber}`),
   })
   await runBatch(client, [
     client
@@ -1411,6 +1417,8 @@ export async function voidInvoice(
       id: studentInvoices.id,
       status: studentInvoices.status,
       amountPaid: studentInvoices.amountPaid,
+      balance: studentInvoices.balance,
+      invoiceNumber: studentInvoices.invoiceNumber,
     })
     .from(studentInvoices)
     .where(eq(studentInvoices.id, id))
@@ -1427,11 +1435,70 @@ export async function voidInvoice(
       'Invoice has recorded payments; refund them before voiding.',
     )
   }
-  await client
-    .update(studentInvoices)
-    .set({ status: 'void', updatedAt: new Date().toISOString() })
-    .where(eq(studentInvoices.id, id))
+  const now = new Date().toISOString()
+  // Voiding an issued invoice takes its receivable back off the books;
+  // previously the issue journal was left standing.
+  const reversal = await invoiceReversalStatements(client, {
+    invoiceId: id,
+    invoiceNumber: existing.invoiceNumber,
+    amountKobo: existing.balance,
+    reason: 'void',
+    postedById: actor.userId,
+    postedAt: now,
+  })
+  await runBatch(client, [
+    client
+      .update(studentInvoices)
+      .set({ status: 'void', updatedAt: now })
+      .where(eq(studentInvoices.id, id)),
+    ...reversal,
+  ])
   return getInvoice(id, actor)
+}
+
+/**
+ * Journal statements that reverse an issued invoice's outstanding
+ * receivable. The credit goes back to whichever account the issue journal
+ * credited (fee income, or retained surplus for opening balances). Empty
+ * when the invoice was never posted (a draft) or nothing is outstanding.
+ */
+export async function invoiceReversalStatements(
+  client: SmsDb,
+  input: {
+    invoiceId: string
+    invoiceNumber: string
+    amountKobo: number
+    reason: 'void' | 'import_undo'
+    postedById: string | null
+    postedAt: string
+  },
+): Promise<D1BatchItem[]> {
+  if (input.amountKobo <= 0) return []
+  const credited = await client
+    .select({ accountId: ledgerEntries.accountId })
+    .from(ledgerEntries)
+    .innerJoin(ledgerTransactions, eq(ledgerEntries.transactionId, ledgerTransactions.id))
+    .where(
+      and(
+        eq(ledgerTransactions.idempotencyKey, `invoice:${input.invoiceId}:issue`),
+        sql`${ledgerEntries.creditKobo} > 0`,
+        ne(ledgerEntries.accountId, LEDGER.receivable),
+      ),
+    )
+    .limit(1)
+  if (!credited[0]) return []
+  const memo = input.reason === 'void'
+    ? `Invoice ${input.invoiceNumber} voided`
+    : `Invoice ${input.invoiceNumber} removed with its import batch`
+  return journalStatements(client, {
+    idempotencyKey: `invoice:${input.invoiceId}:${input.reason}`,
+    sourceType: 'invoice',
+    sourceId: input.invoiceId,
+    memo,
+    postedById: input.postedById,
+    postedAt: input.postedAt,
+    lines: invoiceReversalJournal(input.amountKobo, credited[0].accountId, memo),
+  }).statements
 }
 
 // ---------------------------------------------------------------------------

@@ -154,6 +154,38 @@ export function invoiceIssueJournal(
   ])
 }
 
+/**
+ * Opening balance issued: receivable up against retained surplus. The
+ * debt was earned before the system started, so it is not this term's
+ * fee income.
+ */
+export function openingBalanceJournal(
+  totalKobo: number,
+  memo?: string,
+): LedgerLine[] {
+  const amount = money(totalKobo)
+  return balancedJournal([
+    { accountId: LEDGER.receivable, debitKobo: amount, memo },
+    { accountId: LEDGER.surplus, creditKobo: amount, memo },
+  ])
+}
+
+/**
+ * Issued invoice voided (or an import undone): the receivable comes off
+ * against the account the issue credited.
+ */
+export function invoiceReversalJournal(
+  amountKobo: number,
+  creditedAccountId: string,
+  memo?: string,
+): LedgerLine[] {
+  const amount = money(amountKobo)
+  return balancedJournal([
+    { accountId: creditedAccountId, debitKobo: amount, memo },
+    { accountId: LEDGER.receivable, creditKobo: amount, memo },
+  ])
+}
+
 /** Verified payment: cash/bank up, receivable down. */
 export function paymentJournal(
   amountKobo: number,

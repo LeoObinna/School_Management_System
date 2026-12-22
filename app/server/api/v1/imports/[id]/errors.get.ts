@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     row.rowNumber,
     row.raw.admission_number ?? '',
     row.raw.first_name ?? '',
-    row.raw.last_name ?? '',
+    row.raw.last_name ?? row.raw.surname ?? '',
     row.errors.join('; '),
   ])
 

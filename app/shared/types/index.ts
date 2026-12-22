@@ -4124,10 +4124,44 @@ export interface ImportJob {
   createdById: string | null
   createdByName: string | null
   note: string | null
+  /** Phase 4: where the batch places pupils. */
+  sessionId: string | null
+  sessionName: string | null
+  termId: string | null
+  termName: string | null
+  /** What the batch will make (or made), worked out when it was staged. */
+  summary: ImportBatchSummary | null
+  /** Spreadsheet columns that are not in the template and were ignored. */
+  ignoredColumns: string[]
+  /** Counts of records the commit created. */
+  created: ImportCreatedCounts | null
+  /** Why a commit stopped part-way, when status is `failed`. */
+  failure: string | null
   committedAt: string | null
   rolledBackAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface ImportBatchSummary {
+  total: number
+  valid: number
+  errors: number
+  newFamilies: number
+  existingFamilies: number
+  newGuardians: number
+  existingGuardians: number
+  placed: number
+  openingBalanceKobo: number
+  withBalance: number
+}
+
+export interface ImportCreatedCounts {
+  pupils: number
+  families: number
+  guardians: number
+  enrolments: number
+  openingBalances: number
 }
 
 export interface ImportJobDetail extends ImportJob {

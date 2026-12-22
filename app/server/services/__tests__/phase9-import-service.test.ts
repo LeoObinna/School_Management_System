@@ -65,7 +65,7 @@ const JOB = {
   target: 'students',
   filename: 'students.csv',
   status: 'validated',
-  sourceText: 'admission_number,first_name,last_name',
+  sourceText: 'admission_number,first_name,last_name\nADM-1,Ada,Okafor\n',
   sourceChecksum: 'abc',
   totalRows: 3,
   validRows: 1,
@@ -73,6 +73,9 @@ const JOB = {
   committedRows: 0,
   createdById: null,
   note: null,
+  sessionId: null,
+  termId: null,
+  resultJson: null,
   committedAt: null,
   rolledBackAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -146,11 +149,14 @@ describe('commit', () => {
     resultQueue = [
       [{ job: JOB, createdByName: null }],
       [row({})],
+      // Fresh plan: admission numbers, classes, guardians.
       [{ admissionNumber: 'ADM-1' }],
+      [],
+      [],
     ]
 
     await expect(
-      commitImportJob(JOB.id, { userId: null }),
+      commitImportJob(JOB.id, { userId: null, finance: null }),
     ).rejects.toMatchObject({ statusCode: 409 })
 
     // One batch marks the row as an error and decrements the valid count.
@@ -161,53 +167,62 @@ describe('commit', () => {
 })
 
 describe('rollback', () => {
+  const actor = { userId: null }
+  const studentId = '22222222-2222-4222-8222-222222222222'
+  const committed = [
+    { job: { ...JOB, status: 'committed', committedRows: 1 }, createdByName: null },
+  ]
+
   it('refuses a batch that is not committed', async () => {
     resultQueue = [[{ job: JOB, createdByName: null }]]
-    await expect(rollbackImportJob(JOB.id)).rejects.toMatchObject({
+    await expect(rollbackImportJob(JOB.id, actor)).rejects.toMatchObject({
       statusCode: 409,
     })
   })
 
-  it('refuses when an imported student has an enrolment', async () => {
+  it('refuses once an imported pupil has been used (here: placed again)', async () => {
     resultQueue = [
-      [
-        {
-          job: { ...JOB, status: 'committed', committedRows: 1 },
-          createdByName: null,
-        },
-      ],
-      [
-        row({
-          status: 'committed',
-          createdRecordId: '22222222-2222-4222-8222-222222222222',
-        }),
-      ],
-      [{ studentId: '22222222-2222-4222-8222-222222222222' }],
+      committed,
+      [row({ status: 'committed', createdRecordId: studentId })],
+      [{ id: studentId }], // still exists
+      [], // portal account
+      [], // payments
+      [], // other bills
+      [{ id: studentId, enrollmentId: 'not-from-this-batch' }],
     ]
 
-    await expect(rollbackImportJob(JOB.id)).rejects.toMatchObject({
+    await expect(rollbackImportJob(JOB.id, actor)).rejects.toMatchObject({
       statusCode: 409,
-      message: expect.stringContaining('already have an enrolment'),
+      message: expect.stringContaining('1 pupil(s) have been placed again since'),
+    })
+    expect(batches).toHaveLength(0)
+  })
+
+  it('refuses when an imported pupil has payments', async () => {
+    resultQueue = [
+      committed,
+      [row({ status: 'committed', createdRecordId: studentId })],
+      [{ id: studentId }],
+      [],
+      [{ id: studentId }],
+    ]
+    await expect(rollbackImportJob(JOB.id, actor)).rejects.toMatchObject({
+      message: expect.stringContaining('have payments'),
     })
     expect(batches).toHaveLength(0)
   })
 
   it('deletes created records and marks the batch rolled back', async () => {
-    const studentId = '33333333-3333-4333-8333-333333333333'
     resultQueue = [
-      [
-        {
-          job: { ...JOB, status: 'committed', committedRows: 1 },
-          createdByName: null,
-        },
-      ],
+      committed,
       [row({ status: 'committed', createdRecordId: studentId })],
-      [],
+      [{ id: studentId }],
+      [], [], [], [], [], [], [], [], // nothing else touched the pupil
       [{ job: { ...JOB, status: 'rolled_back' }, createdByName: null }],
       [row({ status: 'rolled_back', createdRecordId: studentId })],
     ]
 
-    const job = await rollbackImportJob(JOB.id)
+    const job = await rollbackImportJob(JOB.id, actor)
     expect(job.status).toBe('rolled_back')
     expect(updates).toContainEqual(
       expect.objectContaining({ status: 'rolled_back' }),

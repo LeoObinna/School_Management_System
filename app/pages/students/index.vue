@@ -21,6 +21,7 @@ definePageMeta({ layout: 'staff', permissions: ['students.view'] })
 
 const auth = useAuthStore()
 const canCreate = computed(() => auth.can('students.create'))
+const canImport = computed(() => auth.can('imports.manage'))
 const canUpdate = computed(() => auth.can('students.update'))
 const canDelete = computed(() => auth.can('students.delete'))
 const canLinkParents = computed(() => auth.can('parents.link_children'))
@@ -298,8 +299,15 @@ onMounted(async () => {
       title="Students"
       :description="`${total} student(s). Manage records, guardians, and enrollment history.`"
     >
-      <template v-if="canCreate" #actions>
-        <VcsButton @click="openCreate">New student</VcsButton>
+      <template v-if="canCreate || canImport" #actions>
+        <NuxtLink
+          v-if="canImport"
+          to="/manage/imports"
+          class="inline-flex items-center rounded-md border border-border-default px-4 py-2 text-body-sm font-medium text-text-primary hover:bg-surface-subtle"
+        >
+          Import from spreadsheet
+        </NuxtLink>
+        <VcsButton v-if="canCreate" @click="openCreate">New student</VcsButton>
       </template>
     </VcsPageHeader>
 

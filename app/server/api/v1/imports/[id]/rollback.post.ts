@@ -1,6 +1,7 @@
 /**
- * POST /api/v1/imports/:id/rollback — remove the records this batch
- * created. Refuses when any imported student already has an enrolment.
+ * POST /api/v1/imports/:id/rollback — undo a batch: remove what it
+ * created. Refused once its pupils have payments, other bills,
+ * attendance, scores or a portal account.
  */
 import { defineEventHandler, getRouterParam } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
@@ -14,13 +15,14 @@ export default defineEventHandler(async (event) => {
   const { id } = parseInput(importJobIdParamSchema, {
     id: getRouterParam(event, 'id'),
   })
-  const job = await rollbackImportJob(id)
+  const job = await rollbackImportJob(id, { userId: auth.user.id })
   await writeAudit(event, {
     userId: auth.user.id,
     action: 'import.job.rollback',
     resource: 'import_job',
     resourceId: job.id,
-    description: `Rolled back CSV import "${job.filename}".`,
+    description: `Undid import "${job.filename}".`,
+    metadata: { ...(job.created ?? {}) },
   })
   return job
 })
