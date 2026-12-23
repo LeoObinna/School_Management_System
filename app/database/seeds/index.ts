@@ -18,8 +18,9 @@
  *   - fake audit log rows (Phase 11) so the audit viewer isn't empty;
  *     ids are UUID defaults so idempotency uses userId+action+resource+createdAt
  *
- * Run via `npm run db:seed` (uses database/seed.ts). Safe to re-run:
- * every row upserts on its natural unique key and join rows use
+ * Run via `npm run db:seed` (alias `npm run db:d1:seed`); both execute
+ * database/seed-d1.ts, which calls seedDatabase() from this module.
+ * Safe to re-run: every row upserts on its natural unique key and join rows use
  * ON CONFLICT DO NOTHING (assignments pre-check because their unique
  * index includes a nullable section).
  */
