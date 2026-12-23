@@ -121,7 +121,7 @@ async function downloadAuditCert() {
 
 function fmtTimestamp(value: string): string {
   const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString('en-NG')
 }
 
 onMounted(() => {

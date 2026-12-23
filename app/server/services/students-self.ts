@@ -41,6 +41,7 @@ import { getStudentResults } from './exams'
 import { listEnrollments } from './people'
 import { listTimetableEntries, studentAttendance } from './schedule'
 import type { ActorProfile } from '../utils/auth/actor'
+import { familyTargetFilter, familyTargetViewer } from '../utils/announcement-scope'
 import { smsNotFound } from '../utils/http-errors'
 import type { SmsDb } from '../utils/pagination'
 import { toJsonModel } from '../utils/serialize'
@@ -212,6 +213,7 @@ export async function getStudentSelf(
   // --- 5 most recent published announcements for pupils: those for
   // everyone and those addressed to pupils. (Earlier every published
   // notice showed, including staff-only ones; security audit Dec 2026.)
+  const familyViewer = await familyTargetViewer(client, actor)
   const announcementRows = await client
     .select({
       announcement: announcements,
@@ -223,6 +225,7 @@ export async function getStudentSelf(
       and(
         eq(announcements.status, 'published'),
         inArray(announcements.audience, ['all', 'students']),
+        familyViewer ? familyTargetFilter(familyViewer) : undefined,
       ),
     )
     .orderBy(desc(announcements.createdAt))

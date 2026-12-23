@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const admissionNumber = ref('')
 const surname = ref('')
+const guardianPhone = ref('')
 const termId = ref('')
 const checking = ref(false)
 const notFound = ref(false)
@@ -40,6 +41,10 @@ async function check() {
     errorMessage.value = 'Enter the student surname.'
     return
   }
+  if (guardianPhone.value.replace(/\D/g, '').length < 7) {
+    errorMessage.value = "Enter a parent's or guardian's phone number."
+    return
+  }
   if (!termId.value) {
     errorMessage.value = 'Select the academic term.'
     return
@@ -50,6 +55,7 @@ async function check() {
     result.value = await fetchPublicResult({
       admissionNumber: admissionNumber.value.trim(),
       surname: surname.value.trim(),
+      guardianPhone: guardianPhone.value.trim(),
       sessionId: props.session!.id,
       termId: termId.value,
     })
@@ -75,7 +81,7 @@ async function check() {
       Check published results
     </h3>
     <p class="mt-2 text-body-sm text-text-secondary">
-      Enter the student's admission number and surname, then choose the
+      Enter the student's admission number, surname and a parent's phone number, then choose the
       academic term. Results are available only after the school has
       published them.
     </p>
@@ -101,6 +107,16 @@ async function check() {
             v-model="surname"
             label="Student surname"
             autocomplete="family-name"
+            required
+          />
+          <VcsInput
+            v-model="guardianPhone"
+            class="md:col-span-2"
+            label="Parent or guardian phone number"
+            description="The number the school has for you, so only the family can see the results."
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
             required
           />
         </div>
@@ -218,7 +234,7 @@ async function check() {
       >
         <p class="text-body text-text-secondary">
           We could not find published results matching those details.
-          Check the admission number, surname and term, or contact the
+          Check the admission number, surname, phone number and term, or contact the
           school office.
         </p>
       </div>

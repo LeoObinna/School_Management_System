@@ -36,6 +36,11 @@ import {
   notifications,
   users,
 } from '../../database/schema'
+import {
+  familyTargetFilter,
+  targetsAllowViewer,
+  type FamilyTargetViewer,
+} from '../utils/announcement-scope'
 import type {
   AnnouncementCreate,
   AnnouncementListQuery,
@@ -112,6 +117,8 @@ export interface AnnouncementReadScope {
   publishedOnly?: boolean
   /** Audiences the caller may read; null/undefined = unrestricted. */
   audiences?: readonly ContentAudience[] | null
+  /** Pupil or parent: targeted notices must match their class or account. */
+  familyViewer?: FamilyTargetViewer | null
 }
 
 export async function listAnnouncements(
@@ -126,6 +133,7 @@ export async function listAnnouncements(
     scope.audiences
       ? inArray(announcements.audience, [...scope.audiences])
       : undefined,
+    scope.familyViewer ? familyTargetFilter(scope.familyViewer) : undefined,
   ]
   if (query.search) {
     const pattern = `%${query.search.trim()}%`
@@ -199,6 +207,18 @@ export async function getAnnouncement(
   }
   if (!audienceAllows(scope.audiences, row.announcement.audience)) {
     throw smsNotFound('Announcement not found.')
+  }
+  if (scope.familyViewer) {
+    const targets = await client
+      .select({
+        targetType: announcementTargets.targetType,
+        targetId: announcementTargets.targetId,
+      })
+      .from(announcementTargets)
+      .where(eq(announcementTargets.announcementId, id))
+    if (!targetsAllowViewer(targets, scope.familyViewer)) {
+      throw smsNotFound('Announcement not found.')
+    }
   }
   const item: AnnouncementListItem = {
     ...toJsonModel<Announcement>(row.announcement),

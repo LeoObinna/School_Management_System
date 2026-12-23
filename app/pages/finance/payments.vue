@@ -111,7 +111,7 @@ async function verify(payment: PaymentListItem) {
 }
 
 function displayDate(value: string | null) {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString('en-NG') : '—'
 }
 
 function displayMethod(method: PaymentMethod) {

@@ -217,7 +217,7 @@ function errorReportUrl(id: string, format: 'csv' | 'xlsx'): string {
 }
 
 function fmtDate(value: string): string {
-  return new Date(value).toLocaleString()
+  return new Date(value).toLocaleString('en-NG')
 }
 
 onMounted(() => {

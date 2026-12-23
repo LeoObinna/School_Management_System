@@ -86,7 +86,7 @@ onMounted(() => {
 // ---------------------------------------------------------------------------
 
 function fmtDateTime(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString('en-NG') : '—'
 }
 
 function toLocalInput(iso: string | null): string {

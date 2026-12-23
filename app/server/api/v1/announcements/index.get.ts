@@ -1,4 +1,6 @@
 /** GET /api/v1/announcements */
+import { familyTargetViewer } from '~/server/utils/announcement-scope'
+import { db } from '~/server/utils/db'
 import { defineEventHandler, getQuery } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
 import { resolveActorProfile } from '~/server/utils/auth/actor'
@@ -19,8 +21,11 @@ export default defineEventHandler(async (event) => {
     studentId: actor.studentId,
     childCount: actor.children.length,
   })
+  // Pupils and parents see a targeted notice only if it is for them.
+  const familyViewer = actor.isStaff ? null : await familyTargetViewer(db, actor)
   return listAnnouncements(query, {
     publishedOnly: !actor.isStaff,
     audiences,
+    familyViewer,
   })
 })

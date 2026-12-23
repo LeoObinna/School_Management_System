@@ -9,6 +9,8 @@
 > **Second update, 22 December 2026:** the high findings, 4 to 9, are also fixed. What changed is noted under each finding. Two parts are still open: the results checker still needs a PIN or phone check (finding 4), and the privacy policy is a draft the school must review (finding 9).
 >
 > **Third update, 22 December 2026:** the medium findings, 10 to 18, are fixed too. Notes under each finding say what changed and what is still for the school to decide.
+>
+> **Fourth update, 23 December 2026:** the low findings, 20 to 23, are fixed, and so are most of the loose ends left by earlier fixes: class-targeted notices, the results checker phone check, the owner's daily cash report and a books correction for old records. A phone check for the live database is in `docs/go-live/phone-check.sql`. What is still open is listed under "Still open" at the end.
 
 ## How it was tested
 
@@ -50,10 +52,10 @@
 | 17 | ✅ Fixed. Term bills have no due date by default, so nothing ever becomes overdue | 🟡 | Billing |
 | 18 | ✅ Fixed. No error monitoring or automatic test runs | 🟡 | Operations |
 | 19 | ✅ Fixed. Seed script falls back to a well-known password | 🔵 | Setup |
-| 20 | Logo request fails on every page when no logo is uploaded | 🔵 | Polish |
-| 21 | Out-of-date wording on the staff dashboard | 🔵 | Polish |
-| 22 | Dates are typed in US order (mm/dd/yyyy) | 🔵 | Polish |
-| 23 | Invoice screen polish: rows don't look clickable, "Tax ₦0.00" line, bank transfer note without an account number | 🔵 | Parent portal |
+| 20 | ✅ Fixed. Logo request fails on every page when no logo is uploaded | 🔵 | Polish |
+| 21 | ✅ Fixed. Out-of-date wording on the staff dashboard | 🔵 | Polish |
+| 22 | ✅ Fixed. Dates are typed in US order (mm/dd/yyyy) | 🔵 | Polish |
+| 23 | ✅ Fixed. Invoice screen polish: rows don't look clickable, "Tax ₦0.00" line, bank transfer note without an account number | 🔵 | Parent portal |
 | 24 | Steps left before going live (carried over) | — | Go-live |
 
 ## What works well
@@ -134,7 +136,7 @@ These were tested and held up:
   - Read Cloudflare's `CF-Connecting-IP` header instead.
   - For the results checker, also add a scratch-card PIN or the parent's phone number.
 
-- **Fixed:** every rate limit now uses Cloudflare's `CF-Connecting-IP`, through one helper (`server/utils/client-ip.ts`). The header a caller sets is no longer used. The audit log records the same address. **Still open:** the results checker still needs a scratch-card PIN or the parent's phone number.
+- **Fixed:** every rate limit now uses Cloudflare's `CF-Connecting-IP`, through one helper (`server/utils/client-ip.ts`). The header a caller sets is no longer used. The audit log records the same address. **Also fixed (23 Dec):** the results checker now also asks for a parent's or guardian's phone number, which must match one the school holds for that pupil. A mismatch gets the same "not found" answer as any other wrong detail.
 
 ### 5. 🟠 Pupils and parents see staff-only announcements
 
@@ -143,7 +145,7 @@ These were tested and held up:
 - **Where:** `server/services/students-self.ts` (around line 220) and `server/services/parents-self.ts` (around line 252) filter by status only.
 - **Fix:** filter by audience: "all" plus "students" for pupils, "all" plus "parents" for parents, and class-targeted notices only for that class.
 
-- **Fixed:** the pupil dashboard shows notices for everyone and for pupils; the parent hub shows notices for everyone and for parents. Checked in the running app: the staff-only notice no longer appears for either. Class-targeted notices are still shown to all pupils.
+- **Fixed:** the pupil dashboard shows notices for everyone and for pupils; the parent hub shows notices for everyone and for parents. Checked in the running app: the staff-only notice no longer appears for either. **Also fixed (23 Dec):** a notice aimed at a class, section or person now shows only to that class's pupils and their parents, or to that person, on the dashboards, the Announcements list and the notice itself.
 
 ### 6. 🟠 Bursar can void any unpaid bill with no approval
 
@@ -166,7 +168,7 @@ These were tested and held up:
   - A daily cash report the owner reviews: payments recorded, confirmed and voided, by person.
   - Cash over a set amount needs a second person to confirm.
 
-- **Fixed:** cash over ₦200,000, recorded by someone without approval rights (the bursar), stays pending even when "verify now" is ticked. Someone else must confirm it. A family payment split across several bills is judged on its total, so splitting does not avoid the rule. The owner and admin are exempt. Bank transfers are not affected; they are checked against the bank statement. New database change: `0035_payment_second_person.sql`. **Still to do:** the owner's daily cash report.
+- **Fixed:** cash over ₦200,000, recorded by someone without approval rights (the bursar), stays pending even when "verify now" is ticked. Someone else must confirm it. A family payment split across several bills is judged on its total, so splitting does not avoid the rule. The owner and admin are exempt. Bank transfers are not affected; they are checked against the bank statement. New database change: `0035_payment_second_person.sql`. **Also fixed (23 Dec):** the owner's dashboard has a Daily cash section (owner and admin only). For any day it shows, per staff member, what they recorded, what they confirmed, how many of their own entries they confirmed, and bills voided, plus totals by method, refunds and cash still waiting to be confirmed.
 
 ### 8. 🟠 Payroll books record take-home pay, not the full salary cost
 
@@ -288,6 +290,8 @@ These were tested and held up:
 - **What happens:** every page asks for the school logo. With none stored, the request fails (shown as a 503 error), filling the browser log and slowing pages slightly.
 - **Fix:** return "not found" once and cache it, or fall back to the built-in crest without asking the server.
 
+- **Fixed:** the cause was a logo saved in settings whose file the local dev server cannot reach (it has no file storage connected), so every staff page asked for it and got a 503. The live site has the storage. The header already fell back to the built-in crest; it now remembers a failed logo for the browser session, so it asks once instead of on every page. A newly uploaded logo is tried again.
+
 ### 21. 🔵 Out-of-date wording on the staff dashboard
 
 - **What happens:**
@@ -295,10 +299,14 @@ These were tested and held up:
   - Staff is described as "Non-teaching staff", but it's now one register for everyone.
 - **Fix:** update the wording.
 
+- **Fixed:** the dashboard now says "Everyone on staff: payroll, leave and contracts" and "The school's roles and what each one can do".
+
 ### 22. 🔵 Dates are typed in US order (mm/dd/yyyy)
 
 - **What happens:** date fields show mm/dd/yyyy, while Nigerian users write day first.
 - **Fix:** set the page language to `en-NG`, and show the expected format next to date fields.
+
+- **Fixed:** the page language is now Nigerian English (`en-NG`), and every date shown on screen (33 places) is formatted day first. Typed-in date boxes use the browser's own date picker, which follows the computer's language setting and can't be changed by the page.
 
 ### 23. 🔵 Invoice screen polish
 
@@ -306,12 +314,14 @@ These were tested and held up:
 - **Unused tax line:** "Tax ₦0.00" appears on every invoice. School fees carry no VAT, so hide it when zero.
 - **No account number:** "Pay by bank transfer" appears without account details (see finding 11).
 
+- **Fixed:** bill rows on the bursar's Invoices page and the parent's fees page now have a "View" button. The tax line shows only when a bill actually has tax. The bank-transfer note was fixed with finding 11.
+
 ### 24. Steps left before going live (carried over)
 
 - Apply migrations 0028 to 0036 to the live database. 0034 turns on two-factor for privileged accounts and gives the owner every permission; 0035 adds the second-person check for cash; 0036 lets pupils and parents read term names.
 - Set the Termii SMS settings; phone sign-in won't work without them.
-- Check for parents sharing a phone number.
-- Write a one-off correction for payments recorded with "record and verify now", and for bills voided before the void fix.
+- Before migrating, run the read-only phone check: `npx wrangler d1 execute DB -e production --remote --file ../docs/go-live/phone-check.sql` (from `app/`). Fix any account sharing a phone, or migration 0029 will fail. Accounts saved from now on store phones in the +234 form automatically, so phone sign-in finds them.
+- After migrating, open the owner dashboard, press **Preview** under "Books correction", check the figures, then **Record missing entries**. It records bills issued before the books existed, payments recorded with "record and verify now", and voided bills still on the books. It is safe to run more than once. (The local copy has 7 such bills and 1 such payment of ₦30,000, counted directly in the database; the correction itself has not been run yet, because it needs an owner sign-in with an authenticator.)
 - Add the school bank details and Paystack keys (finding 11).
 - Turn on two-factor sign-in for privileged accounts (finding 3).
 - Push the branch and open a pull request, with a clearer branch name than `fix/quick-ui-bugs`.
@@ -331,3 +341,12 @@ These were tested and held up:
 - **Roles not walked through:** security, nurse, librarian, transport, HR, counsellor, exam officer and receptionist screens. Their access rules were covered by the route scan, but not their workflows.
 - **Speed:** load times weren't measured on the live Cloudflare setup.
 - **Live database:** not checked; everything here was tested on the local copy.
+
+## Still open (23 December 2026)
+
+- **Phase 5, payroll:** waiting on the owner's answers to the six payroll questions. Separate accounts for each kind of deduction (finding 8) come with it.
+- **Phase 6:** the school bus module.
+- **For the school:** review the draft privacy policy; decide whether the two-week fee deadline should be a school setting; enter the bank details and Paystack keys; set up Termii.
+- **Optional:** an error tracker that alerts by email, if Cloudflare's dashboard logs are not enough.
+- **Not yet tested:** online payment end to end, SMS and email delivery, the specialist staff roles' screens, live-site speed.
+

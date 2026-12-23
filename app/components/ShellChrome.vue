@@ -93,7 +93,10 @@ const roleLabel = computed(() =>
 )
 // Fall back to the bundled crest when no logo is uploaded or the stored
 // object cannot be loaded, so the header never shows a broken image.
+// A failed logo is remembered for the browser session, so it is asked
+// for once rather than on every page (workflow audit, December 2026).
 const FALLBACK_LOGO = '/logo.png'
+const LOGO_FAILED_KEY = 'sms:logo-failed'
 const logoFailed = ref(false)
 const logoSrc = computed(() =>
   settings.value?.logoKey && !logoFailed.value
@@ -102,6 +105,20 @@ const logoSrc = computed(() =>
 )
 function onLogoError() {
   logoFailed.value = true
+  try {
+    if (settings.value?.logoKey) {
+      sessionStorage.setItem(LOGO_FAILED_KEY, settings.value.logoKey)
+    }
+  } catch {
+    // Storage unavailable (private mode): the fallback still shows.
+  }
+}
+function logoKnownMissing(logoKey: string | null | undefined): boolean {
+  try {
+    return Boolean(logoKey) && sessionStorage.getItem(LOGO_FAILED_KEY) === logoKey
+  } catch {
+    return false
+  }
 }
 
 const menuOpen = ref(false)
@@ -133,6 +150,8 @@ onMounted(() => {
   schoolSettingsApi
     .getPublic()
     .then((value) => {
+      // A new logo upload changes the key, so it is tried again.
+      logoFailed.value = logoKnownMissing(value?.logoKey)
       settings.value = value
     })
     .catch(() => {

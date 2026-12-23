@@ -202,7 +202,7 @@ function formatDate(value: string | null): string {
 }
 
 function formatSalary(row: StaffContractItem): string {
-  return `${row.currency} ${(row.salaryAmount / 100).toLocaleString(undefined, {
+  return `${row.currency} ${(row.salaryAmount / 100).toLocaleString('en-NG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`

@@ -143,11 +143,11 @@ onMounted(() => {
 // ---------------------------------------------------------------------------
 
 function fmtDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : '—'
+  return value ? new Date(value).toLocaleDateString('en-NG') : '—'
 }
 
 function fmtDateTime(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString('en-NG') : '—'
 }
 
 function askNotes(title: string, required: boolean): string | null {

@@ -11,6 +11,7 @@
  * the audit entry so action descriptions stay close to the HTTP verb
  * (matches the people.ts pattern).
  */
+import { normalizePhone } from '../../shared/utils/phone'
 import {
   and,
   asc,
@@ -91,6 +92,19 @@ function splitSlugs(joined: string | null): string[] {
 // ---------------------------------------------------------------------------
 // List + detail
 // ---------------------------------------------------------------------------
+
+
+/**
+ * Phones are stored as +234XXXXXXXXXX so phone sign-in (which converts
+ * what is typed the same way) finds the account, and one number typed two
+ * ways cannot get past the one-account-per-phone rule (workflow audit,
+ * December 2026). A number the converter does not recognise is kept as
+ * typed.
+ */
+function storedPhone(input: string | null | undefined): string | null {
+  if (!input || !input.trim()) return null
+  return normalizePhone(input) ?? input.trim()
+}
 
 export async function listUsers(query: UserListQuery) {
   const client = await db()
@@ -245,7 +259,7 @@ export async function createUser(input: UserCreate): Promise<UserDetail> {
         name: input.name,
         email: input.email,
         password: passwordHash,
-        phone: input.phone || null,
+        phone: storedPhone(input.phone),
         gender: input.gender ?? null,
         isActive: input.isActive ?? true,
         mustChangePassword: true,
@@ -263,7 +277,7 @@ export async function createUser(input: UserCreate): Promise<UserDetail> {
     return await getUserOrThrow(userId)
   } catch (e) {
     if (isUniqueViolation(e)) {
-      throw smsConflict('A user with this email already exists.')
+      throw smsConflict('A user with this email or phone number already exists.')
     }
     throw e
   }
@@ -284,8 +298,8 @@ export async function updateUser(
     values.mustChangePassword = true
     values.passwordChangedAt = null
   }
-  if (input.phone === '') {
-    values.phone = null
+  if (input.phone !== undefined) {
+    values.phone = storedPhone(input.phone)
   }
   if (input.gender === undefined) {
     delete values.gender
@@ -298,7 +312,7 @@ export async function updateUser(
     return getUserOrThrow(id)
   } catch (e) {
     if (isUniqueViolation(e)) {
-      throw smsConflict('A user with this email already exists.')
+      throw smsConflict('A user with this email or phone number already exists.')
     }
     throw e
   }
@@ -363,7 +377,7 @@ export async function updateOwnProfile(
     values.name = input.name
   }
   if (input.phone !== undefined) {
-    values.phone = input.phone === '' ? null : input.phone
+    values.phone = storedPhone(input.phone)
   }
   await client
     .update(users)
@@ -374,12 +388,7 @@ export async function updateOwnProfile(
     id: row.id,
     name: (values.name as string | undefined) ?? row.name,
     email: row.email,
-    phone:
-      input.phone === undefined
-        ? row.phone
-        : input.phone === ''
-          ? null
-          : input.phone,
+    phone: input.phone === undefined ? row.phone : storedPhone(input.phone),
     avatarUrl: row.avatarUrl,
     isActive: row.isActive,
     mustChangePassword: row.mustChangePassword,

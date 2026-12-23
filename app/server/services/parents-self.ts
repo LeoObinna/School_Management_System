@@ -44,6 +44,7 @@ import { listAssignments } from './assignments'
 import { getStudentResults } from './exams'
 import { listTimetableEntries, studentAttendance } from './schedule'
 import type { ActorProfile } from '../utils/auth/actor'
+import { familyTargetFilter, familyTargetViewer } from '../utils/announcement-scope'
 import { smsConflict, smsForbidden, smsNotFound } from '../utils/http-errors'
 import { roleSlugsForUser } from '../utils/auth/account-guard'
 import { hashPassword } from '../utils/auth/password'
@@ -247,6 +248,7 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
   // --- 5 most recent published announcements for parents: those for
   // everyone and those addressed to parents. (Earlier every published
   // notice showed, including staff-only ones; security audit Dec 2026.)
+  const familyViewer = await familyTargetViewer(client, actor)
   const announcementRows = await client
     .select({
       announcement: announcements,
@@ -258,6 +260,7 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
       and(
         eq(announcements.status, 'published'),
         inArray(announcements.audience, ['all', 'parents']),
+        familyViewer ? familyTargetFilter(familyViewer) : undefined,
       ),
     )
     .orderBy(desc(announcements.createdAt))

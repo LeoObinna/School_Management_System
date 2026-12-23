@@ -62,6 +62,7 @@ const ASSESSMENT_TYPE_ID = '44444444-4444-4444-8444-444444444444'
 const query = {
   admissionNumber: 'VCS/2024/0007',
   surname: 'Adeyemi',
+  guardianPhone: '0803 123 4567',
   sessionId: SESSION_ID,
   termId: TERM_ID,
 }
@@ -72,6 +73,7 @@ const studentRow = {
   lastName: 'Adeyemi',
   admissionNumber: 'VCS/2024/0007',
 }
+const guardianRows = [{ phone: '+2348031234567' }]
 const sessionRow = { name: '2025/2026' }
 const termRow = { name: 'Second Term' }
 const enrollmentRow = { classId: CLASS_ID, sectionId: SECTION_ID }
@@ -90,6 +92,7 @@ const classRow = { name: 'Primary 4' }
 function queueSuccess(options: { withScore?: boolean } = {}) {
   resultQueue = [
     [studentRow],
+    guardianRows,
     [sessionRow],
     [termRow],
     [enrollmentRow],
@@ -195,21 +198,23 @@ describe('getPublicResult (18D)', () => {
     // Surname matches case-insensitively, session unknown
     resultQueue = [
       [{ ...studentRow, lastName: 'ADEYEMI' }],
+      guardianRows,
       [],
     ]
     await expect(getPublicResult(query)).rejects.toMatchObject(expected)
 
     // Term not part of the session
-    resultQueue = [[studentRow], [sessionRow], []]
+    resultQueue = [[studentRow], guardianRows, [sessionRow], []]
     await expect(getPublicResult(query)).rejects.toMatchObject(expected)
 
     // No active enrollment in the session
-    resultQueue = [[studentRow], [sessionRow], [termRow], []]
+    resultQueue = [[studentRow], guardianRows, [sessionRow], [termRow], []]
     await expect(getPublicResult(query)).rejects.toMatchObject(expected)
 
     // Publication is draft / missing
     resultQueue = [
       [studentRow],
+      guardianRows,
       [sessionRow],
       [termRow],
       [enrollmentRow],
@@ -221,6 +226,7 @@ describe('getPublicResult (18D)', () => {
   it('matches a null section enrollment against a null-section publication', async () => {
     resultQueue = [
       [studentRow],
+      guardianRows,
       [sessionRow],
       [termRow],
       [{ classId: CLASS_ID, sectionId: null }],
@@ -233,5 +239,28 @@ describe('getPublicResult (18D)', () => {
     ]
     const result = await getPublicResult(query)
     expect(result.className).toBe('Primary 4')
+  })
+})
+
+describe('public result guardian phone gate (workflow audit, Dec 2026)', () => {
+  beforeEach(() => {
+    resultQueue = []
+  })
+
+  it('refuses a phone that is not on record for the pupil', async () => {
+    resultQueue = [[studentRow], guardianRows]
+    await expect(
+      getPublicResult({ ...query, guardianPhone: '08099999999' }),
+    ).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('refuses a pupil with no guardian phone on record', async () => {
+    resultQueue = [[studentRow], []]
+    await expect(getPublicResult(query)).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('requires the phone in the query', () => {
+    const { guardianPhone: _omit, ...withoutPhone } = query
+    expect(publicResultQuerySchema.safeParse(withoutPhone).success).toBe(false)
   })
 })

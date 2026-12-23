@@ -531,7 +531,7 @@ onMounted(() => {
           class="block rounded-lg border border-border-default bg-surface p-4 transition-colors hover:border-brand-primary hover:bg-surface-subtle"
         >
           <p class="font-medium text-text-primary">Staff</p>
-          <p class="mt-1 text-sm text-text-secondary">Non-teaching staff</p>
+          <p class="mt-1 text-sm text-text-secondary">Everyone on staff: payroll, leave and contracts</p>
         </NuxtLink>
         <NuxtLink
           v-if="auth.can('enrollments.view') || auth.can('enrollments.create')"
@@ -558,7 +558,7 @@ onMounted(() => {
         >
           <p class="font-medium text-text-primary">Roles &amp; permissions</p>
           <p class="mt-1 text-sm text-text-secondary">
-            View the 5 system roles and their permission grants
+            The school's roles and what each one can do
           </p>
         </NuxtLink>
       </div>

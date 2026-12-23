@@ -34,7 +34,7 @@ async function load() {
 
 function formatDue(value: string | null) {
   if (!value) return 'No due date'
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString('en-NG', {
     dateStyle: 'medium',
     timeStyle: 'short',
   })

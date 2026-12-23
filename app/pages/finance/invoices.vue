@@ -768,6 +768,7 @@ async function adjustInvoice(inv: InvoiceDetail) {
           <th><span class="block text-right">Paid</span></th>
           <th><span class="block text-right">Balance</span></th>
           <th><span class="block text-center">Status</span></th>
+          <th><span class="sr-only">Open</span></th>
         </tr>
       </template>
       <tr
@@ -793,9 +794,12 @@ async function adjustInvoice(inv: InvoiceDetail) {
         <td class="text-center">
           <VcsStatusBadge :status="statusLabel(inv.status, inv.overdue)" />
         </td>
+        <td class="text-right">
+          <VcsButton size="sm" variant="ghost" @click.stop="openDetail(inv)">View</VcsButton>
+        </td>
       </tr>
       <tr v-if="invoices.length === 0">
-        <td colspan="7">
+        <td colspan="8">
           <VcsEmptyState title="No invoices found." />
         </td>
       </tr>
@@ -880,7 +884,8 @@ async function adjustInvoice(inv: InvoiceDetail) {
             <dt class="text-text-muted">Discount</dt>
             <dd>-{{ formatMoney(detailInvoice.discount) }}</dd>
           </div>
-          <div class="flex justify-between">
+          <!-- School fees carry no VAT: the line shows only when used. -->
+          <div v-if="detailInvoice.tax" class="flex justify-between">
             <dt class="text-text-muted">Tax</dt>
             <dd>{{ formatMoney(detailInvoice.tax) }}</dd>
           </div>

@@ -47,7 +47,7 @@ async function runBackup() {
   evidence.value = null
   try {
     const run = await backupsApi.create({ note: 'Manual backup from the admin console.' })
-    notice.value = `Backup created: ${run.objectKey} (${run.sizeBytes.toLocaleString()} bytes).`
+    notice.value = `Backup created: ${run.objectKey} (${run.sizeBytes.toLocaleString('en-NG')} bytes).`
     await loadRuns()
   } catch (error) {
     actionError.value = formatApiError(error)
@@ -73,7 +73,7 @@ async function runDrill(run: BackupRun) {
 }
 
 function fmtDate(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString('en-NG') : '—'
 }
 
 onMounted(() => {
@@ -105,7 +105,7 @@ onMounted(() => {
     <VcsCard v-if="evidence" title="Restore evidence">
       <div class="grid grid-cols-1 gap-3 text-body-sm text-text-secondary sm:grid-cols-2">
         <p>Object: <span class="text-text-primary">{{ evidence.objectKey }}</span></p>
-        <p>Size: <span class="text-text-primary">{{ evidence.sizeBytes.toLocaleString() }} bytes</span></p>
+        <p>Size: <span class="text-text-primary">{{ evidence.sizeBytes.toLocaleString('en-NG') }} bytes</span></p>
         <p>Ciphertext checksum: <span class="text-text-primary">{{ evidence.checksumMatches ? 'match' : 'mismatch' }}</span></p>
         <p>Plaintext checksum: <span class="text-text-primary">{{ evidence.contentChecksumMatches ? 'match' : 'mismatch' }}</span></p>
         <p>Row counts: <span class="text-text-primary">{{ evidence.tableCountMatches ? 'match' : 'mismatch' }}</span></p>
@@ -152,7 +152,7 @@ onMounted(() => {
         <td class="whitespace-nowrap text-caption text-text-secondary">{{ fmtDate(run.createdAt) }}</td>
         <td class="whitespace-nowrap">{{ run.trigger }}</td>
         <td class="whitespace-nowrap">{{ STATUS_LABELS[run.status] }}</td>
-        <td class="whitespace-nowrap">{{ run.sizeBytes.toLocaleString() }} B</td>
+        <td class="whitespace-nowrap">{{ run.sizeBytes.toLocaleString('en-NG') }} B</td>
         <td class="text-caption text-text-muted">{{ run.objectKey }}</td>
         <td class="text-right">
           <VcsButton variant="secondary" :disabled="busy" @click="runDrill(run)">

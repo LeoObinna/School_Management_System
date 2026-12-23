@@ -95,7 +95,7 @@ async function submit() {
 }
 
 function fmtDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : '—'
+  return value ? new Date(value).toLocaleDateString('en-NG') : '—'
 }
 </script>
 

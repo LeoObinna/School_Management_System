@@ -111,7 +111,7 @@ async function save() {
     }
     const updated = await schoolSettingsApi.update(patch)
     Object.assign(form, updated)
-    savedAt.value = new Date().toLocaleTimeString()
+    savedAt.value = new Date().toLocaleTimeString('en-NG')
   } catch (err) {
     saveError.value = formatApiError(err)
   } finally {

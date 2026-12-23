@@ -381,7 +381,7 @@ const showEmptyState = computed(
               <dt class="text-caption text-text-muted">Published</dt>
               <dd class="font-medium text-text-primary">
                 {{ visibleReportCard.publishedAt
-                  ? new Date(visibleReportCard.publishedAt).toLocaleDateString()
+                  ? new Date(visibleReportCard.publishedAt).toLocaleDateString('en-NG')
                   : '—' }}
               </dd>
             </div>

@@ -133,7 +133,7 @@ async function toggleEvents(device: GateDevice) {
 
 function formatTime(value: string | null): string {
   if (!value) return 'Never'
-  return new Date(value).toLocaleString()
+  return new Date(value).toLocaleString('en-NG')
 }
 </script>
 

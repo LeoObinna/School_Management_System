@@ -333,6 +333,13 @@ export type ContactMessageResponse = z.infer<
 export const publicResultQuerySchema = z.object({
   admissionNumber: z.string().trim().min(1).max(50),
   surname: z.string().trim().min(1).max(150),
+  /**
+   * A phone number the school holds for one of the pupil's parents or
+   * guardians. Admission numbers run in order and surnames are easy to
+   * find, so these two alone let anyone read a child's results
+   * (workflow audit, December 2026).
+   */
+  guardianPhone: z.string().trim().min(7).max(30),
   sessionId: uuidSchema,
   termId: uuidSchema,
 })

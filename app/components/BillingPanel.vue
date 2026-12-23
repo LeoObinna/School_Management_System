@@ -333,6 +333,7 @@ async function openDetail(inv: InvoiceListItem) {
             <th scope="col" class="text-right">Total</th>
             <th scope="col" class="text-right">Balance</th>
             <th scope="col" class="text-center">Status</th>
+            <th scope="col"><span class="sr-only">Open</span></th>
           </tr>
         </template>
         <tr
@@ -354,6 +355,9 @@ async function openDetail(inv: InvoiceListItem) {
           </td>
           <td class="text-center">
             <VcsStatusBadge :status="statusLabel(inv.status, inv.overdue)" />
+          </td>
+          <td class="text-right">
+            <VcsButton size="sm" variant="ghost" @click.stop="openDetail(inv)">View</VcsButton>
           </td>
         </tr>
       </VcsTable>
@@ -426,7 +430,8 @@ async function openDetail(inv: InvoiceListItem) {
             <dt class="text-text-secondary">Discount</dt>
             <dd>-{{ formatMoney(detail.discount) }}</dd>
           </div>
-          <div class="flex justify-between">
+          <!-- School fees carry no VAT: the line shows only when used. -->
+          <div v-if="detail.tax" class="flex justify-between">
             <dt class="text-text-secondary">Tax</dt>
             <dd>{{ formatMoney(detail.tax) }}</dd>
           </div>

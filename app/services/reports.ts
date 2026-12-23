@@ -7,6 +7,8 @@
  */
 import { api, apiFetch } from './api'
 import type {
+  DailyCashReport,
+  LedgerRepairResult,
   AdmissionsPipelineReport,
   AttendanceReportClassRow,
   AuditLogListItem,
@@ -33,6 +35,14 @@ import type {
 type Params = Record<string, string | number | boolean | undefined>
 
 export const reportsApi = {
+  /** One-off books correction: preview, or apply when `apply` is true. */
+  repairLedger: (apply = false) =>
+    api.post<LedgerRepairResult>('/finance/ledger/repair', { apply }),
+  /** Owner's daily cash report for one day (Lagos time). */
+  dailyCash: (date?: string) =>
+    api.get<DailyCashReport>('/reports/daily-cash', {
+      params: (date ? { date } : {}) as Params,
+    }),
   overview: (params?: Partial<OverviewQuery>) =>
     api.get<OverviewReport>('/reports/overview', {
       params: params as Params,

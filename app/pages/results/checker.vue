@@ -25,7 +25,7 @@ const { data: academics, pending } = await usePublicAcademics()
         <VcsSectionHeader
           eyebrow="Results"
           title="Check published results"
-          description="Enter the student's admission number and surname and choose the term. Results appear here once the school has published them."
+          description="Enter the student's admission number, surname and a parent's phone number, then choose the term. Results appear here once the school has published them."
         />
       </div>
     </section>

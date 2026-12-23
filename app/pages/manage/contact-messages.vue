@@ -58,7 +58,7 @@ onMounted(() => {
 function fmtDate(value: string | null): string {
   if (!value) return '—'
   const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-NG')
 }
 
 // ---------------------------------------------------------------------------

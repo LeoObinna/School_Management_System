@@ -233,7 +233,7 @@ watch([page, perPage, statusFilter], () => {
           <VcsStatusBadge :status="item.status" />
         </td>
         <td class="text-text-muted">
-          {{ new Date(item.createdAt).toLocaleDateString() }}
+          {{ new Date(item.createdAt).toLocaleDateString('en-NG') }}
         </td>
         <td class="text-right">
           <button

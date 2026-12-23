@@ -351,7 +351,7 @@ onMounted(async () => {
               · {{ note.sessionName }}
             </p>
             <p class="mt-0.5 text-xs text-text-muted">
-              Updated {{ new Date(note.updatedAt).toLocaleDateString() }}
+              Updated {{ new Date(note.updatedAt).toLocaleDateString('en-NG') }}
             </p>
           </div>
           <div class="flex gap-2">

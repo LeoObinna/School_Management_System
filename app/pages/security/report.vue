@@ -131,7 +131,7 @@ async function confirmHeadcount() {
 }
 
 function fmtDateTime(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : '—'
+  return value ? new Date(value).toLocaleString('en-NG') : '—'
 }
 </script>
 

@@ -26,7 +26,7 @@
       <div>
         <dt class="text-gray-500">Last checked</dt>
         <dd class="font-medium text-gray-900">
-          {{ health ? new Date(health.timestamp).toLocaleTimeString() : '—' }}
+          {{ health ? new Date(health.timestamp).toLocaleTimeString('en-NG') : '—' }}
         </dd>
       </div>
     </dl>

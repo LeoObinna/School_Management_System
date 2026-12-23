@@ -18,7 +18,9 @@ import { and, eq, isNull } from 'drizzle-orm'
 import {
   academicSessions,
   classes,
+  parents,
   resultPublications,
+  studentParents,
   studentEnrollments,
   students,
   terms,
@@ -29,6 +31,7 @@ import {
   type PublicResultQuery,
 } from '../../shared/schemas'
 import { smsNotFound } from '../utils/http-errors'
+import { normalizePhone } from '../../shared/utils/phone'
 import type { SmsDb } from '../utils/pagination'
 import {
   aggregateStudentResults,
@@ -71,6 +74,21 @@ export async function getPublicResult(
   if (
     !student ||
     student.lastName.toLowerCase() !== query.surname.toLowerCase()
+  ) {
+    genericNotFound()
+  }
+
+  // Guardian phone gate: must match a phone the school holds for one of
+  // the pupil's parents or guardians. Same generic error on a mismatch.
+  const wanted = normalizePhone(query.guardianPhone)
+  const guardianPhones = await client
+    .select({ phone: parents.phone })
+    .from(studentParents)
+    .innerJoin(parents, eq(studentParents.parentId, parents.id))
+    .where(eq(studentParents.studentId, student.id))
+  if (
+    !wanted ||
+    !guardianPhones.some((row) => normalizePhone(row.phone) === wanted)
   ) {
     genericNotFound()
   }

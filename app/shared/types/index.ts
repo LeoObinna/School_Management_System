@@ -3586,6 +3586,45 @@ export interface StudentTranscript {
 // Phase 26 — owner operations dashboard (§3 / §5)
 // ---------------------------------------------------------------------------
 
+/** What the one-off books correction found, or recorded. */
+export interface LedgerRepairResult {
+  dryRun: boolean
+  charges: { count: number; kobo: number }
+  payments: { count: number; kobo: number }
+  voids: { count: number; kobo: number }
+}
+
+/** One staff member's money activity on one day (owner's cash report). */
+export interface DailyCashPerson {
+  userId: string
+  name: string
+  recordedCount: number
+  recordedKobo: number
+  cashRecordedKobo: number
+  confirmedCount: number
+  confirmedKobo: number
+  /** Payments this person confirmed that they had also recorded. */
+  selfConfirmedCount: number
+  voidCount: number
+}
+
+export interface DailyCashReport {
+  date: string
+  people: DailyCashPerson[]
+  totals: {
+    recordedCount: number
+    recordedKobo: number
+    byMethod: Record<string, number>
+    confirmedCount: number
+    confirmedKobo: number
+    onlineConfirmedKobo: number
+    refundedCount: number
+    refundedKobo: number
+    voidCount: number
+  }
+  cashAwaitingConfirmation: { count: number; kobo: number }
+}
+
 export interface OwnerDashboard {
   asOf: string
   enrolment: {

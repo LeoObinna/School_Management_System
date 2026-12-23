@@ -79,7 +79,9 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: 'Victorious Children School',
-      htmlAttrs: { lang: 'en' },
+      // Nigerian English: day-first dates in browsers that follow the page
+      // language (workflow audit, December 2026).
+      htmlAttrs: { lang: 'en-NG' },
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },

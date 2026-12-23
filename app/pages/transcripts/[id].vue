@@ -84,7 +84,7 @@ function printPage() {
               {{ fmt(transcript.cumulativeAverage) }}
             </p>
             <p class="text-caption">
-              Generated {{ new Date(transcript.generatedAt).toLocaleString() }}
+              Generated {{ new Date(transcript.generatedAt).toLocaleString('en-NG') }}
             </p>
           </div>
         </div>

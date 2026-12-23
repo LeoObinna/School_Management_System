@@ -59,7 +59,7 @@ onMounted(() => {
 // ---------------------------------------------------------------------------
 
 function fmtDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : '—'
+  return value ? new Date(value).toLocaleDateString('en-NG') : '—'
 }
 
 function fmtBytes(value: number | null): string {
@@ -407,7 +407,7 @@ async function runSecurePurge() {
         >
           <span class="font-medium text-text-primary">{{ doc.title }}</span>
           <span class="text-danger">
-            {{ doc.expiresAt ? new Date(doc.expiresAt).toLocaleDateString() : '—' }}
+            {{ doc.expiresAt ? new Date(doc.expiresAt).toLocaleDateString('en-NG') : '—' }}
           </span>
         </li>
       </ul>
