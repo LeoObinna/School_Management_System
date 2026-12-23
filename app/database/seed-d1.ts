@@ -1,9 +1,16 @@
 /**
  * Standalone D1 seed runner — executed outside the Nuxt runtime.
  *
- * Usage:
+ * Usage (from app/):
  *   npm run db:d1:seed
  *   npm run db:seed        (alias)
+ *
+ * Both npm scripts preload app/.env with Node's `--env-file=.env`.
+ * app/.env must define a non-empty SEED_PASSWORD: database/seeds/index.ts
+ * throws while the module graph loads if it is unset (the demo-account
+ * passwords are hashed from it and there is no built-in fallback). To run
+ * this file directly without the npm wrapper:
+ *   node --env-file=.env --import tsx database/seed-d1.ts
  *
  * Connects to the local D1 binding declared in `wrangler.toml` via
  * `wrangler`'s `getPlatformProxy` (Miniflare-backed local emulation,

@@ -1,6 +1,52 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import { jsquashWasmLoader } from './build/jsquash-wasm-loader'
+
+/**
+ * Repair malformed `shared/` external specifiers emitted by the Nuxt 4.5
+ * SSR build under Vite 8 / Rolldown 1.2.
+ *
+ * Nuxt marks `<root>/shared/**` as external for the `ssr` environment so
+ * the Nitro pass can bundle it. For some imports (the `shared/schemas`
+ * directory barrel and relative-origin shared imports) Rolldown renders
+ * the external id as a RELATIVE path computed from `<buildDir>/dist`
+ * instead of the chunk's real directory `<buildDir>/dist/server/_nuxt`.
+ * The specifier is therefore two `../` too shallow (e.g.
+ * `../../../../../shared/schemas/index.ts`), which Nitro's Rollup pass
+ * cannot resolve under the `cloudflare-module` preset ("externals are not
+ * allowed!"). Absolute specifiers (alias + direct-file imports) already
+ * resolve correctly and are left untouched.
+ *
+ * This hook only claims unresolved-looking relative ids that carry a
+ * `shared/...` suffix from an emitted `.nuxt/dist/server` chunk, and maps
+ * the suffix back to the authoritative source file. Every other id
+ * returns `null` and follows the normal pipeline. It can be removed once
+ * the upstream Rolldown external-path regression is fixed.
+ */
+function repairExternalSharedSpecifiers() {
+  return {
+    name: 'sms:repair-external-shared-specifiers',
+    resolveId(source: string, importer?: string) {
+      if (!importer || !source.startsWith('.')) return null
+      if (!/[\\/]\.nuxt[\\/]dist[\\/]server[\\/]/.test(importer)) return null
+
+      const match = source.match(/(?:^|\/)(shared\/.+)$/)
+      if (!match) return null
+
+      // Anchor the app root to the node_modules prefix of the emitted
+      // chunk (cache buildDir lives under node_modules/.cache/...); fall
+      // back to cwd for the default `<root>/.nuxt` buildDir.
+      const nmPrefix = importer.match(/^(.*?)[\\/]node_modules[\\/]/)
+      const rootDir = nmPrefix?.[1] ?? process.cwd()
+      const candidate = resolve(rootDir, match[1]!)
+      if (!existsSync(candidate)) return null
+
+      return { id: candidate, external: false }
+    },
+  }
+}
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -61,7 +107,7 @@ export default defineNuxtConfig({
     // literal external import("wrangler") in output, which wrangler's
     // own esbuild pass would then try to bundle (failing on its CLI).
     rollupConfig: {
-      plugins: [jsquashWasmLoader()],
+      plugins: [jsquashWasmLoader(), repairExternalSharedSpecifiers()],
     },
   },
 
