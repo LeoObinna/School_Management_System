@@ -44,7 +44,9 @@ import { listAssignments } from './assignments'
 import { getStudentResults } from './exams'
 import { listTimetableEntries, studentAttendance } from './schedule'
 import type { ActorProfile } from '../utils/auth/actor'
-import { smsForbidden, smsNotFound } from '../utils/http-errors'
+import { smsConflict, smsForbidden, smsNotFound } from '../utils/http-errors'
+import { roleSlugsForUser } from '../utils/auth/account-guard'
+import { hashPassword } from '../utils/auth/password'
 import type { SmsDb } from '../utils/pagination'
 import { toJsonModel } from '../utils/serialize'
 import type {
@@ -227,19 +229,20 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
       currentSectionName: sections.name,
       relationship: studentParents.relationship,
       isPrimary: studentParents.isPrimary,
+      portalManagedByParent: students.portalManagedByParent,
+      childLogin: users.email,
     })
     .from(studentParents)
     .innerJoin(
       students,
       and(eq(studentParents.studentId, students.id), activeStudent),
     )
+    .leftJoin(users, eq(students.userId, users.id))
     .leftJoin(classes, eq(students.currentClassId, classes.id))
     .leftJoin(sections, eq(students.currentSectionId, sections.id))
     .where(eq(studentParents.parentId, profile.id))
     .orderBy(desc(studentParents.isPrimary), students.lastName)
-  const children: ParentChildSummary[] = childRows.map(
-    (r) => r as ParentChildSummary,
-  )
+  const children: ParentChildSummary[] = childRows.map(toChildSummary)
 
   // --- 5 most recent published announcements for parents: those for
   // everyone and those addressed to parents. (Earlier every published
@@ -338,17 +341,95 @@ export async function listMyChildren(
       currentSectionName: sections.name,
       relationship: studentParents.relationship,
       isPrimary: studentParents.isPrimary,
+      portalManagedByParent: students.portalManagedByParent,
+      childLogin: users.email,
     })
     .from(studentParents)
     .innerJoin(
       students,
       and(eq(studentParents.studentId, students.id), activeStudent),
     )
+    .leftJoin(users, eq(students.userId, users.id))
     .leftJoin(classes, eq(students.currentClassId, classes.id))
     .leftJoin(sections, eq(students.currentSectionId, sections.id))
+    // Only this parent's own links: a child with two guardians was listed
+    // twice, sometimes with the other guardian's relationship.
+    .innerJoin(
+      parents,
+      and(eq(parents.id, studentParents.parentId), eq(parents.userId, actor.userId)),
+    )
     .where(inArray(studentParents.studentId, actor.children))
     .orderBy(desc(studentParents.isPrimary), students.lastName)
-  return { data: rows.map((r) => r as ParentChildSummary) }
+  return { data: rows.map(toChildSummary) }
+}
+
+/**
+ * The child's sign-in name is shown only for a login the parent manages
+ * (crèche to Primary 3); older pupils' logins stay their own.
+ */
+function toChildSummary(
+  row: Omit<ParentChildSummary, 'childLogin' | 'hasLogin'> & { childLogin: string | null },
+): ParentChildSummary {
+  return {
+    ...row,
+    hasLogin: row.childLogin !== null,
+    childLogin: row.portalManagedByParent ? row.childLogin : null,
+  }
+}
+
+/**
+ * A parent sets a new password for a young child's login they manage
+ * (crèche to Primary 3, `portalManagedByParent`). Allowed only for a
+ * child linked to this parent whose login holds the pupil role alone,
+ * so a wrongly linked staff account can never be reset this way. The
+ * child is not asked to change it: the parent keeps it (workflow audit,
+ * December 2026, finding 14). The caller revokes the child's sessions.
+ */
+export async function setManagedChildPassword(
+  actor: ActorProfile,
+  studentId: string,
+  newPassword: string,
+): Promise<{ childUserId: string }> {
+  if (!actor.children.includes(studentId)) {
+    throw smsNotFound('Child not found.')
+  }
+  const client = await db()
+  const [child] = await client
+    .select({
+      userId: students.userId,
+      portalManagedByParent: students.portalManagedByParent,
+    })
+    .from(students)
+    .where(and(eq(students.id, studentId), activeStudent))
+    .limit(1)
+  if (!child) throw smsNotFound('Child not found.')
+  if (!child.portalManagedByParent) {
+    throw smsForbidden(
+      "This child manages their own login. Ask the school office to reset it.",
+    )
+  }
+  if (!child.userId) {
+    throw smsConflict('This child has no login yet. Ask the school office to create one.')
+  }
+  const childRoles = await roleSlugsForUser(child.userId)
+  if (childRoles.length !== 1 || childRoles[0] !== 'student') {
+    throw smsForbidden('Ask the school office to reset this login.')
+  }
+  const passwordHash = await hashPassword(newPassword)
+  const now = new Date().toISOString()
+  await client
+    .update(users)
+    .set({
+      password: passwordHash,
+      mustChangePassword: false,
+      passwordChangedAt: now,
+      // A child locked out by wrong guesses can sign in again.
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      updatedAt: now,
+    })
+    .where(and(eq(users.id, child.userId), eq(users.isActive, true)))
+  return { childUserId: child.userId }
 }
 
 // ---------------------------------------------------------------------------

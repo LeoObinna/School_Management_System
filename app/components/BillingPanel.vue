@@ -50,9 +50,13 @@ const loading = ref(false)
 const loadError = ref<string | null>(null)
 const invoices = ref<InvoiceListItem[]>([])
 
+// False until the first bills arrive, so Paid/Balance never flash ₦0.00.
+const invoicesLoaded = ref(false)
+
 async function loadInvoices() {
   if (!selectedStudentId.value) {
     invoices.value = []
+    invoicesLoaded.value = true
     return
   }
   loading.value = true
@@ -66,6 +70,7 @@ async function loadInvoices() {
     loadError.value = formatApiError(e)
   } finally {
     loading.value = false
+    invoicesLoaded.value = true
   }
 }
 
@@ -84,7 +89,20 @@ onMounted(async () => {
   } catch {
     bankDetails.value = null
   }
+  paymentConfigLoaded.value = true
 })
+
+// With no bank account saved and no online payment, parents are sent to
+// the office with its contact details rather than shown a bank-transfer
+// note with no account number (workflow audit, December 2026).
+const paymentConfigLoaded = ref(false)
+const { data: siteSettings } = usePublicSiteSettings()
+const noPaymentSetUp = computed(
+  () => paymentConfigLoaded.value && !paystackEnabled.value && !hasBankDetails.value,
+)
+const officeContact = computed(() =>
+  [siteSettings.value?.phone, siteSettings.value?.email].filter(Boolean).join(' · '),
+)
 
 // Totals (kobo integers, summed exactly)
 const totalBalance = computed(() =>
@@ -213,15 +231,28 @@ async function openDetail(inv: InvoiceListItem) {
           <VcsStatCard
             label="Paid"
             :value="formatMoney(totalPaid)"
+            :loading="loading || !invoicesLoaded"
             class="min-w-36 text-right"
           />
           <VcsStatCard
             label="Balance"
             :value="formatMoney(totalBalance)"
+            :loading="loading || !invoicesLoaded"
             class="min-w-36 text-right"
           />
         </div>
       </section>
+
+      <VcsCard v-if="noPaymentSetUp">
+        <h2 class="text-h5 text-text-primary">How to pay</h2>
+        <p class="mt-1 text-body-sm text-text-secondary">
+          Pay at the school office. Your payment will be recorded and a receipt
+          will appear here.
+        </p>
+        <p v-if="officeContact" class="mt-1 text-body-sm font-medium text-text-primary">
+          School office: {{ officeContact }}
+        </p>
+      </VcsCard>
 
       <!-- Bank transfer + office QR (Phase 15) -->
       <VcsCard v-if="hasBankDetails && bankDetails">
@@ -264,7 +295,35 @@ async function openDetail(inv: InvoiceListItem) {
         <VcsEmptyState title="No invoices on record." />
       </VcsCard>
 
-      <VcsTable v-else>
+      <template v-else>
+      <!-- Phones: one card per bill so balance and status stay visible. -->
+      <ul class="space-y-3 sm:hidden">
+        <li v-for="inv in invoices" :key="inv.id">
+          <button
+            type="button"
+            class="w-full rounded-lg border border-border-default bg-surface p-4 text-left"
+            @click="openDetail(inv)"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-medium text-brand-primary">{{ inv.invoiceNumber }}</p>
+                <p class="text-caption text-text-muted">
+                  {{ inv.termName ?? '—' }}<template v-if="inv.dueDate"> · due {{ inv.dueDate }}</template>
+                </p>
+              </div>
+              <VcsStatusBadge :status="statusLabel(inv.status, inv.overdue)" />
+            </div>
+            <div class="mt-3 flex items-baseline justify-between text-body-sm">
+              <span class="text-text-muted">Total {{ formatMoney(inv.total) }}</span>
+              <span class="font-semibold text-text-primary">
+                Balance {{ formatMoney(inv.balance) }}
+              </span>
+            </div>
+          </button>
+        </li>
+      </ul>
+      <div class="hidden sm:block">
+      <VcsTable>
         <template #caption>Invoices, balances and payment status</template>
         <template #header>
           <tr>
@@ -298,6 +357,8 @@ async function openDetail(inv: InvoiceListItem) {
           </td>
         </tr>
       </VcsTable>
+      </div>
+      </template>
     </template>
 
     <!-- Invoice detail -->
@@ -432,12 +493,18 @@ async function openDetail(inv: InvoiceListItem) {
           </template>
           <template v-else>
             <h3 class="text-body-sm font-semibold text-text-primary">
-              Pay by bank transfer
+              {{ hasBankDetails ? 'Pay by bank transfer' : 'Pay at the school office' }}
             </h3>
             <p class="mt-1 text-caption text-text-secondary">
-              Online payment is not available yet. Pay by bank transfer or at
-              the school office — your payment will be recorded and a receipt
-              issued here once verified.
+              <template v-if="hasBankDetails">
+                Pay by bank transfer or at the school office, using the invoice
+                number as the reference. Your payment will be recorded and a
+                receipt issued here once verified.
+              </template>
+              <template v-else>
+                Your payment will be recorded and a receipt issued here.
+                <span v-if="officeContact">School office: {{ officeContact }}</span>
+              </template>
             </p>
             <p
               v-if="hasBankDetails && bankDetails"

@@ -138,16 +138,19 @@ onMounted(() => Promise.all([loadSessions(), loadPayments()]))
       <VcsStatCard
         label="Verified payments"
         :value="formatMoney(summary.verifiedAmount)"
+        :loading="loading"
         hint="Verified amount matching the filters"
       />
       <VcsStatCard
         label="Pending verification"
         :value="summary.pendingCount"
+        :loading="loading"
         hint="Payments awaiting reconciliation"
       />
       <VcsStatCard
         label="Refunded payments"
         :value="formatMoney(summary.refundedAmount)"
+        :loading="loading"
         hint="Refunded amount matching the filters"
       />
     </div>

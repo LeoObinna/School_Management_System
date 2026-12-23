@@ -7,6 +7,8 @@
 > **Update, 22 December 2026:** findings 1, 2 and 3 are fixed and were checked against the running app. The bursar and security accounts also need two-factor, and the owner role now holds the user-management permissions it was always meant to have.
 >
 > **Second update, 22 December 2026:** the high findings, 4 to 9, are also fixed. What changed is noted under each finding. Two parts are still open: the results checker still needs a PIN or phone check (finding 4), and the privacy policy is a draft the school must review (finding 9).
+>
+> **Third update, 22 December 2026:** the medium findings, 10 to 18, are fixed too. Notes under each finding say what changed and what is still for the school to decide.
 
 ## How it was tested
 
@@ -38,15 +40,15 @@
 | 7 | ✅ Fixed. The same person can record and confirm a cash payment | 🟠 | Money |
 | 8 | ✅ Fixed. Payroll books record take-home pay, not the full salary cost | 🟠 | Money |
 | 9 | ✅ Fixed. No privacy policy, although the system holds children's data | 🟠 | Legal |
-| 10 | Pupil's "View results" link opens the staff portal and shows a permission error | 🟡 | Pupil portal |
-| 11 | Parents with no bank details or online payment set up see no way to pay | 🟡 | Parent portal |
-| 12 | Phone layout cuts off the Balance and Status columns on the parent fees page | 🟡 | Design |
-| 13 | Parent portal tabs run off the screen at desktop width; the current tab is hidden on phones | 🟡 | Design |
-| 14 | "Portal managed by the parent" is only a label and does nothing | 🟡 | Pupil logins |
-| 15 | Staff who are parents have no way to switch to the parent portal | 🟡 | Navigation |
-| 16 | Payment totals show ₦0.00 while loading | 🟡 | Finance screens |
-| 17 | Term bills have no due date by default, so nothing ever becomes overdue | 🟡 | Billing |
-| 18 | No error monitoring or automatic test runs | 🟡 | Operations |
+| 10 | ✅ Fixed. Pupil's "View results" link opens the staff portal and shows a permission error | 🟡 | Pupil portal |
+| 11 | ✅ Fixed. Parents with no bank details or online payment set up see no way to pay | 🟡 | Parent portal |
+| 12 | ✅ Fixed. Phone layout cuts off the Balance and Status columns on the parent fees page | 🟡 | Design |
+| 13 | ✅ Fixed. Parent portal tabs run off the screen at desktop width; the current tab is hidden on phones | 🟡 | Design |
+| 14 | ✅ Fixed. "Portal managed by the parent" is only a label and does nothing | 🟡 | Pupil logins |
+| 15 | ✅ Fixed. Staff who are parents have no way to switch to the parent portal | 🟡 | Navigation |
+| 16 | ✅ Fixed. Payment totals show ₦0.00 while loading | 🟡 | Finance screens |
+| 17 | ✅ Fixed. Term bills have no due date by default, so nothing ever becomes overdue | 🟡 | Billing |
+| 18 | ✅ Fixed. No error monitoring or automatic test runs | 🟡 | Operations |
 | 19 | ✅ Fixed. Seed script falls back to a well-known password | 🔵 | Setup |
 | 20 | Logo request fails on every page when no logo is uploaded | 🔵 | Polish |
 | 21 | Out-of-date wording on the staff dashboard | 🔵 | Polish |
@@ -198,6 +200,8 @@ These were tested and held up:
 - **Also:** the pupil menu (Dashboard, Profile, Resources, Enrollment, Helpdesk) has no Results, Report cards, Assignments or Timetable entry, although the dashboard shows previews of each.
 - **Fix:** add pupil portal pages for results and report cards, assignments and timetable, and point the dashboard links there.
 
+- **Fixed:** pupils now have Results and Assignments in their menu. Those pages, and "View results", open inside the pupil portal (parents get the parent portal), not the staff portal. The permission error came from the term list, which pupils and parents could not read; they now can (migration `0036_family_term_names.sql`). Checked in the running app.
+
 ### 11. 🟡 Parents with no bank details or online payment set up see no way to pay
 
 - **What happens:**
@@ -208,10 +212,14 @@ These were tested and held up:
   - Before launch, enter the school bank details in Settings and add the Paystack keys.
   - Hide the "Pay by bank transfer" note when no account is saved, and show the office contact instead.
 
+- **Fixed:** with no bank account and no online payment saved, parents see "How to pay: pay at the school office" with the office contact, and the bill shows "Pay at the school office" instead of a bank-transfer note with no account number. **Still for the school:** enter the bank details and Paystack keys before launch.
+
 ### 12. 🟡 Phone layout cuts off the Balance and Status columns on the parent fees page
 
 - **What happens:** at phone width the invoice table shows Invoice, Term, Due and Total. Balance and Status, the two columns parents need most, are off-screen.
 - **Fix:** on phones, show each invoice as a card (number, term, balance, status) instead of a table.
+
+- **Fixed:** on phones each bill is a card showing number, term, due date, status, total and balance. Checked at 375 px.
 
 ### 13. 🟡 Parent portal tabs run off the screen at desktop width; the current tab is hidden on phones
 
@@ -223,6 +231,8 @@ These were tested and held up:
   - Group the tabs: put Events, Announcements, Notifications and Messages under one "Updates" tab, or use a menu button on phones.
   - Scroll the current tab into view.
 
+- **Fixed:** the parent portal keeps six tabs (Dashboard, Children, Fees, Report cards, Assignments, Attendance). The rest sit under a "More" button, which also holds Account on phones. The current tab scrolls into view, and the school name wraps instead of being cut off. Checked at 375 px and 1280 px.
+
 ### 14. 🟡 "Portal managed by the parent" is only a label and does nothing
 
 - **What happens:**
@@ -233,20 +243,28 @@ These were tested and held up:
   - The parent can reset the child's password.
   - The child's login is optional for crèche to Primary 3.
 
+- **Fixed:** for a child marked parent-managed, the parent's Children page shows the child's sign-in name and lets the parent set a new password. The child is not asked to change it, and their open sessions are signed out. It is refused for a child who is not linked to that parent, for a child not marked parent-managed, and for any login that is not a pupil's alone. Each change is logged, without the password. The parent portal already shows each child's assignments, results, report cards and timetable. A child's login stays optional. Also fixed: a child with two guardians appeared twice on the Children page. Checked in the running app.
+
 ### 15. 🟡 Staff who are parents have no way to switch to the parent portal
 
 - **What happens:** you confirmed some staff are also parents. An account with both roles lands in the teacher or staff portal, and no screen links to the parent portal.
 - **Fix:** add a "Switch to parent view" link in the account menu for accounts with both roles.
+
+- **Fixed:** accounts with both a staff role and the parent role get "Switch to parent view" in the menu, and "Switch to staff view" back. A teacher who is a parent moves between the teacher and parent portals the same way.
 
 ### 16. 🟡 Payment totals show ₦0.00 while loading
 
 - **What happens:** on the Payments page the totals show "₦0.00" for several seconds before the real figure (₦55,000 in testing) appears. A busy bursar may believe nothing was paid.
 - **Fix:** show a loading placeholder instead of ₦0.00 until the figures arrive. Check the other dashboards for the same pattern.
 
+- **Fixed:** stat tiles show a grey placeholder until their figures arrive. That applies to the Payments page totals and the parent's Paid and Balance totals. The other dashboards already waited for their data.
+
 ### 17. 🟡 Term bills have no due date by default, so nothing ever becomes overdue
 
 - **What happens:** billing a term leaves the due date empty unless someone fills it in. Bills without a due date never show as overdue, so reminders and debt reports miss them.
 - **Fix:** default the due date to the term's fee deadline (a school setting, such as two weeks after resumption), and allow it to be changed per run.
+
+- **Fixed:** a term billing run with no due date now uses two weeks after the term starts, or a week from today if billing runs late in the term. The billing window explains this and the result shows the date used. A date entered by the bursar still wins. **Still for the school:** this is a fixed two weeks; it can become a school setting if the deadline varies.
 
 ### 18. 🟡 No error monitoring or automatic test runs
 
@@ -256,6 +274,8 @@ These were tested and held up:
 - **Fix:**
   - Turn on Cloudflare Workers logs, or add an error tracker.
   - Add a GitHub Actions workflow that runs the typecheck and tests on every push.
+
+- **Fixed:** Cloudflare Workers logs are turned on in `app/wrangler.toml` (they take effect on the next deploy). A GitHub Actions workflow, `.github/workflows/checks.yml`, runs the typecheck and all tests on every push and pull request. It only checks, and deploys stay manual. **Still to do:** an error tracker that alerts by email, if dashboard logs are not enough.
 
 ### 19. 🔵 Seed script falls back to a well-known password
 
@@ -288,7 +308,7 @@ These were tested and held up:
 
 ### 24. Steps left before going live (carried over)
 
-- Apply migrations 0028 to 0035 to the live database. 0034 turns on two-factor for privileged accounts and gives the owner every permission; 0035 adds the second-person check for cash.
+- Apply migrations 0028 to 0036 to the live database. 0034 turns on two-factor for privileged accounts and gives the owner every permission; 0035 adds the second-person check for cash; 0036 lets pupils and parents read term names.
 - Set the Termii SMS settings; phone sign-in won't work without them.
 - Check for parents sharing a phone number.
 - Write a one-off correction for payments recorded with "record and verify now", and for bills voided before the void fix.

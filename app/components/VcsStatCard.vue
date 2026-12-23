@@ -8,6 +8,11 @@ defineProps<{
   label: string
   value: string | number
   hint?: string
+  /**
+   * While true a placeholder replaces the value, so a figure still
+   * loading is never read as ₦0.00 (workflow audit, December 2026).
+   */
+  loading?: boolean
 }>()
 </script>
 
@@ -24,7 +29,11 @@ defineProps<{
         <slot name="icon" />
       </span>
     </div>
-    <p class="mt-2 text-h4 font-semibold text-text-primary">{{ value }}</p>
+    <p v-if="loading" class="mt-2 h-8" aria-busy="true">
+      <span class="block h-7 w-28 animate-pulse rounded bg-surface-muted" />
+      <span class="sr-only">Loading</span>
+    </p>
+    <p v-else class="mt-2 text-h4 font-semibold text-text-primary">{{ value }}</p>
     <p v-if="hint" class="mt-1 text-body-sm text-text-muted">{{ hint }}</p>
   </div>
 </template>

@@ -62,6 +62,7 @@ import {
   type PupilSelection,
 } from '../../shared/utils/billing-policy'
 import { isFamilyHousehold } from '../../shared/utils/family-policy'
+import { defaultTermDueDate } from '../../shared/utils/due-date'
 import {
   isUniqueViolation,
   smsConflict,
@@ -92,7 +93,7 @@ async function assertSessionTerm(
   client: SmsDb,
   sessionId: string,
   termId: string | null | undefined,
-): Promise<void> {
+): Promise<{ termStartDate: string | null }> {
   const [session] = await client
     .select({ id: academicSessions.id })
     .from(academicSessions)
@@ -101,12 +102,14 @@ async function assertSessionTerm(
   if (!session) throw smsFieldError('sessionId', 'Academic session not found.')
   if (termId) {
     const [term] = await client
-      .select({ id: terms.id })
+      .select({ id: terms.id, startDate: terms.startDate })
       .from(terms)
       .where(and(eq(terms.id, termId), eq(terms.sessionId, sessionId)))
       .limit(1)
     if (!term) throw smsFieldError('termId', 'Term not found in this session.')
+    return { termStartDate: term.startDate }
   }
+  return { termStartDate: null }
 }
 
 interface Billable {
@@ -210,7 +213,9 @@ export async function runTermBilling(
 ): Promise<BillingRunResult> {
   assertBursar(actor)
   const client = await db()
-  await assertSessionTerm(client, input.sessionId, input.termId)
+  const { termStartDate } = await assertSessionTerm(client, input.sessionId, input.termId)
+  // A blank due date defaults to two weeks into the term (finding 17).
+  const dueDate = input.dueDate ?? defaultTermDueDate(termStartDate)
   const pupils = await billablePupils(client, input.sessionId, input.classIds)
 
   const structures = await client
@@ -260,6 +265,7 @@ export async function runTermBilling(
   )
 
   const result: BillingRunResult = {
+    dueDate,
     dryRun: Boolean(input.dryRun),
     created: [],
     skipped: [],
@@ -305,7 +311,7 @@ export async function runTermBilling(
           sessionId: input.sessionId,
           termId: input.termId,
           issueDate: input.issueDate,
-          dueDate: input.dueDate ?? null,
+          dueDate,
           notes: 'Term fees',
           items: bill.lines.map(toInvoiceItem),
         },

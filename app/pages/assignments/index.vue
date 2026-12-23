@@ -16,7 +16,11 @@ import type {
   Term,
 } from '~/shared/types'
 
-definePageMeta({ layout: 'staff', permissions: ['assignments.view'] })
+definePageMeta({
+  layout: 'staff',
+  permissions: ['assignments.view'],
+  middleware: ['family-portal-layout'],
+})
 
 const auth = useAuthStore()
 const isStaff = computed(() => auth.can('assignments.create'))

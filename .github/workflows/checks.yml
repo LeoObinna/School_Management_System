@@ -1,0 +1,37 @@
+# Runs the typecheck and the test suite on every push and pull request
+# (workflow audit, December 2026, finding 18). Checks only: deploys stay
+# manual from Wrangler, as app/wrangler.toml describes.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx nuxt typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - name: Tests
+        run: npx vitest run

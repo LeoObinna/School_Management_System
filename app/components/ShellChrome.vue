@@ -7,13 +7,14 @@ import { accountContact } from '~/utils/contact'
  * "whatever shell matches my role" via layouts/default.vue. Navigation is
  * permission/role filtered — UX only; the server stays authoritative.
  */
-import { watch } from 'vue'
+import { nextTick, watch } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import { schoolSettingsApi } from '~/services/school-settings'
 import {
   landingPathForRoles,
   PORTAL_HOMES,
   PORTAL_NAV,
+  portalSwitchLinks,
   PORTAL_ROLE_LABELS,
   type PortalRole,
 } from '~/utils/portal'
@@ -33,20 +34,54 @@ const route = useRoute()
 const settings = ref<SchoolPublicSettings | null>(null)
 
 const primaryNav = computed<Array<{ to: string; label: string }>>(() => {
-  if (props.audience !== 'staff') return PORTAL_NAV[props.audience]
+  if (props.audience !== 'staff') {
+    return PORTAL_NAV[props.audience].filter((item) => !item.more)
+  }
   return STAFF_PRIMARY_NAV.filter(
     (item: StaffNavItem) =>
       item.permission === 'dashboard.view' || auth.can(item.permission),
   )
 })
 
-const groups = computed(() => {
-  if (props.audience !== 'staff') return []
-  return STAFF_NAV_GROUPS.map((group) => ({
+// Portal items that do not fit the tab row, and links to the account's
+// other views (staff and parent), live in the menu panel.
+const switchLinks = computed(() => portalSwitchLinks(auth.roles, props.audience))
+interface MenuGroup {
+  label: string
+  items: Array<{ to: string; label: string }>
+}
+const groups = computed<MenuGroup[]>(() => {
+  if (props.audience !== 'staff') {
+    const more = PORTAL_NAV[props.audience]
+      .filter((item) => item.more)
+      .map(({ to, label }) => ({ to, label }))
+    return [
+      ...(more.length ? [{ label: 'More', items: more }] : []),
+      ...(switchLinks.value.length ? [{ label: 'Your other views', items: switchLinks.value }] : []),
+      { label: 'You', items: [{ to: '/account', label: 'Account' }] },
+    ]
+  }
+  const staffGroups: MenuGroup[] = STAFF_NAV_GROUPS.map((group) => ({
     label: group.label,
     items: group.items.filter((item) => !item.permission || auth.can(item.permission)),
   })).filter((group) => group.items.length > 0)
+  if (switchLinks.value.length) {
+    staffGroups.push({ label: 'Your other views', items: switchLinks.value })
+  }
+  return staffGroups
 })
+
+// Keep the current tab in view when the tab row scrolls sideways (phones).
+const navEl = ref<HTMLElement | null>(null)
+function revealActiveTab() {
+  const nav = navEl.value
+  const active = nav?.querySelector<HTMLElement>('.router-link-exact-active')
+  if (!nav || !active) return
+  const left = active.offsetLeft - nav.offsetLeft
+  if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+    nav.scrollLeft = Math.max(0, left - 16)
+  }
+}
 
 const homePath = computed(() =>
   props.audience === 'staff'
@@ -85,11 +120,15 @@ function onKeydown(event: KeyboardEvent) {
 
 watch(
   () => route.fullPath,
-  () => closeMenu(),
+  () => {
+    closeMenu()
+    nextTick(revealActiveTab)
+  },
 )
 
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
+  nextTick(revealActiveTab)
   // Branding is best-effort; the shell still works with the fallback name.
   schoolSettingsApi
     .getPublic()
@@ -141,7 +180,7 @@ async function onLogout() {
           >
           <span class="min-w-0">
             <span
-              class="block truncate font-display text-[0.9375rem] font-semibold uppercase leading-tight tracking-wide text-brand-primary sm:text-lg"
+              class="line-clamp-2 font-display text-[0.9375rem] sm:block sm:truncate font-semibold uppercase leading-tight tracking-wide text-brand-primary sm:text-lg"
             >
               {{ settings?.name ?? 'Victorious Children School' }}
             </span>
@@ -150,6 +189,7 @@ async function onLogout() {
         </NuxtLink>
 
         <nav
+          ref="navEl"
           class="order-last -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-1 overflow-x-auto border-t border-border-default px-3 text-sm sm:-mx-4 sm:w-[calc(100%+2rem)] sm:px-4 xl:order-none xl:mx-0 xl:w-auto xl:min-w-0 xl:flex-1 xl:border-t-0 xl:px-0"
           :aria-label="audience === 'staff' ? 'Staff' : 'Portal'"
         >
@@ -166,14 +206,14 @@ async function onLogout() {
 
         <div class="flex shrink-0 items-center gap-2 py-2.5 sm:gap-2.5">
           <button
-            v-if="audience === 'staff'"
+            v-if="groups.length"
             type="button"
             class="whitespace-nowrap rounded-md border border-border-default px-2.5 py-1.5 text-sm text-text-secondary hover:bg-surface-muted hover:text-text-primary sm:px-3"
             aria-controls="module-menu"
             :aria-expanded="menuOpen"
             @click="toggleMenu"
           >
-            Menu
+            {{ audience === 'staff' ? 'Menu' : 'More' }}
           </button>
           <NuxtLink
             to="/account"
@@ -194,7 +234,7 @@ async function onLogout() {
 
       <!-- Grouped module menu: every permission-gated staff surface. -->
       <div
-        v-if="menuOpen && audience === 'staff'"
+        v-if="menuOpen && groups.length"
         id="module-menu"
         class="absolute inset-x-0 top-full z-40 border-b border-border-default bg-surface shadow-lg"
       >

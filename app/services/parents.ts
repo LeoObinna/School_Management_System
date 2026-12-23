@@ -31,6 +31,12 @@ export const parentsApi = {
 
   listMyChildren: () =>
     api.get<{ data: ParentChildSummary[] }>('/parents/me/children'),
+  /** Crèche to Primary 3: set a new password for a child's login. */
+  setChildLoginPassword: (studentId: string, newPassword: string) =>
+    api.post<{ message: string }>(
+      `/parents/me/children/${studentId}/login-password`,
+      { newPassword },
+    ),
 
   /** Phase 16B per-child portal snapshot (progress, attendance, fees). */
   getOverview: () => api.get<ParentOverview>('/parents/me/overview'),

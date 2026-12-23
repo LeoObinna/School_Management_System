@@ -36,6 +36,39 @@ async function loadChildren() {
 }
 
 onMounted(loadChildren)
+
+// --- Young children's logins (crèche to Primary 3) -------------------------
+const passwordFor = ref<string | null>(null)
+const newPassword = ref('')
+const passwordBusy = ref(false)
+const passwordError = ref<string | null>(null)
+const passwordDone = ref<string | null>(null)
+
+function startPassword(child: ParentChildSummary) {
+  passwordFor.value = child.studentId
+  newPassword.value = ''
+  passwordError.value = null
+  passwordDone.value = null
+}
+
+async function savePassword(child: ParentChildSummary) {
+  if (newPassword.value.length < 8) {
+    passwordError.value = 'Use at least 8 characters.'
+    return
+  }
+  passwordBusy.value = true
+  passwordError.value = null
+  try {
+    await parentsApi.setChildLoginPassword(child.studentId, newPassword.value)
+    passwordDone.value = child.studentId
+    passwordFor.value = null
+    newPassword.value = ''
+  } catch (e) {
+    passwordError.value = formatApiError(e)
+  } finally {
+    passwordBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -103,6 +136,66 @@ onMounted(loadChildren)
                 </dd>
               </div>
             </dl>
+
+            <div
+              v-if="child.portalManagedByParent"
+              class="mt-5 rounded-md bg-surface-muted p-4"
+            >
+              <h3 class="text-body-sm font-semibold text-text-primary">Child's login</h3>
+              <template v-if="child.hasLogin">
+                <p class="mt-1 text-body-sm text-text-secondary">
+                  You look after this login.
+                  <span v-if="child.childLogin">Sign-in name: <span class="font-medium text-text-primary">{{ child.childLogin }}</span></span>
+                </p>
+                <p
+                  v-if="passwordDone === child.studentId"
+                  class="mt-2 text-body-sm text-success"
+                  role="status"
+                >
+                  Password updated. Your child can sign in with it now.
+                </p>
+                <form
+                  v-if="passwordFor === child.studentId"
+                  class="mt-3 flex flex-wrap items-end gap-2"
+                  @submit.prevent="savePassword(child)"
+                >
+                  <label class="min-w-0 flex-1 text-body-sm">
+                    <span class="mb-1 block text-text-muted">New password</span>
+                    <input
+                      v-model="newPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="8"
+                      required
+                      class="w-full rounded-md border border-border-default bg-surface px-3 py-1.5"
+                    >
+                  </label>
+                  <VcsButton size="sm" type="submit" :loading="passwordBusy">Save</VcsButton>
+                  <VcsButton size="sm" variant="ghost" @click="passwordFor = null">Cancel</VcsButton>
+                </form>
+                <VcsButton
+                  v-else
+                  class="mt-3"
+                  size="sm"
+                  variant="secondary"
+                  @click="startPassword(child)"
+                >
+                  Set a new password
+                </VcsButton>
+                <p
+                  v-if="passwordError && passwordFor === child.studentId"
+                  class="mt-2 text-body-sm text-danger"
+                  role="alert"
+                >
+                  {{ passwordError }}
+                </p>
+              </template>
+              <p v-else class="mt-1 text-body-sm text-text-secondary">
+                Your child has no login yet. Young children can use the parent
+                portal through your account; ask the school office if you want
+                one created.
+              </p>
+            </div>
 
             <div
               class="mt-6 flex flex-wrap gap-2 border-t border-border-default pt-4"

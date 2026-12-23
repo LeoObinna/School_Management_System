@@ -12,6 +12,8 @@ import {
   ROLE_LANDING,
   ROLE_PRIORITY,
   primaryPortalRole,
+  portalSwitchLinks,
+  PORTAL_NAV,
 } from '../portal'
 import type { RoleSlug } from '~/shared/types'
 
@@ -123,5 +125,33 @@ describe('landingPathForRoles', () => {
       expect(ROLE_LANDING[role]).toBeTruthy()
       expect(landingPathForRole(role)).toBe(ROLE_LANDING[role])
     }
+  })
+})
+
+describe('portalSwitchLinks', () => {
+  it('lets a staff member who is a parent move between views', () => {
+    expect(portalSwitchLinks(roles('accountant', 'parent'), 'staff')).toEqual([
+      { to: '/portal/parent', label: 'Switch to parent view' },
+    ])
+    expect(portalSwitchLinks(roles('accountant', 'parent'), 'parent')).toEqual([
+      { to: '/finance/invoices', label: 'Switch to staff view' },
+    ])
+  })
+
+  it('links a teacher who is a parent to both portals', () => {
+    expect(portalSwitchLinks(roles('teacher', 'parent'), 'teacher')).toEqual([
+      { to: '/portal/parent', label: 'Switch to parent view' },
+    ])
+  })
+
+  it('offers nothing to a single-role account', () => {
+    expect(portalSwitchLinks(roles('parent'), 'parent')).toEqual([])
+    expect(portalSwitchLinks(roles('student'), 'student')).toEqual([])
+  })
+})
+
+describe('PORTAL_NAV', () => {
+  it('keeps the parent tab row short enough to fit', () => {
+    expect(PORTAL_NAV.parent.filter((item) => !item.more).length).toBeLessThanOrEqual(6)
   })
 })

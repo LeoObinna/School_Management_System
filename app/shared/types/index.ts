@@ -1663,6 +1663,8 @@ export interface BillingRunRow {
 }
 
 export interface BillingRunResult {
+  /** Due date given to the bills (term runs fill in a default). */
+  dueDate?: string | null
   dryRun: boolean
   created: BillingRunRow[]
   skipped: BillingRunRow[]
@@ -3148,6 +3150,11 @@ export interface ParentChildSummary {
   currentSectionName: string | null
   relationship: string
   isPrimary: boolean
+  /** Crèche to Primary 3: the parent looks after the child's login. */
+  portalManagedByParent: boolean
+  hasLogin: boolean
+  /** The child's sign-in name; only for a login the parent manages. */
+  childLogin: string | null
 }
 
 /** Outstanding-fees roll-up across all the parent's children. */

@@ -12,6 +12,7 @@ import {
   getChildTimetable,
   getParentOverview,
   listMyTeachers,
+  setManagedChildPassword,
 } from '../parents-self'
 import type { ActorProfile } from '../../utils/auth/actor'
 
@@ -94,5 +95,19 @@ describe('parent-portal scoping guards (Phase 16B)', () => {
   it('the child scope comes only from the actor (server-resolved)', () => {
     const parent = actor({ children: ['child-a', 'child-b'] })
     expect(parent.children).toEqual(['child-a', 'child-b'])
+  })
+})
+
+describe('parent-managed child logins (workflow audit, Dec 2026)', () => {
+  it('refuses a child who is not linked to the parent, before any query', async () => {
+    await expect(
+      setManagedChildPassword(actor({ children: ['my-child'] }), 'not-my-child', 'new-password-1'),
+    ).rejects.toThrow('Child not found.')
+  })
+
+  it('refuses staff, who have no linked children', async () => {
+    await expect(
+      setManagedChildPassword(actor({ isStaff: true, isAdmin: true }), 'any-child', 'new-password-1'),
+    ).rejects.toThrow('Child not found.')
   })
 })

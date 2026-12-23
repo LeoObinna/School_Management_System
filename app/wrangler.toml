@@ -19,6 +19,13 @@ main = ".output/server/index.mjs"
 compatibility_date = "2025-07-15"
 compatibility_flags = ["nodejs_compat"]
 
+# Workers logs: errors and request logs are kept in the Cloudflare
+# dashboard (Workers > sms > Logs), so failures are seen without waiting
+# for a parent to complain (workflow audit, December 2026, finding 18).
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 # --- Workers Static Assets (Nuxt/Nitro build output) -----------------------
 [assets]
 directory = ".output/public"
@@ -76,6 +83,10 @@ crons = ["*/5 * * * *"]
 #   wrangler secret put SESSION_SECRET -e production
 # ===========================================================================
 [env.production]
+
+[env.production.observability]
+enabled = true
+head_sampling_rate = 1
 
 # D1 production database. Replace the placeholder id with the value
 # returned by `wrangler d1 create sms-production` before the first

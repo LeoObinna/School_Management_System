@@ -450,6 +450,9 @@ const TEACHER_PERMISSIONS: PermissionSlug[] = [
 // Student: own learning view only.
 const STUDENT_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
+  // Session and term names, so the results page can pick a term.
+  'academic_sessions.view',
+  'terms.view',
   'assignments.view',
   'submissions.view',
   'submissions.create',
@@ -472,6 +475,9 @@ const STUDENT_PERMISSIONS: PermissionSlug[] = [
 // Parent: linked-children view plus fee visibility.
 const PARENT_PERMISSIONS: PermissionSlug[] = [
   'dashboard.view',
+  // Session and term names, so the results page can pick a term.
+  'academic_sessions.view',
+  'terms.view',
   'students.view',
   'assignments.view',
   'attendance.view',

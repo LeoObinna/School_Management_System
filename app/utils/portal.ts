@@ -122,13 +122,19 @@ export const STAFF_ROLE_ORDER: RoleSlug[] = [
 
 const PORTAL_ROLE_SET = new Set<RoleSlug>([...PORTAL_ROLE_ORDER])
 
+export interface PortalNavItem {
+  to: string
+  label: string
+  /** Shown under "More" instead of the tab row, so the row fits. */
+  more?: boolean
+}
+
 /** Portal-scoped navigation (only surfaces the role may use). */
-export const PORTAL_NAV: Record<
-  PortalRole,
-  Array<{ to: string; label: string }>
-> = {
+export const PORTAL_NAV: Record<PortalRole, PortalNavItem[]> = {
   student: [
     { to: '/portal/student', label: 'Dashboard' },
+    { to: '/assignments', label: 'Assignments' },
+    { to: '/my-results', label: 'Results' },
     { to: '/portal/student/profile', label: 'Profile' },
     { to: '/portal/student/resources', label: 'Resources' },
     { to: '/portal/student/enrollment', label: 'Enrollment' },
@@ -137,17 +143,18 @@ export const PORTAL_NAV: Record<
   parent: [
     { to: '/portal/parent', label: 'Dashboard' },
     { to: '/portal/parent/children', label: 'Children' },
-    { to: '/portal/parent/schedule', label: 'Schedule' },
-    { to: '/portal/parent/assignments', label: 'Assignments' },
-    { to: '/portal/parent/attendance', label: 'Attendance' },
     { to: '/portal/parent/fees', label: 'Fees' },
     { to: '/portal/parent/report-cards', label: 'Report cards' },
-    { to: '/portal/parent/events', label: 'Events' },
-    { to: '/portal/parent/announcements', label: 'Announcements' },
-    { to: '/portal/parent/notifications', label: 'Notifications' },
-    { to: '/portal/parent/messages', label: 'Messages' },
-    { to: '/portal/parent/pickup', label: 'Pick-up' },
-    { to: '/portal/helpdesk', label: 'Helpdesk' },
+    { to: '/portal/parent/assignments', label: 'Assignments' },
+    { to: '/portal/parent/attendance', label: 'Attendance' },
+    // Thirteen tabs ran off a laptop screen (workflow audit, Dec 2026).
+    { to: '/portal/parent/schedule', label: 'Schedule', more: true },
+    { to: '/portal/parent/announcements', label: 'Announcements', more: true },
+    { to: '/portal/parent/events', label: 'Events', more: true },
+    { to: '/portal/parent/messages', label: 'Messages', more: true },
+    { to: '/portal/parent/notifications', label: 'Notifications', more: true },
+    { to: '/portal/parent/pickup', label: 'Pick-up', more: true },
+    { to: '/portal/helpdesk', label: 'Helpdesk', more: true },
   ],
   teacher: [
     { to: '/portal/teacher', label: 'Dashboard' },
@@ -184,4 +191,28 @@ export function landingPathForRoles(roles: RoleSlug[]): string {
     if (roles.includes(role)) return landingPathForRole(role)
   }
   return '/dashboard'
+}
+
+/**
+ * Other views this account can open, for the header's switch links: a
+ * staff member who is also a parent moves between the staff workspace
+ * and the parent portal (workflow audit, December 2026). Only views the
+ * account holds a role for are listed, never the one being shown.
+ */
+export function portalSwitchLinks(
+  roles: RoleSlug[],
+  current: 'staff' | PortalRole,
+): Array<{ to: string; label: string }> {
+  const links: Array<{ to: string; label: string }> = []
+  const staffHome = landingPathForRoles(roles)
+  const hasStaffView = roles.some((role) => !PORTAL_ROLE_SET.has(role))
+  if (hasStaffView && current !== 'staff') {
+    links.push({ to: staffHome, label: 'Switch to staff view' })
+  }
+  for (const role of PORTAL_ROLE_ORDER) {
+    if (role !== current && roles.includes(role)) {
+      links.push({ to: PORTAL_HOMES[role], label: `Switch to ${role} view` })
+    }
+  }
+  return links
 }

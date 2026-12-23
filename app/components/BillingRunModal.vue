@@ -256,7 +256,12 @@ const warningCount = computed(() =>
 
         <div class="grid gap-4 sm:grid-cols-3">
           <VcsInput v-model="form.issueDate" label="Invoice date" type="date" required />
-          <VcsInput v-model="form.dueDate" label="Due date" type="date" />
+          <VcsInput
+            v-model="form.dueDate"
+            label="Due date"
+            type="date"
+            :description="mode === 'term' ? 'Leave blank for two weeks after the term starts.' : undefined"
+          />
           <label v-if="canIssue" class="flex items-center gap-2 pt-7 text-body-sm text-text-primary">
             <input v-model="form.issue" type="checkbox" class="h-4 w-4 accent-brand-primary">
             Issue straight away
@@ -276,6 +281,7 @@ const warningCount = computed(() =>
           <template v-else>
             Preview: {{ shown.created.length }} pupil(s) will be billed, {{ formatMoney(shown.totalKobo) }} before any discounts.
           </template>
+          <span v-if="shown.dueDate"> Due {{ shown.dueDate }}.</span>
           <span v-if="shown.skipped.length"> {{ shown.skipped.length }} skipped.</span>
           <span v-if="shown.failed.length" class="text-danger"> {{ shown.failed.length }} failed.</span>
           <span v-if="warningCount" class="text-warning"> {{ warningCount }} with items left off (see below).</span>
