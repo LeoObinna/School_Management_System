@@ -251,6 +251,9 @@ export const feeStructureApprovalEnum = sqliteEnum([
 export const financeApprovalTypeEnum = sqliteEnum([
   'payment_refund',
   'invoice_adjustment',
+  // Voiding an issued bill above the approval threshold (security audit,
+  // December 2026): otherwise a void bypassed the adjustment limit.
+  'invoice_void',
 ] as const)
 
 /** Maker-checker request lifecycle. */

@@ -279,6 +279,11 @@ const reviewRows = computed(() => [
         >
           {{ submitError }}
         </p>
+        <p v-if="step === STEP_TITLES.length - 1" class="mt-5 text-body-sm text-text-secondary">
+          By submitting, you agree that the school may use these details to process the
+          application, as described in our
+          <NuxtLink to="/privacy" target="_blank" class="text-brand-primary underline">privacy policy</NuxtLink>.
+        </p>
       </fieldset>
 
       <!-- Navigation -->

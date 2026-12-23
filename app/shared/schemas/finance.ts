@@ -93,6 +93,7 @@ export const FEE_STRUCTURE_APPROVAL_STATUSES = [
 export const FINANCE_APPROVAL_TYPES = [
   'payment_refund',
   'invoice_adjustment',
+  'invoice_void',
 ] as const
 
 export const FINANCE_APPROVAL_STATUSES = [
@@ -330,6 +331,12 @@ export const invoiceAdjustmentCreateSchema = z.object({
 export type InvoiceAdjustmentCreate = z.infer<
   typeof invoiceAdjustmentCreateSchema
 >
+
+/** Body for POST /invoices/{id}/void: every void says why. */
+export const invoiceVoidSchema = z.object({
+  reason: z.string().trim().min(3, 'Say why this bill is being voided.').max(2000),
+})
+export type InvoiceVoid = z.infer<typeof invoiceVoidSchema>
 
 // --- Maker-checker approvals (§5.4 / §19.5) --------------------------------
 export const financeApprovalRequestQuerySchema = paginationQuerySchema.extend({

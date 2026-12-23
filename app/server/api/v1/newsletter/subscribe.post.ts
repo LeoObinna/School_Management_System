@@ -5,15 +5,15 @@ import {
   setResponseStatus,
   setResponseHeader,
   createError,
-  getRequestIP,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseBody } from '~/server/utils/validation'
 import { newsletterSubscribeSchema } from '~/shared/schemas/notifications'
 import { subscribeNewsletter } from '~/server/services/notifications'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
 
 export default defineEventHandler(async (event) => {
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'newsletter-subscribe', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

@@ -11,16 +11,16 @@ import {
   createError,
   defineEventHandler,
   getQuery,
-  getRequestIP,
   setResponseHeader,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseQueryData } from '~/server/utils/validation'
 import { publicResultQuerySchema } from '~/shared/schemas'
 import { getPublicResult } from '~/server/services/public-results'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
 
 export default defineEventHandler(async (event) => {
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'public-result-check', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

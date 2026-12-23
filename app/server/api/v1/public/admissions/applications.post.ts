@@ -13,18 +13,18 @@
 import {
   createError,
   defineEventHandler,
-  getRequestIP,
   readBody,
   setResponseHeader,
   setResponseStatus,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseBody } from '~/server/utils/validation'
 import { publicApplicationSchema } from '~/shared/schemas'
 import { createPublicApplication } from '~/server/services/admissions'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
 
 export default defineEventHandler(async (event) => {
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'public-admission', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

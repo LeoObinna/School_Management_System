@@ -12,6 +12,7 @@
  */
 import { defineEventHandler, getRequestURL, readBody } from 'h3'
 import { requirePermission } from '~/server/utils/auth/rbac'
+import { assertCanAssignRoles } from '~/server/utils/auth/account-guard'
 import { hasPermission } from '~/server/utils/auth/permissions'
 import { revokeAllSessions } from '~/server/utils/auth/revocation'
 import { parseBody } from '~/server/utils/validation'
@@ -22,6 +23,8 @@ import { writeAudit } from '~/server/utils/audit'
 export default defineEventHandler(async (event) => {
   const auth = requirePermission(event, 'users.invite')
   const data = parseBody(invitationCreateSchema, await readBody(event))
+  // Inviting someone as admin, owner or super admin needs the owner.
+  await assertCanAssignRoles(auth, data.roleIds)
 
   const created = await createInvitation(
     {

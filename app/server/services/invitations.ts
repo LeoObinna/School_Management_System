@@ -51,13 +51,9 @@ async function db(): Promise<SmsDb> {
 }
 
 /** Roles that must enroll a second factor before using the portal. */
-export const MFA_REQUIRED_ROLE_SLUGS = [
-  'super_admin',
-  'admin',
-  'owner',
-  'accountant',
-  'security',
-] as const
+// Kept with the account rules so the seed and the app share one list.
+import { MFA_REQUIRED_ROLE_SLUGS } from '../../shared/utils/account-authority'
+export { MFA_REQUIRED_ROLE_SLUGS }
 
 export interface InvitationCreateInput extends ProfileTargets {
   /** Optional when a phone number is given (phone-only accounts). */

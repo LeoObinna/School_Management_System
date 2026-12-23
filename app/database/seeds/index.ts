@@ -80,10 +80,15 @@ import type { Schema } from '../schema'
 import { audienceEnum } from '../schema'
 import { hashPassword } from '../../server/utils/auth/password'
 import { PERMISSIONS, ROLES, ROLE_PERMISSIONS } from './catalog'
+import { requiresMfa } from '../../shared/utils/account-authority'
 
 export type DB = DrizzleD1Database<Schema>
 
-const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? 'password123'
+// No built-in fallback: a well-known demo password must never exist.
+const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? ''
+if (!DEMO_PASSWORD) {
+  throw new Error('Set SEED_PASSWORD in app/.env before seeding.')
+}
 
 /** D1 stores timestamps as TEXT ISO-8601; use this instead of `new Date()`. */
 const isoNow = () => new Date().toISOString()
@@ -361,6 +366,9 @@ export async function seedDatabase(db: DB): Promise<void> {
         password: demoPasswordHash,
         isActive: true,
         emailVerifiedAt: isoNow(),
+        // Owner, admin, bursar and security accounts sign in with
+        // two-factor, exactly as accounts created in the app do.
+        mfaRequired: requiresMfa([demo.roleSlug]),
       })
       .onConflictDoUpdate({
         target: users.email,
@@ -369,6 +377,7 @@ export async function seedDatabase(db: DB): Promise<void> {
         set: {
           name: demo.name,
           password: demoPasswordHash,
+          mfaRequired: requiresMfa([demo.roleSlug]),
           updatedAt: isoNow(),
         },
       })

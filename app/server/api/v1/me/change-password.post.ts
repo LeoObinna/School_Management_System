@@ -8,10 +8,10 @@
 import {
   defineEventHandler,
   readBody,
-  getRequestIP,
   setResponseHeader,
   createError,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { requireUser } from '~/server/utils/auth/rbac'
 import { parseBody } from '~/server/utils/validation'
 import { changePasswordSchema } from '~/shared/schemas'
@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
   const auth = requireUser(event)
 
   // Throttle password guessing with a stolen session cookie.
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(
     event,
     'change-password',

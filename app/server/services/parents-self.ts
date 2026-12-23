@@ -241,7 +241,9 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
     (r) => r as ParentChildSummary,
   )
 
-  // --- 5 most recent published announcements school-wide.
+  // --- 5 most recent published announcements for parents: those for
+  // everyone and those addressed to parents. (Earlier every published
+  // notice showed, including staff-only ones; security audit Dec 2026.)
   const announcementRows = await client
     .select({
       announcement: announcements,
@@ -249,7 +251,12 @@ export async function getParentSelf(actor: ActorProfile): Promise<ParentSelf> {
     })
     .from(announcements)
     .leftJoin(users, eq(announcements.authorId, users.id))
-    .where(eq(announcements.status, 'published'))
+    .where(
+      and(
+        eq(announcements.status, 'published'),
+        inArray(announcements.audience, ['all', 'parents']),
+      ),
+    )
     .orderBy(desc(announcements.createdAt))
     .limit(5)
   const recentAnnouncements = announcementRows.map((r) => ({

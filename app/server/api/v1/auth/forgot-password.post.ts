@@ -13,11 +13,11 @@
 import {
   defineEventHandler,
   readBody,
-  getRequestIP,
   getRequestURL,
   setResponseHeader,
   createError,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { and, eq, isNull } from 'drizzle-orm'
 import { users } from '~/database/schema'
 import { forgotPasswordSchema } from '~/shared/schemas'
@@ -58,7 +58,7 @@ export default defineEventHandler(async (event): Promise<
 > => {
   // IP-based throttle: limit reset-email bombing / user enumeration
   // scans (5 requests per 15 minutes per IP, shared via EDGE_KV).
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'forgot-password', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

@@ -679,6 +679,7 @@ export async function payPayrollRun(
       run.netKobo,
       input.method,
       `Payroll ${run.periodMonth}`,
+      run.deductionsKobo,
     ),
   })
   await runBatch(client, [

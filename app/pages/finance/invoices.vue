@@ -457,11 +457,23 @@ async function issueInvoice(inv: InvoiceDetail) {
 }
 
 async function voidInvoice(inv: InvoiceDetail) {
-  if (!confirm(`Void invoice ${inv.invoiceNumber}? This cannot be undone.`)) return
+  const reason = window.prompt(
+    `Void invoice ${inv.invoiceNumber}? This cannot be undone.\n\nWhy is it being voided?`,
+  )
+  if (!reason?.trim()) return
   busy.value = true
+  detailError.value = null
+  detailNotice.value = null
   try {
-    detailInvoice.value = await financeApi.voidInvoice(inv.id)
+    const result = await financeApi.voidInvoice(inv.id, reason.trim())
+    if (result.requiresApproval) {
+      detailNotice.value =
+        'This bill owes more than ₦50,000, so voiding it was sent to the owner for approval.'
+    } else {
+      detailInvoice.value = result.invoice
+    }
     await loadInvoices()
+    await loadApprovals()
   } catch (e) {
     detailError.value = formatApiError(e)
   } finally {
@@ -491,7 +503,7 @@ async function submitPayment() {
   busy.value = true
   detailError.value = null
   try {
-    await financeApi.recordPayment({
+    const payment = await financeApi.recordPayment({
       invoiceId: detailInvoice.value.id,
       amount: parseNairaToKobo(paymentForm.amount),
       method: paymentForm.method,
@@ -499,6 +511,10 @@ async function submitPayment() {
       verifyImmediately: paymentForm.verifyImmediately,
     })
     paymentModalOpen.value = false
+    detailNotice.value =
+      paymentForm.verifyImmediately && payment.status === 'pending'
+        ? 'Recorded. Cash over ₦200,000 must be confirmed by someone else, so it is waiting on the Payments page.'
+        : null
     await refreshDetail()
     await loadInvoices()
   } catch (e) {

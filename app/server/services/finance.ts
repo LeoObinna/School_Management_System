@@ -77,6 +77,7 @@ import type {
   FinanceApprovalRequest,
   FinanceSummary,
   InvoiceAdjustmentResult,
+  InvoiceVoidResult,
   InvoiceDetail,
   InvoiceInstalment,
   InvoiceListItem,
@@ -228,6 +229,22 @@ const OUTSTANDING_STATUSES: InvoiceStatus[] = [
  * second person holding `payments.approve` (requirements §5.4 / §19.5).
  */
 export const DUAL_APPROVAL_THRESHOLD_KOBO = 5_000_000
+
+/**
+ * Cash above this (₦200,000), recorded by someone without
+ * `payments.approve`, must be confirmed by a different person (security
+ * audit, December 2026). Bank transfers are checked against the bank
+ * statement instead; owner and admin are exempt.
+ */
+export const SELF_CONFIRM_CASH_LIMIT_KOBO = 20_000_000
+
+export function needsSecondPerson(
+  method: string,
+  amountKobo: number,
+  actor: Pick<FinanceActor, 'canApproveRefunds'>,
+): boolean {
+  return method === 'cash' && amountKobo > SELF_CONFIRM_CASH_LIMIT_KOBO && !actor.canApproveRefunds
+}
 
 export function requiresDualApproval(amountKobo: number): boolean {
   return amountKobo > DUAL_APPROVAL_THRESHOLD_KOBO
@@ -1406,12 +1423,55 @@ export async function issueInvoice(
   return getInvoice(id, actor)
 }
 
+/**
+ * Voids a bill. A draft, or an issued bill owing at most the approval
+ * threshold (₦50,000), is voided at once. A larger issued bill is sent
+ * to a second person holding `payments.approve`, exactly like a large
+ * adjustment; voiding was a way round that limit (security audit,
+ * December 2026).
+ */
 export async function voidInvoice(
   id: string,
   actor: FinanceActor,
-): Promise<InvoiceDetail> {
+  reason: string,
+): Promise<InvoiceVoidResult> {
   assertStaff(actor)
   const client = await db()
+  const existing = await loadVoidableInvoice(client, id)
+  if (
+    existing.status !== 'draft' &&
+    requiresDualApproval(existing.balance) &&
+    !actor.canApproveRefunds
+  ) {
+    const [pending] = await client
+      .select({ id: financeApprovalRequests.id })
+      .from(financeApprovalRequests)
+      .where(
+        and(
+          eq(financeApprovalRequests.type, 'invoice_void'),
+          eq(financeApprovalRequests.invoiceId, id),
+          eq(financeApprovalRequests.status, 'pending'),
+        ),
+      )
+      .limit(1)
+    if (pending) {
+      throw smsConflict('A request to void this bill is already waiting for approval.')
+    }
+    const request = await insertApprovalRequest({
+      type: 'invoice_void',
+      invoiceId: id,
+      paymentId: null,
+      amount: existing.balance,
+      reason,
+      requestedById: actor.userId,
+    })
+    return { requiresApproval: true, request }
+  }
+  await applyInvoiceVoid(client, existing, actor.userId)
+  return { requiresApproval: false, invoice: await getInvoice(id, actor) }
+}
+
+async function loadVoidableInvoice(client: SmsDb, id: string) {
   const [existing] = await client
     .select({
       id: studentInvoices.id,
@@ -1435,25 +1495,32 @@ export async function voidInvoice(
       'Invoice has recorded payments; refund them before voiding.',
     )
   }
+  return existing
+}
+
+async function applyInvoiceVoid(
+  client: SmsDb,
+  existing: { id: string; invoiceNumber: string; balance: number },
+  postedById: string,
+): Promise<void> {
   const now = new Date().toISOString()
   // Voiding an issued invoice takes its receivable back off the books;
   // previously the issue journal was left standing.
   const reversal = await invoiceReversalStatements(client, {
-    invoiceId: id,
+    invoiceId: existing.id,
     invoiceNumber: existing.invoiceNumber,
     amountKobo: existing.balance,
     reason: 'void',
-    postedById: actor.userId,
+    postedById,
     postedAt: now,
   })
   await runBatch(client, [
     client
       .update(studentInvoices)
       .set({ status: 'void', updatedAt: now })
-      .where(eq(studentInvoices.id, id)),
+      .where(eq(studentInvoices.id, existing.id)),
     ...reversal,
   ])
-  return getInvoice(id, actor)
 }
 
 /**
@@ -1699,6 +1766,10 @@ export async function getPaymentReceipt(
 export async function recordPayment(
   input: PaymentCreate,
   actor: FinanceActor,
+  options: {
+    /** The whole counter payment, when one payment is split across bills. */
+    counterTotalKobo?: number
+  } = {},
 ): Promise<PaymentDetail> {
   assertStaff(actor)
   if (input.verifyImmediately && !actor.canVerify) {
@@ -1725,7 +1796,14 @@ export async function recordPayment(
     )
   }
 
-  const verified = Boolean(input.verifyImmediately)
+  // Large cash recorded by the bursar stays pending until someone else
+  // confirms it, even when "verify now" was ticked.
+  const secondPerson = needsSecondPerson(
+    input.method,
+    options.counterTotalKobo ?? input.amount,
+    actor,
+  )
+  const verified = Boolean(input.verifyImmediately) && !secondPerson
   const paymentId = crypto.randomUUID()
   // The payment is always written pending first. Immediate verification
   // then runs the same transition as a later verify (invoice balance,
@@ -1744,6 +1822,8 @@ export async function recordPayment(
       providerReference: input.providerReference ?? null,
       notes: input.notes ?? null,
       paidAt: input.paidAt ? new Date(input.paidAt).toISOString() : new Date().toISOString(),
+      recordedById: actor.userId,
+      needsSecondPerson: secondPerson,
     })
     return [paymentStatement]
   })
@@ -1881,6 +1961,24 @@ export async function verifyPayment(
 ): Promise<PaymentDetail> {
   assertStaff(actor)
   if (!actor.canVerify) throw smsForbidden()
+  const client = await db()
+  const [payment] = await client
+    .select({
+      recordedById: payments.recordedById,
+      needsSecondPerson: payments.needsSecondPerson,
+    })
+    .from(payments)
+    .where(eq(payments.id, id))
+    .limit(1)
+  if (
+    payment?.needsSecondPerson &&
+    payment.recordedById === actor.userId &&
+    !actor.canApproveRefunds
+  ) {
+    throw smsForbidden(
+      'You recorded this cash payment, so someone else must confirm it.',
+    )
+  }
   return applyPaymentVerification(id, {
     providerReference: input.providerReference,
     notes: input.notes,
@@ -2045,7 +2143,7 @@ function refundReason(input: PaymentRefund): string {
 }
 
 async function insertApprovalRequest(input: {
-  type: 'payment_refund' | 'invoice_adjustment'
+  type: 'payment_refund' | 'invoice_adjustment' | 'invoice_void'
   paymentId?: string | null
   invoiceId?: string | null
   amount: number
@@ -2321,6 +2419,13 @@ export async function approveFinanceRequest(
       throw smsConflict('This refund request has no payment attached.')
     }
     await applyRefund(request.paymentId, input.notes ?? null)
+  } else if (request.type === 'invoice_void') {
+    if (!request.invoiceId) {
+      throw smsConflict('This void request has no invoice attached.')
+    }
+    // Re-checked now: a payment since the request blocks the void.
+    const invoice = await loadVoidableInvoice(client, request.invoiceId)
+    await applyInvoiceVoid(client, invoice, actor.userId)
   } else {
     if (!request.invoiceId) {
       throw smsConflict('This adjustment request has no invoice attached.')

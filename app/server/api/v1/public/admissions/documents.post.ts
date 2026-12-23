@@ -11,10 +11,10 @@
 import {
   createError,
   defineEventHandler,
-  getRequestIP,
   setResponseHeader,
   setResponseStatus,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { admissionStatusQuerySchema, documentTypeSchema } from '~/shared/schemas'
 import {
   addDocument,
@@ -30,7 +30,7 @@ import {
 import { smsFieldError } from '~/server/utils/http-errors'
 
 export default defineEventHandler(async (event) => {
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'public-admission-document', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

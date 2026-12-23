@@ -322,6 +322,13 @@ export const payments = sqliteTable(
     verifiedById: text('verified_by_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    // Who entered it; large cash needs someone else to confirm (0035).
+    recordedById: text('recorded_by_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    needsSecondPerson: integer('needs_second_person', { mode: 'boolean' })
+      .default(false)
+      .notNull(),
     refundedAt: text('refunded_at'),
     notes: text('notes'),
     createdAt: text('created_at')

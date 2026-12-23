@@ -8,10 +8,10 @@
 import {
   createError,
   defineEventHandler,
-  getRequestIP,
   readBody,
   setResponseHeader,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { and, eq, isNull } from 'drizzle-orm'
 import { users } from '~/database/schema'
 import { parseBody } from '~/server/utils/validation'
@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'mfa', `${ip}:${claims.sub}`)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

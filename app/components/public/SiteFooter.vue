@@ -105,6 +105,7 @@ const portalLinks = publicActions.filter(
       >
         <p class="text-caption text-white/75">
           © {{ year }} Victorious Children School, Ojodu, Lagos.
+          <NuxtLink to="/privacy" class="ml-2 underline hover:text-white">Privacy policy</NuxtLink>
         </p>
         <p class="font-display text-base italic text-white/85">
           Not to Equal, But to Excel

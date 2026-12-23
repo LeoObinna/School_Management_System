@@ -8,10 +8,10 @@
 import {
   createError,
   defineEventHandler,
-  getRequestIP,
   readBody,
   setResponseHeader,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseBody } from '~/server/utils/validation'
 import { invitationAcceptSchema } from '~/shared/schemas'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
@@ -22,7 +22,7 @@ import { visibleEmail } from '~/shared/utils/phone'
 export default defineEventHandler(async (event) => {
   const data = parseBody(invitationAcceptSchema, await readBody(event))
 
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'invitation-accept', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

@@ -5,7 +5,8 @@
  * creates the account. Returns a 15-minute token that can only set a
  * password (POST /auth/phone/set-password); no session is issued here.
  */
-import { createError, defineEventHandler, getRequestIP, readBody, setResponseHeader } from 'h3'
+import { createError, defineEventHandler, readBody, setResponseHeader } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseBody } from '~/server/utils/validation'
 import { phoneCodeVerifySchema } from '~/shared/schemas'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
@@ -15,7 +16,7 @@ import { writeAudit } from '~/server/utils/audit'
 export default defineEventHandler(async (event) => {
   const data = parseBody(phoneCodeVerifySchema, await readBody(event))
 
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'phone-verify', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

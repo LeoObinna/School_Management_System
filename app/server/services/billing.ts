@@ -999,6 +999,9 @@ export async function recordFamilyPayment(
           verifyImmediately: input.verifyImmediately ?? false,
         },
         actor,
+        // Judged on the whole counter payment, so splitting it across
+        // bills cannot dodge the second-person rule for large cash.
+        { counterTotalKobo: input.amount },
       )
       allocation.paymentId = payment.id
       allocation.paymentReference = payment.paymentReference
@@ -1016,7 +1019,7 @@ export async function recordFamilyPayment(
   return {
     allocations,
     recordedKobo,
-    verified: Boolean(input.verifyImmediately),
+    verified: allocations.every((a) => a.status === 'verified'),
     complete,
   }
 }

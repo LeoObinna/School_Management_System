@@ -129,6 +129,11 @@ async function submit() {
         {{ sendError }}
       </p>
 
+      <p class="text-body-sm text-text-secondary">
+        We use your details only to reply to you. See our
+        <NuxtLink to="/privacy" class="text-brand-primary underline">privacy policy</NuxtLink>.
+      </p>
+
       <div>
         <VcsButton type="submit" :loading="sending">
           Send message

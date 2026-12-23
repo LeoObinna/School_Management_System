@@ -1899,7 +1899,7 @@ export interface FinanceSummary {
 
 // --- Maker-checker approvals (requirements §5.4 / §19.5) --------------------
 
-export type FinanceApprovalType = 'payment_refund' | 'invoice_adjustment'
+export type FinanceApprovalType = 'payment_refund' | 'invoice_adjustment' | 'invoice_void'
 
 export type FinanceApprovalStatus =
   | 'pending'
@@ -1935,6 +1935,9 @@ export type PaymentRefundResult =
 export type InvoiceAdjustmentResult =
   | { requiresApproval: false; invoice: InvoiceDetail }
   | { requiresApproval: true; request: FinanceApprovalRequest }
+
+/** A void is applied at once, or sent to the owner when the bill is large. */
+export type InvoiceVoidResult = InvoiceAdjustmentResult
 
 // --- Scholarships & discounts (§5.4 / §16.1) --------------------------------
 

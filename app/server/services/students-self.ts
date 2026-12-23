@@ -18,7 +18,7 @@
  *    (students see nothing until the result_publications row is
  *    'published') and the self/parent/staff access rule.
  */
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import {
   academicSessions,
   announcements,
@@ -209,7 +209,9 @@ export async function getStudentSelf(
     )
     .slice(0, 5)
 
-  // --- 5 most recent published announcements school-wide.
+  // --- 5 most recent published announcements for pupils: those for
+  // everyone and those addressed to pupils. (Earlier every published
+  // notice showed, including staff-only ones; security audit Dec 2026.)
   const announcementRows = await client
     .select({
       announcement: announcements,
@@ -217,7 +219,12 @@ export async function getStudentSelf(
     })
     .from(announcements)
     .leftJoin(users, eq(announcements.authorId, users.id))
-    .where(eq(announcements.status, 'published'))
+    .where(
+      and(
+        eq(announcements.status, 'published'),
+        inArray(announcements.audience, ['all', 'students']),
+      ),
+    )
     .orderBy(desc(announcements.createdAt))
     .limit(5)
   const recentAnnouncements = announcementRows.map((r) => ({

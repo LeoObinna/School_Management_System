@@ -12,7 +12,8 @@
  * defence in depth.
  */
 import type { H3Event } from 'h3'
-import { getRequestHeader, getRequestIP } from 'h3'
+import { clientIp } from './client-ip'
+import { getRequestHeader } from 'h3'
 import { auditLogs } from '../../database/schema'
 import type { D1BatchItem, SmsDb } from './pagination'
 
@@ -81,7 +82,7 @@ export function auditValues(event: H3Event, entry: AuditEntry) {
     resource: entry.resource,
     resourceId: entry.resourceId ?? null,
     description: entry.description ?? null,
-    ipAddress: getRequestIP(event, { xForwardedFor: true }) ?? null,
+    ipAddress: clientIp(event),
     userAgent: getRequestHeader(event, 'user-agent') ?? null,
     metadata: entry.metadata ? sanitizeAuditPayload(entry.metadata) : null,
     beforeJson: entry.before ? sanitizeAuditPayload(entry.before) : null,

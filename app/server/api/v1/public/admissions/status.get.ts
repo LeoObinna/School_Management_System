@@ -12,16 +12,16 @@ import {
   createError,
   defineEventHandler,
   getQuery,
-  getRequestIP,
   setResponseHeader,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { parseQueryData } from '~/server/utils/validation'
 import { admissionStatusQuerySchema } from '~/shared/schemas'
 import { getPublicApplicationStatus } from '~/server/services/admissions'
 import { checkRateLimit } from '~/server/utils/auth/throttle'
 
 export default defineEventHandler(async (event) => {
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const limit = await checkRateLimit(event, 'public-admission-status', ip)
   if (!limit.allowed) {
     setResponseHeader(event, 'Retry-After', limit.retryAfterSeconds)

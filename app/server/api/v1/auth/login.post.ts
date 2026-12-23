@@ -12,10 +12,10 @@
 import {
   defineEventHandler,
   createError,
-  getRequestIP,
   setResponseHeader,
   readBody,
 } from 'h3'
+import { clientIp } from '~/server/utils/client-ip'
 import { and, eq, isNull } from 'drizzle-orm'
 import { users } from '~/database/schema'
 import { loginSchema } from '~/shared/schemas'
@@ -41,7 +41,7 @@ export default defineEventHandler(async (event) => {
 
   const phone = data.email.includes('@') ? null : normalizePhone(data.email)
   const identifier = phone ?? data.email
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event)
   const throttleKey = `${ip}:${identifier}`
   const limit = await checkRateLimit(event, 'login', throttleKey)
   if (!limit.allowed) {

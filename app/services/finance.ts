@@ -8,6 +8,7 @@ import type {
   FinanceApprovalRequest,
   FinanceSummary,
   InvoiceAdjustmentResult,
+  InvoiceVoidResult,
   InvoiceDetail,
   InvoiceInstalment,
   InvoiceListItem,
@@ -92,8 +93,8 @@ export const financeApi = {
     api.put<InvoiceDetail>(`/invoices/${id}`, body),
   issueInvoice: (id: string) =>
     api.post<InvoiceDetail>(`/invoices/${id}/issue`),
-  voidInvoice: (id: string) =>
-    api.post<InvoiceDetail>(`/invoices/${id}/void`),
+  voidInvoice: (id: string, reason: string) =>
+    api.post<InvoiceVoidResult>(`/invoices/${id}/void`, { reason }),
   adjustInvoice: (id: string, body: InvoiceAdjustmentCreate) =>
     api.post<InvoiceAdjustmentResult>(`/invoices/${id}/adjustments`, body),
 

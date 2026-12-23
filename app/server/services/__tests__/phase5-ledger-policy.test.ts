@@ -162,6 +162,15 @@ describe('business-event journals', () => {
     })
   })
 
+  it('payroll expenses the full salary and holds deductions as owed', () => {
+    const lines = payrollJournal(1_700_000, 'bank_transfer', 'Payroll 2026-12', 300_000)
+    expect(lines).toEqual([
+      expect.objectContaining({ accountId: LEDGER.salaries, debitKobo: 2_000_000, creditKobo: 0 }),
+      expect.objectContaining({ accountId: LEDGER.bank, debitKobo: 0, creditKobo: 1_700_000 }),
+      expect.objectContaining({ accountId: LEDGER.payable, debitKobo: 0, creditKobo: 300_000 }),
+    ])
+  })
+
   it('rejects non-positive amounts', () => {
     expect(() => invoiceIssueJournal(0)).toThrow(/positive/i)
     expect(() => paymentJournal(-1, 'cash')).toThrow(/positive/i)

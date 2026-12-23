@@ -245,17 +245,35 @@ export function expenseJournal(
   ])
 }
 
-/** Paid payroll run: salaries expense up, bank down. */
+/**
+ * Paid payroll run. The full salary cost (gross) is the expense; staff
+ * take-home pay (net) leaves cash or bank; anything deducted from pay
+ * (loans, cooperative, tax) is held as owed to whoever it is due to.
+ * Earlier only the net was recorded, so salary cost was understated and
+ * deductions vanished from the books (security audit, December 2026).
+ */
 export function payrollJournal(
   netKobo: number,
   method: string | null | undefined,
   memo?: string,
+  deductionsKobo = 0,
 ): LedgerLine[] {
-  const amount = money(netKobo)
-  return balancedJournal([
-    { accountId: LEDGER.salaries, debitKobo: amount, memo },
-    { accountId: settlementAccount(method), creditKobo: amount, memo },
-  ])
+  if (!Number.isInteger(deductionsKobo) || deductionsKobo < 0) {
+    throw new Error('Payroll deductions must be non-negative integer kobo.')
+  }
+  const gross = money(netKobo + deductionsKobo)
+  const lines: JournalLine[] = [{ accountId: LEDGER.salaries, debitKobo: gross, memo }]
+  if (netKobo > 0) {
+    lines.push({ accountId: settlementAccount(method), creditKobo: netKobo, memo })
+  }
+  if (deductionsKobo > 0) {
+    lines.push({
+      accountId: LEDGER.payable,
+      creditKobo: deductionsKobo,
+      memo: memo ? `${memo}: deductions withheld from pay` : 'Deductions withheld from pay',
+    })
+  }
+  return balancedJournal(lines)
 }
 
 /** Trial-balance totals from stored entries. */
